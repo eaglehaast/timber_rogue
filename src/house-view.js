@@ -106,17 +106,18 @@ function rebuild(seed) {
       forecourt,
       outhouse: outhouse.approach, outhouseApproach: outhouse.approachGuide, outhouseWidth: outhouse.approachWidth,
       outhouseStart: { x: woodPad.x, z: woodPad.z - PAVING_HALF.x + 1.2 },
+      greenhouseDoor: greenhouseSite.door,
       shed: shed.approach, shedApproach: shed.approachGuide, shedWidth: shed.approachWidth, shedApron: shed.apron,
     });
   };
   let pier = planPier(river, seed), paths = makePaths(pier);
   const inside = (x, z, c, w, d) => Math.abs(x - c.x) < w / 2 && Math.abs(z - c.z) < d / 2;
-  const fitted = fitTreePlots(MAPLES, paths.blocks, (x, z, r) =>
+  const fitted = fitTreePlots(MAPLES, (x, z, r) => paths.blocks(x, z, r) || greenhouseBlocks(x, z, r), (x, z, r) =>
     Math.abs(x) + r >= YARD.w / 2 || z + r >= fence || z - r <= river.brow(x) + 0.5
     || inside(x, z, pad, pad.w + 2 * r, pad.d + 2 * r)
     || inside(x, z, woodPad, woodPad.w + 2 * r, woodPad.d + 2 * r)
     || inside(x, z, banyaSite.pad, banyaSite.pad.w + 2 * r + 3.3, banyaSite.pad.d + 2 * r + 3.3)
-    || outhouseBlocks(outhouse, x, z, r) || onShedFloor(shed, x, z, r) || greenhouseBlocks(x, z, r));
+    || outhouseBlocks(outhouse, x, z, r) || onShedFloor(shed, x, z, r));
   treePlots.splice(0, treePlots.length, ...fitted);
   if (fitted.some((tree, i) => tree.x !== MAPLES[i].x || tree.z !== MAPLES[i].z)) {
     perf.measure('terrain', () => shape(treePlots));

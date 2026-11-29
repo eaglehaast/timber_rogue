@@ -45,7 +45,7 @@ export function curvedRoute(anchors, spacing = ROUTE_SPACING) {
   return curve.getSpacedPoints(count).map(({ x, z }) => ({ x, z }));
 }
 
-export function planPathNetwork({ gate, porch, porchApproach, pad, padApproach, bath, bathApproach, house, pier, pierApproach, utilityPierStart, outhouse, outhouseApproach, outhouseStart, shed, shedApproach }) {
+export function planPathNetwork({ gate, porch, porchApproach, pad, padApproach, bath, bathApproach, house, pier, pierApproach, utilityPierStart, outhouse, outhouseApproach, outhouseStart, shed, shedApproach, greenhouseDoor }) {
   const lerp = (a, b, t) => a + (b - a) * t;
   const targetX = (porch.x + pad.x + bath.x) / 3;
   const junction = { x: lerp(gate.x, targetX, 0.26), z: gate.z - 4.4 };
@@ -73,10 +73,18 @@ export function planPathNetwork({ gate, porch, porchApproach, pad, padApproach, 
     { destination: 'bath', points: curvedRoute([junction, bathSide, bathBack, approach.bath, bath]) },
   ];
   if (pier) {
+    const pierPoints = curvedRoute([utilityPierStart, midpoint(utilityPierStart, pierApproach, 0.25), pierApproach, pier]);
     routes.push(
-      { destination: 'pier', points: curvedRoute([utilityPierStart, midpoint(utilityPierStart, pierApproach, 0.25), pierApproach, pier]) },
+      { destination: 'pier', points: pierPoints },
       { destination: 'pier-link', points: curvedRoute([approach.bath, midpoint(approach.bath, pierApproach, 0.35), pierApproach]) },
     );
+    if (greenhouseDoor) {
+      // С хозяйственной стороны свернуть с тропы к причалу, затем подойти по оси двери.
+      const guide = { x: greenhouseDoor.x + 1.3, z: greenhouseDoor.z };
+      const forkDistance = p => Math.hypot(p.x - guide.x, p.z - (guide.z + 1.4));
+      const fork = pierPoints.reduce((best, p) => forkDistance(p) < forkDistance(best) ? p : best);
+      routes.push({ destination: 'greenhouse', points: curvedRoute([fork, guide, greenhouseDoor]) });
+    }
   }
   if (outhouse) {
     routes.push({ destination: 'outhouse', points: curvedRoute([outhouseStart, outhouseApproach, outhouse]) });

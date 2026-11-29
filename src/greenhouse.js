@@ -5,17 +5,22 @@ import { height } from './terrain.js';
 import { nettleTufts } from './grass.js';
 import { generator } from './random.js';
 
-// Конёк идёт вдоль z. Дверь обращена к дому и воротам.
+// В модели дверь на +z. Во дворе этот торец повёрнут на +x, к тропе на причал.
 const X = 1.5, Z = 2.5, SILL = 0.17, EAVE = 1.55, RIDGE = 2.20;
 const UP = new THREE.Vector3(0, 1, 0);
-export const greenhouseSite = { x: 6.5, z: -8.5, w: 2 * X, d: 2 * Z };
+const yardX = 6.5, yardZ = -8.5, jamb = .415;
+export const greenhouseSite = {
+  x: yardX, z: yardZ, w: 2 * Z, d: 2 * X,
+  door: { x: yardX + Z, z: yardZ, width: 2 * jamb },
+};
 
 export function greenhouseBlocks(x, z, margin = 0) {
-  return Math.abs(x - greenhouseSite.x) <= X + margin && Math.abs(z - greenhouseSite.z) <= Z + margin;
+  return Math.abs(x - greenhouseSite.x) <= greenhouseSite.w / 2 + margin
+    && Math.abs(z - greenhouseSite.z) <= greenhouseSite.d / 2 + margin;
 }
 
-const names = ['steel-paint', 'glass-dust', 'glass-crack', 'tomato-ties', 'dry-stems', 'bed-soil', 'enamel-mug'];
-const [paint, dust, crack, ties, stems, soil, enamel] = tiles(names.map(name => `assets/textures/greenhouse/${name}.webp`));
+const names = ['steel-paint', 'glass-dust', 'glass-crack', 'dry-stems', 'bed-soil', 'enamel-mug'];
+const [paint, dust, crack, stems, soil, enamel] = tiles(names.map(name => `assets/textures/greenhouse/${name}.webp`));
 const [wood, masonry, concrete] = tiles(['fence-board-1.jpg', 'house-brick.jpg', 'power-concrete.jpg'].map(name => 'assets/textures/' + name));
 const matte = (map, color) => new THREE.MeshLambertMaterial({ map, color });
 const cutout = (map, alphaTest) => new THREE.MeshLambertMaterial({ map, alphaTest, side: THREE.DoubleSide });
@@ -29,7 +34,7 @@ brick.onBeforeCompile = shader => {
 };
 const iron = new THREE.MeshLambertMaterial({ color: 0x5d5144 });
 const mug = matte(enamel, 0xfff4df), blueLip = new THREE.MeshLambertMaterial({ color: 0x465775 });
-const cord = cutout(ties, 0.18), straw = cutout(stems, 0.22), nettles = cutout(nettleTufts.material.map, 0.45);
+const straw = cutout(stems, 0.22), nettles = cutout(nettleTufts.material.map, 0.45);
 const scratch = new THREE.MeshBasicMaterial({ map: crack, transparent: true, side: THREE.DoubleSide, depthWrite: false });
 const glass = new THREE.MeshPhongMaterial({ map: dust, transparent: true, depthWrite: false,
   side: THREE.DoubleSide, specular: 0x293632, shininess: 25 });
@@ -68,6 +73,7 @@ function polygon(points) {
 export function buildGreenhouse(seed) {
   const group = new THREE.Group(), batches = new Map(), random = generator(seed + 7129);
   group.name = 'greenhouse';
+  group.rotation.y = Math.PI / 2;
   group.position.set(greenhouseSite.x, height(greenhouseSite.x, greenhouseSite.z), greenhouseSite.z);
   function add(material, geometry) {
     if (!batches.has(material)) batches.set(material, []);
@@ -124,7 +130,7 @@ export function buildGreenhouse(seed) {
     glazing(roof);
   }
   bar([0,RIDGE,-Z], [0,RIDGE,Z], .056);
-  const jamb = .415, lintel = 1.90;
+  const lintel = 1.90;
   const roofY = x => RIDGE - Math.abs(x) / X * (RIDGE - EAVE);
   for (const z of [-Z,Z]) {
     const front = z === Z, gable = [];
@@ -202,12 +208,6 @@ export function buildGreenhouse(seed) {
     card(nettles,x,.18,z,h*aspect,h,angle,uv);
     card(nettles,x,.18,z,h*aspect,h,angle+Math.PI/2,uv);
   }
-  // Подвязки продолжают натянутую вдоль грядки проволоку.
-  const wireX=-.90, wireY=1.77;
-  for (const [a,b] of [[-Z,-1.05],[1.05,Z]]) bar([wireX,wireY,a],[wireX,wireY,b],.009,iron);
-  for (const z of [-Z,Z]) bar([wireX,wireY,z],[wireX,roofY(wireX),z],.013,iron);
-  card(cord,wireX,wireY-.99,0,2.12,1.06,Math.PI/2);
-
   // Полка и объёмная эмалированная кружка. Для её стенок берём участок эмали с исходного рисунка.
   box(timber,.96,.80,2.26,.94,.033,.25);
   for (const x of [.62,1.31]) bar([x,.58,2.45],[x,.78,2.17],.028,iron);
