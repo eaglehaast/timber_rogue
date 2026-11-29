@@ -32,7 +32,7 @@ const [endMap] = tiles(['assets/textures/board-end.jpg']);
 // paint — доска крашена: { color, wear }; wear = { centre, across, half } — истёртая ногами полоса: на верхних
 // гранях в пределах half от прямой через centre (поперёк неё — across) краска стёрта до дерева, к краям
 // остаётся, граница рваная. Без wear доска крашена вся.
-function weathered(map, color, paint) {
+export function weathered(map, color, paint) {
   const material = new THREE.MeshLambertMaterial({ map, color });
   const wear = paint?.wear;
   material.onBeforeCompile = (shader) => {
