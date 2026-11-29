@@ -1,3 +1,4 @@
+import { disposeOwnedGeometry } from './shared-geometry.js';
 import * as THREE from 'three';
 import { barkGeometry, leafMesh, segments, section, pointAt, girth } from './maple.js';
 import { TENSILE, COMPRESSIVE, SHEAR, E, SPLIT_MIN } from './physics.js';
@@ -31,7 +32,7 @@ export class Limb {
   // точкой осей (tails) и вес всей ветки (weight).
   dress() {
     for (const mesh of this.meshes) {
-      mesh.geometry.dispose();
+      disposeOwnedGeometry(mesh.geometry);
       mesh.removeFromParent();
     }
     this.meshes = [new THREE.Mesh(barkGeometry(this.parts), this.skin), leafMesh(this.cards, this.cloud)];

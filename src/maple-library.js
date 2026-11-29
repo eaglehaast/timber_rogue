@@ -1,0 +1,88 @@
+import * as THREE from 'three';
+import { readTrunkShape } from './trunk.js';
+import { trunkProfile, leafMaterial } from './maple.js';
+import { Limb } from './limbs.js';
+import { shareGeometry } from './shared-geometry.js';
+
+export const mapleRadii = [10, 12, 20, 30];
+export const variantsPerRadius = 3;
+export const mapleZone = 3.2;
+const radiusClass = radius => mapleRadii.reduce((near, cm) =>
+  Math.abs(radius * 100 - cm) < Math.abs(radius * 100 - near) ? cm : near);
+const types = { Float32Array, Float64Array, Uint16Array, Uint32Array };
+
+export function decodeMaple(buffer) {
+  const headerSize = new DataView(buffer).getUint32(0, true);
+  const start = Math.ceil((4 + headerSize) / 8) * 8;
+  const header = new TextDecoder().decode(new Uint8Array(buffer, 4, headerSize));
+  const data = JSON.parse(header, (_, value) => {
+    if (value?.arrayType) return new types[value.arrayType](buffer, start + value.offset, value.count);
+    if (value?.vector) return new THREE.Vector3(...value.vector);
+    if (value?.inertiaMatrix) return new THREE.Matrix3().fromArray(value.inertiaMatrix);
+    return value;
+  });
+  if (data.version !== 1 || data.trunk.height !== mapleZone) throw new Error('Несовместимый формат клёна');
+  const shape = readTrunkShape(data.trunk);
+  const axes = data.axes.map(({ points, ...axis }) => {
+    const samples = [];
+    for (let offset = 0; offset < points.length; offset += 14) {
+      const vec = shift => new THREE.Vector3().fromArray(points, offset + shift);
+      samples.push({ s: points[offset], r: points[offset + 1], p: vec(2), t: vec(5), n: vec(8), b: vec(11) });
+    }
+    return { ...axis, points: samples, children: [] };
+  });
+  for (const axis of axes) {
+    axis.parent = axis.parent === null ? null : axes[axis.parent];
+    axis.parent?.children.push(axis);
+    if (axis.stem !== undefined) axis.profile = trunkProfile(axis, shape.stems[axis.stem], mapleZone);
+  }
+  const geometry = source => {
+    const result = new THREE.BufferGeometry();
+    for (const [name, { array, itemSize }] of Object.entries(source.attributes))
+      result.setAttribute(name, new THREE.BufferAttribute(array, itemSize));
+    result.setIndex(new THREE.BufferAttribute(source.index, 1));
+    result.groups = source.groups;
+    result.boundingSphere = new THREE.Sphere(source.center, source.radius);
+    return shareGeometry(result);
+  };
+  const readLimb = limb => {
+    for (const item of [...limb.parts, ...limb.shape]) item.axis = axes[item.axis];
+    const cards = [];
+    for (let offset = 0; offset < limb.cards.length; offset += 17) {
+      const values = limb.cards;
+      const vec = shift => new THREE.Vector3().fromArray(values, offset + shift);
+      cards.push({ axis: axes[values[offset]], s: values[offset + 1], cell: values[offset + 2],
+        h: values[offset + 3], mass: values[offset + 4], at: vec(5), up: vec(8), face: vec(11), center: vec(14) });
+    }
+    return { ...limb, cards, geometry: limb.geometry.map(geometry),
+      tails: new Map(limb.tails.map(([id, tail]) => [axes[id], tail])) };
+  };
+  const stems = data.stems.map(stem => ({ ...stem, crown: readLimb(stem.crown),
+    lows: stem.lows.map(low => ({ ...low, limb: readLimb(low.limb) })) }));
+  return { shape, skeleton: { axes, trunk: axes[0], zone: mapleZone }, stems,
+    plain: { stems: data.plain.stems, geometry: geometry(data.plain.geometry) }, still: data.still.map(geometry) };
+}
+
+export function plantLimb(resource, skin, stem) {
+  const limb = new Limb(resource.parts, resource.cards, { skin, cloud: resource.cloud, zone: mapleZone });
+  Object.assign(limb, { stem, weight: resource.weight, shape: resource.shape, tails: resource.tails });
+  limb.meshes = [new THREE.Mesh(resource.geometry[0], skin), new THREE.Mesh(resource.geometry[1], leafMaterial)];
+  limb.group.add(...limb.meshes);
+  return limb;
+}
+
+const resources = new Map();
+
+export function loadMaple(radius, seed) {
+  const key = radiusClass(radius) + '-' + (seed % variantsPerRadius);
+  if (!resources.has(key)) {
+    const load = async () => {
+      const response = await fetch(new URL('../assets/maples/' + key + '.bin.gz', import.meta.url));
+      if (!response.ok) throw new Error('Не удалось загрузить клён ' + key + ' (' + response.status + ')');
+      const stream = response.body.pipeThrough(new DecompressionStream('gzip'));
+      return decodeMaple(await new Response(stream).arrayBuffer());
+    };
+    resources.set(key, load().catch(error => { resources.delete(key); throw error; }));
+  }
+  return resources.get(key);
+}

@@ -1,3 +1,4 @@
+import { disposeOwnedGeometry } from './shared-geometry.js';
 import * as THREE from 'three';
 import { buildEmberBed, coalAtlasUV, coalEmission, isOnEmberBed } from './ember-bed.js';
 import { Smoke } from './smoke.js';
@@ -382,7 +383,7 @@ export function createWoodyard({ scene, origin = new THREE.Vector3(), yaw = 0, w
 
   function removeWood(object) {
     object.removeFromParent();
-    object.traverse((child) => child.geometry?.dispose());
+    object.traverse((child) => disposeOwnedGeometry(child.geometry));
   }
 
   function removeFuel(fuel) {

@@ -2,8 +2,9 @@ import * as THREE from 'three';
 import { MOUSE, fieldOfView, makePlayer, forwardOf, turnHead, walkInput, walkSpeed, stepEyes, eyeCamera, bindStick } from './player.js';
 import { Body, World } from './bodies.js';
 import { dressBark, dressLimbs } from './bark.js';
-import { trunkShape, dressWood } from './trunk.js';
-import { growMaple } from './maple.js';
+import { dressWood } from './trunk.js';
+import { loadMaple, plantLimb, variantsPerRadius } from './maple-library.js';
+import { disposeOwnedGeometry } from './shared-geometry.js';
 import { Limb } from './limbs.js';
 import { tiles, soften } from './surface.js';
 import {
@@ -11,7 +12,7 @@ import {
   makeYardPaving, buildBackFence, buildWoodpileFrame, buildCampfire, scorchLimb, classifyLimbBody, dragBranch, haulSpeed, blocksYard,
 } from './campfire.js';
 import { isOnEmberBed } from './ember-bed.js';
-import { generator, seed, random } from './random.js';
+import { generator } from './random.js';
 
 const barkMat = dressBark();
 const woodMat = dressWood();
@@ -139,35 +140,10 @@ function createLogItem(world, scene, { length, radius, twigs = 0, pos, yaw = 0 }
   return createLimbBody(world, scene, limb, pos, q);
 }
 
-// Выращивает игровой клён и отрезает от него ветви с листвой для стенда.
-function spawnRealMapleBranches(world, scene, treeSeed = 107) {
-  seed(treeSeed);
-  const ZONE_H = 3.2, TREE_H = 11.5;
-  const shape = trunkShape(0.24, ZONE_H, random() * Math.PI * 2);
-  const { crowns } = growMaple(shape, ZONE_H, TREE_H, ZONE_H - 0.03);
-  const c = crowns[0];
-  const crown = new Limb(c.parts, c.cards, { skin: limbSkin, cloud: c.cloud, zone: ZONE_H }).dress();
-
-  const pickedLimbs = [];
-  for (const l of c.lows) {
-    const lowLimb = new Limb(l.parts, l.cards, { skin: limbSkin, cloud: l.cloud, zone: ZONE_H }).dress();
-    if (lowLimb.weight.mass >= 1.5 && lowLimb.shape.length > 0) {
-      pickedLimbs.push(lowLimb);
-    }
-  }
-  const branchAxes = crown.parts.map((p) => p.axis).filter((a) => a.level === 1 || a.level === 2);
-  for (const a of branchAxes) {
-    if (pickedLimbs.length >= 4) break;
-    if (!crown.parts.some((p) => p.axis === a && p.to - p.from > 0.4)) continue;
-    const cutS = Math.min(a.len * 0.15, 0.25);
-    const { mass } = crown.heft(a, cutS);
-    if (mass >= 3.5) {
-      const piece = crown.split(a, cutS).dress();
-      crown.dress();
-      if (piece.shape.length > 0 && piece.weight.mass > 1.5) pickedLimbs.push(piece);
-    }
-  }
-
+function spawnRealMapleBranches(world, scene, resource) {
+  const pickedLimbs = resource.stems.flatMap((stem, index) => stem.lows
+    .filter(low => low.limb.weight.mass >= 1.5 && low.limb.shape.length)
+    .map(low => plantLimb(low.limb, limbSkin, index)));
   const branchSpots = [
     { pos: new THREE.Vector3(-2.3, 0.55, 2.2), yaw: 0.4 },
     { pos: new THREE.Vector3(0.2, 0.6, 2.5), yaw: -0.8 },
@@ -243,7 +219,7 @@ export async function startWoodStand() {
 
   function removeWood(object) {
     object.removeFromParent();
-    object.traverse(child => child.geometry?.dispose());
+    object.traverse(child => disposeOwnedGeometry(child.geometry));
   }
 
   function removeFuel(fuel) {
@@ -264,6 +240,7 @@ export async function startWoodStand() {
   resetPiles();
 
   const items = [], droppedItems = new Set();
+  const samples = await Promise.all(Array.from({ length: variantsPerRadius }, (_, variant) => loadMaple(0.2, variant)));
   let branchSeed = 107;
   function spawnSampleItems(resetStack = true) {
     while (items.length) removeWood(items.pop().object);
@@ -281,7 +258,7 @@ export async function startWoodStand() {
       { length: 1.25, radius: 0.10,  twigs: 0, pos: new THREE.Vector3(1.55, 0.13, 1.45), yaw: -0.4 },
     ];
     for (const s of logSpecs) items.push(createLogItem(world, scene, s));
-    items.push(...spawnRealMapleBranches(world, scene, branchSeed));
+    items.push(...spawnRealMapleBranches(world, scene, samples[branchSeed % samples.length]));
     branchSeed += 17;
   }
   spawnSampleItems(false);

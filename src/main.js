@@ -2,7 +2,7 @@ import { makeCutGuide } from './cut-guide.js';
 import { makeHeldSaw } from './held-saw.js';
 import { showAction } from './hud-layout.js';
 import * as THREE from 'three';
-import { TrunkVoxels, PlainTrunk, trunkShape, VOXEL, dressWood } from './trunk.js';
+import { TrunkVoxels, PlainTrunk, VOXEL, dressWood } from './trunk.js';
 import { hitLog, LogCut } from './log-cut.js';
 import { section, leaning, kerfGap, torn, slope, FRICTION, SLIDING } from './physics.js';
 import { EYE, MOUSE, FOV_MIN, FOV_MAX, fieldOfView, makePlayer, forwardOf, turnHead, walkInput, walkSpeed, stepEyes, eyeCamera, bindStick } from './player.js';
@@ -10,14 +10,16 @@ import { mode as screenMode, PHONE } from './device.js';
 import { makeSaw, dressSaw, lamp, runChain, PACKS, BAR_W } from './saw.js';
 import { Arms } from './arms.js';
 import { Chips } from './chips.js';
-import { growMaple, DENSITY } from './maple.js';
-import { animateFall, coarseCapsules, prepareCrown } from './art-fall.js';
+import { loadMaple, plantLimb, mapleZone as ZONE_H } from './maple-library.js';
+import { disposeOwnedGeometry } from './shared-geometry.js';
+import { DENSITY } from './maple.js';
+import { animateFall, coarseCapsules } from './art-fall.js';
 import { makeFallLeaves } from './fall-leaves.js';
-import { Limb, Kerf, combine } from './limbs.js';
+import { Kerf, combine } from './limbs.js';
 import { Body, World, Grip, rayHit } from './bodies.js';
 import { dressBark, dressLimbs } from './bark.js';
 import { watch, note, beat, pauseWatch, tell } from './watch.js';
-import { seed, random, generator } from './random.js';
+import { generator } from './random.js';
 import { wind, gust } from './wind.js';
 import { classifyLimbBody, dragBranch, haulSpeed, HOLD_DROP_LOW, PICK_RANGE } from './wood-handling.js';
 import { advanceLadderClimb, buildLadder, findLadderPlacement, LADDER_ATTACH_HEIGHT, ladderClimbPosition } from './ladder.js';
@@ -56,8 +58,6 @@ const BODY_RADIUS = 0.35;
 const REACH = 1.0;        // докуда достаёт пила от лица до коры
 const MAX_ENTRY = 2.0;    // выше этого пилу к стволу не приставить
 const LOOK = 3;           // м — дальше этого ветку под прицелом не ищем
-// Низ ствола из вокселей: выше самой высокой точки входа ещё запас, чтобы полотно, наклонённое вверх, шло по древесине.
-const ZONE_H = 3.2;
 const SAW_SPEED = 0.2;    // метров глубины в секунду
 const WARN = 6;           // мм: щель над шиной сузилась до этого — предупреждаем, что сейчас зажмёт
 const CHEW = 3;           // мм: цепь встаёт, пилу ещё можно вынуть
@@ -185,21 +185,16 @@ const barL = () => sawModel.userData.bar;
 // Крона каждого ствола и каждая его нижняя ветвь — ветки (limbs.js), от них можно отпиливать.
 // Крона качается на своём сгибе bend — над осью ствола у верха зоны. Торец ветки — те же кольца, что на срезе,
 // стенки раскола — те же рваные волокна, что у отщепа.
-function growTree(shape, bark) {
-  const { skeleton, crowns } = growMaple(shape, ZONE_H, TREE_H, ZONE_H - 0.03);
+function plantTree(resource, bark) {
+  const { shape, skeleton } = resource;
   const wood = bark[1];
   const skin = [dressLimbs(bark[0]), new THREE.MeshLambertMaterial({ map: wood.map }), new THREE.MeshLambertMaterial({ map: wood.userData.fibres })];
-  const grow = ({ parts, cards, cloud }, stem) => Object.assign(new Limb(parts, cards, { skin, cloud, zone: ZONE_H }), { stem }).dress();
-  const stems = crowns.map((c, i) => {
+  const stems = resource.stems.map((c, i) => {
     const bend = new THREE.Group();
     bend.position.copy(shape.stems[i].center(ZONE_H)).setY(ZONE_H - 0.03);
-    const prepared = prepareCrown(c, { skin, cloud: c.cloud, zone: ZONE_H });
-    const crown = Object.assign(prepared.limb, { stem: i });
-    const { breaks } = prepared;
-    for (const { limb } of breaks) {
-      limb.stem = i;
-      crown.group.add(limb.group);
-    }
+    const crown = plantLimb(c.crown, skin, i);
+    const lows = c.lows.map(low => ({ ...low, limb: plantLimb(low.limb, skin, i) }));
+    for (const low of lows) if (low.crownBranch) crown.group.add(low.limb.group);
     crown.group.position.copy(bend.position).negate();
     for (const { at, r } of c.knots) {
       const knot = new THREE.Object3D();
@@ -210,10 +205,9 @@ function growTree(shape, bark) {
     }
     bend.add(crown.group);
     bend.updateMatrixWorld(true);
-    const stem = { bend, crown, lows: [...c.lows.map((l) => ({ limb: grow(l, i), y: l.y })), ...breaks] };
-    return Object.assign(stem, heft(stem));
+    return { bend, crown, lows, ...c.weight };
   });
-  return { skeleton, stems, skin };
+  return { skeleton, stems, skin, stillGeometry: resource.still };
 }
 
 // Вес ствола над зоной — кроны и всех его нижних ветвей: { mass, com, inertia }.
@@ -229,7 +223,13 @@ const limbsOf = (tree) => [
 const fallen = (tree, i) => !(tree.standing & (1 << i)) || (tree.done && Boolean(tree.body & (1 << i)));
 
 // Новый набор клёнов. Зерно двора задаёт первый набор, R при игре — следующий.
-function regrow(rnd = Math.random) {
+let planting = 0;
+async function regrow(rnd = Math.random) {
+  const request = ++planting;
+  const seeds = plots.map(() => (rnd() * 2 ** 32) >>> 0);
+  const resources = await Promise.all(plots.map((plot, slot) => loadMaple(plot.r, seeds[slot])));
+  if (request !== planting) return;
+
   releaseSaw();
   if (grasp) letGo();
   winch?.clear();
@@ -240,8 +240,9 @@ function regrow(rnd = Math.random) {
     Object.assign(item, { left: null, tree: null, kerf: null, body: null, cut: null, stuck: false });
   }
   for (const tree of trees) {
+    if (tree.still) unglue(tree);
     tree.root.removeFromParent();
-    tree.root.traverse((object) => object.geometry?.dispose());
+    tree.root.traverse((object) => disposeOwnedGeometry(object.geometry));
     for (const material of [...tree.bark, ...tree.skin, tree.stillLook.bark, tree.stillLook.leaf]) material.dispose();
     tree.bark[0].map.dispose();
   }
@@ -256,7 +257,7 @@ function regrow(rnd = Math.random) {
   if (woodyard) {
     woodyard.reset();
   }
-  plots.forEach((_, slot) => newRound(slot, (rnd() * 2 ** 32) >>> 0));
+  plots.forEach((_, slot) => newRound(slot, seeds[slot], resources[slot]));
   round = nearest();
   arm(0);
   clearTimeout(resultTimer);
@@ -266,16 +267,15 @@ function regrow(rnd = Math.random) {
 
 // Вырастить заново дерево на месте slot делянки. treeSeed — зерно, из которого оно растёт
 // (по нему его можно вырастить заново из отчёта).
-function newRound(slot, treeSeed) {
-  const { r, x, z } = plots[slot];
+function newRound(slot, treeSeed, resource) {
+  const { x, z } = plots[slot];
 
-  seed(treeSeed);
   const t0 = performance.now();
-  const shape = trunkShape(r, ZONE_H, random() * Math.PI * 2), bark = [dressBark(), dressWood()];
+  const { shape } = resource, bark = [dressBark(), dressWood()];
   const t1 = performance.now();
-  const plain = new PlainTrunk(shape, ZONE_H, bark[0]);
+  const plain = new PlainTrunk(shape, ZONE_H, bark[0], resource.plain);
   const t2 = performance.now();
-  const tree = growTree(shape, bark);
+  const tree = plantTree(resource, bark);
   mapleCost.shape += t1 - t0;
   mapleCost.plain += t2 - t1;
   mapleCost.grow += performance.now() - t2;
@@ -352,11 +352,7 @@ function uncarve(tree) {
 const STILL_NEAR = 4; // м
 function glue(tree) {
   const limbs = limbsOf(tree);
-  tree.still = glueMaple({
-    crowns: tree.stems.map((s) => ({ pivot: s.bend.position, limbs: [s.crown, ...s.lows.filter((l) => l.crownBranch).map((l) => l.limb)] })),
-    lows: tree.stems.flatMap((s) => s.lows.filter((l) => !l.crownBranch).map((l) => l.limb)),
-    base: tree.base, arm: tree.com.y - ZONE_H, materials: tree.stillLook,
-  });
+  tree.still = glueMaple(tree.stillGeometry, tree.base, tree.com.y - ZONE_H, tree.stillLook);
   tree.root.add(...tree.still);
   for (const limb of limbs) for (const mesh of limb.meshes) mesh.visible = false;
 }
@@ -364,7 +360,7 @@ function glue(tree) {
 function unglue(tree) {
   for (const mesh of tree.still) {
     mesh.removeFromParent();
-    mesh.geometry.dispose();
+    mesh.material.dispose();
   }
   tree.still = null;
   for (const limb of limbsOf(tree)) for (const mesh of limb.meshes) mesh.visible = true;
