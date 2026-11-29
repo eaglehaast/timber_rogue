@@ -49,7 +49,9 @@ let house = null, yard = null, layout = null;
 const treePlots = MAPLES.map((tree) => ({ ...tree }));
 const animated = [];
 const label = document.getElementById('seed');
-function rebuild(seed) {
+let revision = 0;
+async function rebuild(seed) {
+  const current = ++revision;
   if (game.active && mode === 'fly') toggleWalk();
   if (house) {
     scene.remove(house, yard);
@@ -156,7 +158,8 @@ function rebuild(seed) {
   animated.length = 0;
   for (const group of [house, yard]) group.traverse(part => { if (part.tick) animated.push(part); });
   blow(rnd() * Math.PI * 2, 0.05 + rnd() * 0.2, rnd() * 9);
-  perf.measure('trees', () => game.regrow(generator(seed + 41)));
+  await perf.measureAsync('trees', () => game.regrow(generator(seed + 41)));
+  if (current !== revision) return;
   view.target.set(at.x, at.y + 2.5, at.z);
   // Появление в «Игре» — у самих ворот, с внутренней стороны: спиной к улице, лицом во двор.
   // forwardOf(yaw) = (-sin yaw, 0, -cos yaw): yaw = 0 смотрит на −z, т.е. от забора у дороги вглубь участка,
@@ -327,7 +330,7 @@ function frame(now) {
   { calls: renderer.info.render.calls, triangles: renderer.info.render.triangles,
     geometries: renderer.info.memory.geometries, textures: renderer.info.memory.textures }, !document.hidden);
 }
-rebuild(Number(new URLSearchParams(location.search).get('seed')) || 1);
+await rebuild(Number(new URLSearchParams(location.search).get('seed')) || 1);
 export async function startYard() {
   if (mode === 'game') game.enter(spawn(), spawnPoint?.yaw ?? 0, PHONE, false);
   document.querySelector('#help').hidden = !game.active;

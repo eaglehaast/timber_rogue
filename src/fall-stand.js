@@ -84,20 +84,20 @@ export async function startFallStand() {
     camera.fov = 40;
     camera.updateProjectionMatrix();
   }
-  function reset() {
+  async function reset() {
     observe();
     stage = 'ready'; samples = null; afterHit = -1; seeFall = false; broken = 0; follow = 0;
     blow(0.3, 0, 0.8);
     wind.time = 0;
-    game.regrow(() => seed / 2 ** 32);
+    await game.regrow(() => seed / 2 ** 32);
     renderer.shadowMap.needsUpdate = true;
     view.focus.set(0, 4.35, 0);
     action.disabled = false; action.textContent = 'Повалить';
     label.textContent = 'Дерево стоит';
   }
-  function start() {
+  async function start() {
     if (stage === 'falling') return;
-    if (stage === 'down') reset();
+    if (stage === 'down') await reset();
     direction.set(Number($('fall-direction').value), 0, 0);
     study.fell(direction.clone());
   }
@@ -163,7 +163,7 @@ export async function startFallStand() {
     camera.aspect = width / height;
     camera.updateProjectionMatrix();
   }
-  reset();
+  await reset();
   resize();
   orbit(0);
   await renderer.compileAsync(scene, camera);

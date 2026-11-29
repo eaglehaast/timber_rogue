@@ -11,13 +11,17 @@ import { windUniforms, GUST_GLSL } from './wind.js';
 
 // crowns — по стволу: { pivot: Vector3 (сгиб в осях дерева), limbs }, lows — нижние ветви. Сетки веток —
 // в осях дерева (корня), как их и рисуют группы веток в покое.
-export function glueMaple({ crowns, lows, base, arm, materials }) {
+export function stillGeometry(crowns, lows) {
   const pieces = [
     ...crowns.flatMap(({ pivot, limbs }) => limbs.map((limb) => ({ limb, pivot, w: 1 }))),
     ...lows.map((limb) => ({ limb, pivot: new THREE.Vector3(), w: 0 })),
   ];
   const bark = glue(pieces.map(({ limb, pivot, w }) => ({ geometry: limb.meshes[0].geometry, pivot, w, bark: true })));
   const leaves = glue(pieces.map(({ limb, pivot, w }) => ({ geometry: limb.meshes[1].geometry, pivot, w, bark: false })));
+  return [bark, leaves];
+}
+
+export function glueMaple([bark, leaves], base, arm, materials) {
   const sway = { swayBase: { value: new THREE.Vector2(base.x, base.z) }, swayArm: { value: arm } };
   const meshes = [new THREE.Mesh(bark, swaying(materials.bark, sway, false)), new THREE.Mesh(leaves, swaying(materials.leaf, sway, true))];
   for (const mesh of meshes) mesh.castShadow = mesh.receiveShadow = true;
