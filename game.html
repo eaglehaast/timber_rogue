@@ -10,8 +10,8 @@
     { "imports": {
       "three": "./vendor/three.module.min.js",
       "./src/main.js": "./src/main.js?v=paper-trunk",
-      "./src/fall-stand.js": "./src/fall-stand.js?v=paper-trunk",
-      "./src/crown-study.js": "./src/crown-study.js?v=paper-trunk-tone"
+      "./src/fall-stand.js": "./src/fall-stand.js?v=crown-library",
+      "./src/crown-study.js": "./src/crown-study.js?v=crown-library"
     } }
   </script>
 </head>
@@ -65,6 +65,7 @@
           </table><p>¹ Время, в которое уложились 95% кадров.<br>² Пик числа тел с расчётом столкновений.</p>
         </details>
         <div id="crown-controls" hidden>
+          <label>Образец <select id="crown-sample"></select></label>
           <label>Крона <select id="crown-choice"><option value="trial" selected>Эталонная ветвь</option><option value="painted">Г · Объёмные побеги</option><option value="light">Г · Облегчённые побеги</option><option value="detail">А · Отдельные листья</option><option value="branch">Б · Облиственные ветви</option><option value="wash">В · Акварельные пятна</option></select></label>
           <div id="applique-palettes">
             <label>Ветки <select id="twig-palette">

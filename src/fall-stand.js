@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { mapleRadii, variantsPerRadius } from './maple-library.js';
 import { attachGame } from './main.js';
 import { tiles, soften } from './surface.js';
 import { blow, stepWind, wind } from './wind.js';
@@ -71,9 +72,33 @@ export async function startFallStand() {
     scene.add(house);
     houseBounds = new THREE.Box3().setFromObject(house).expandByScalar(.3);
   } else clearing(scene);
-  const drawCrowns = compareCrowns && await (await import('./crown-study.js')).crownStudy();
-  const seed = compareCrowns ? 27 : Number(new URLSearchParams(location.search).get('seed') ?? 27) >>> 0;
+  const query = new URLSearchParams(location.search);
+  let drawCrowns, sample;
+  let radius = .12, seed = Number(query.get('seed') ?? 27) >>> 0;
   if (compareCrowns) {
+    const picker = $('crown-sample');
+    for (const cm of mapleRadii) for (let i=0;i<variantsPerRadius;i++) {
+      picker.add(new Option(cm+' см · форма '+(i+1),cm+'-'+i));
+    }
+    picker.value = query.get('sample') ?? '12-0';
+    if (!picker.value) throw new Error('Неизвестный образец клёна');
+    const [cm,variant] = picker.value.split('-').map(Number);
+    radius = cm/100;
+    seed = 27 - (27 % variantsPerRadius) + variant;
+    const {loadCrownSample,crownStudy} = await import('./crown-study.js');
+    sample = await loadCrownSample(picker.value);
+    const choices = ['crown-choice','twig-palette','leaf-palette','crown-view'];
+    for (const id of choices) {
+      const control = $(id);
+      if ([...control.options].some(option => option.value === query.get(id))) control.value = query.get(id);
+    }
+    drawCrowns = await crownStudy(undefined,sample);
+    picker.onchange = () => {
+      const url = new URL(location.href);
+      url.searchParams.set('sample',picker.value);
+      for (const id of choices) url.searchParams.set(id,$(id).value);
+      location.assign(url);
+    };
     document.title = 'Мастерская кроны · Timber Rogue';
     stand.querySelector('h1').textContent = 'Мастерская кроны';
     $('crown-controls').hidden = false;
@@ -88,7 +113,7 @@ export async function startFallStand() {
   const view = { yaw: 0.12, pitch: 0.12, dist: 22.2, focus: new THREE.Vector3(0, 4.35, 0) };
   const target = view.focus.clone(), direction = new THREE.Vector3(1, 0, 0);
   let stage = 'ready', afterHit = -1, follow = 0, samples = null, maxBodies = 0, seeFall = false, broken = 0;
-  const shootFocus = new THREE.Vector3(.36,4.86,4.96);
+  const shootFocus = new THREE.Vector3().fromArray(sample?.focus ?? [0,0,0]);
   const trunkFocus = new THREE.Vector3(0,1.15,0);
   if (compareCrowns) $('crown-view').onchange();
   const study = {
@@ -123,7 +148,7 @@ export async function startFallStand() {
     },
   };
   const game = attachGame({ scene, camera, ground: floor, groundNormal: (x, z, out) => out.set(0, 1, 0),
-    walkable: (x, z) => Math.hypot(x, z) < 25 && !(houseBounds && x >= houseBounds.min.x && x <= houseBounds.max.x && z >= houseBounds.min.z && z <= houseBounds.max.z), treePlots: [{ x: 0, z: 0, r: 0.12 }], study });
+    walkable: (x, z) => Math.hypot(x, z) < 25 && !(houseBounds && x >= houseBounds.min.x && x <= houseBounds.max.x && z >= houseBounds.min.z && z <= houseBounds.max.z), treePlots: [{ x: 0, z: 0, r: radius }], study });
   function observe() {
     if (game.active) game.leave();
     manual.textContent = 'Взять пилу';

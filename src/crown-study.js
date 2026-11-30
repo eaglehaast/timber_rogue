@@ -1,13 +1,21 @@
 import * as THREE from 'three';
 
-export async function crownStudy(fixedMode) {
+export async function loadCrownSample(key) {
+  const url = new URL('../assets/crown-study/samples/'+key+'.json.gz',import.meta.url);
+  const response = await fetch(url);
+  if (!response.ok) throw new Error('Не загрузилась крона '+key);
+  const data = await new Response(response.body.pipeThrough(new DecompressionStream('gzip'))).json();
+  if (data.key !== key) throw new Error('Крона не соответствует образцу '+key);
+  return data;
+}
+
+export async function crownStudy(fixedMode,sample) {
+  sample ??= await loadCrownSample('12-0');
   const base = new URL('../assets/crown-study/', import.meta.url);
-  const response = await fetch(new URL('12-0.json', base));
-  if (!response.ok) throw new Error('Не загрузились варианты клёна');
-  const fragments = await response.json();
-  const paintedResponse = await fetch(new URL('painted.json',base));
+  const {fragments,placements} = sample;
+  const paintedResponse = await fetch(new URL('painted-models.json',base));
   if (!paintedResponse.ok) throw new Error('Не загрузились модели побегов');
-  const painted = await paintedResponse.json();
+  const models = await paintedResponse.json();
   const lightModels = await (await fetch(new URL('painted-light.json?v=maple-palettes',base))).json();
   const buildModels = models => models.map(model => {
     const geometry = new THREE.BufferGeometry();
@@ -18,8 +26,8 @@ export async function crownStudy(fixedMode) {
     geometry.setIndex(model.index);
     return geometry;
   });
-  const shoots = { painted:buildModels(painted.models), light:buildModels(lightModels) };
-  const byAxis = Map.groupBy(painted.placements,placement=>placement.axis);
+  const shoots = { painted:buildModels(models), light:buildModels(lightModels) };
+  const byAxis = Map.groupBy(placements,placement=>placement.axis);
   const clock = { value: 0 };
   const materials = {};
   for (const style of [...Object.keys(fragments),'painted']) {

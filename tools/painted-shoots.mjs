@@ -1,12 +1,11 @@
 import * as THREE from 'three';
-import {readFile,writeFile} from 'node:fs/promises';
-import {gunzipSync} from 'node:zlib';
+import {readFile,writeFile,mkdir} from 'node:fs/promises';
+import {gunzipSync,gzipSync} from 'node:zlib';
+import {crownFragments} from './crown-study.mjs';
 globalThis.location = {search:''};
 globalThis.document = {createElementNS:()=>({addEventListener(){},removeEventListener(){}})};
 globalThis.fetch = async file=>({json:async()=>JSON.parse(await readFile(file))});
-const {decodeMaple} = await import('../src/maple-library.js');
-const bytes = gunzipSync(await readFile('assets/maples/12-0.bin.gz'));
-const tree = decodeMaple(bytes.buffer.slice(bytes.byteOffset,bytes.byteOffset+bytes.byteLength));
+const {decodeMaple,mapleRadii,variantsPerRadius} = await import('../src/maple-library.js');
 const vec = (x,y,z)=>new THREE.Vector3(x,y,z);
 const rounded = value=>Number(value.toFixed(6));
 const paintings = [[194,231,37,145,34],[412,139,520,20,37],[478,328,577,492,45],[161,410,35,592,46]];
@@ -63,17 +62,33 @@ const shapes = [[1,-.28],[2,.34],[2,-.52],[1,.63]];
 const models = shapes.map(([count,turn])=>shoot(count,turn));
 const lightModels = shapes.map(([count,turn])=>shoot(count,turn,true));
 await writeFile('assets/crown-study/painted-light.json',JSON.stringify(lightModels));
-const placements=[];
-for (const stem of tree.stems) for(const limb of [stem.crown,...stem.lows.map(low=>low.limb)]) {
-  for(const [axis,cards] of Map.groupBy(limb.cards,card=>card.axis)) {
-    let previous=-1, node=0;
-    for(const card of cards) {
-      if(card.s!==previous){node++;previous=card.s;}
-      if(node%3!==1) continue;
-      const right=card.up.clone().cross(card.face).normalize();
-      const matrix=new THREE.Matrix4().makeBasis(right,card.up,card.face).scale(vec(1,1,1).multiplyScalar(.64+card.h*.85)).setPosition(card.at);
-      placements.push({axis:axis.id,s:card.s,model:(axis.id+node)%4,matrix:matrix.elements.map(rounded)});
+await writeFile('assets/crown-study/painted-models.json',JSON.stringify(models));
+function placeShoots(tree) {
+  const placements=[];
+  for (const stem of tree.stems) for(const limb of [stem.crown,...stem.lows.map(low=>low.limb)]) {
+    for(const [axis,cards] of Map.groupBy(limb.cards,card=>card.axis)) {
+      let previous=-1, node=0;
+      for(const card of cards) {
+        if(card.s!==previous){node++;previous=card.s;}
+        if(node%3!==1) continue;
+        const right=card.up.clone().cross(card.face).normalize();
+        const matrix=new THREE.Matrix4().makeBasis(right,card.up,card.face).scale(vec(1,1,1).multiplyScalar(.64+card.h*.85)).setPosition(card.at);
+        placements.push({axis:axis.id,s:card.s,model:(axis.id+node)%4,matrix:matrix.elements.map(rounded)});
+      }
     }
   }
+  return placements;
 }
-await writeFile('assets/crown-study/painted.json',JSON.stringify({models,placements}));
+const folder = 'assets/crown-study/samples';
+await mkdir(folder,{recursive:true});
+for (const cm of mapleRadii) for (let variant=0;variant<variantsPerRadius;variant++) {
+  const key = cm+'-'+variant;
+  const bytes = gunzipSync(await readFile('assets/maples/'+key+'.bin.gz'));
+  const tree = decodeMaple(bytes.buffer.slice(bytes.byteOffset,bytes.byteOffset+bytes.byteLength));
+  const placements = placeShoots(tree);
+  const front = placements.reduce((best,p) => p.matrix[14] > best.matrix[14] ? p : best);
+  const focus = key === '12-0' ? [.36,4.86,4.96] : front.matrix.slice(12,15);
+  const sample = { key, placements, focus, fragments:crownFragments(tree) };
+  await writeFile(folder+'/'+key+'.json.gz',gzipSync(JSON.stringify(sample),{level:9}));
+  console.log(key,placements.length);
+}
