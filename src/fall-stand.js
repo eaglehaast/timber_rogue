@@ -80,7 +80,7 @@ export async function startFallStand() {
     $('crown-choice').onchange = () => { renderer.shadowMap.needsUpdate = true; };
     $('crown-view').onchange = () => {
       const value = $('crown-view').value;
-      view.dist = value === 'shoot' ? .92 : value === 'under' ? 5 : Number(value);
+      view.dist = value === 'trunk' ? 2.6 : value === 'shoot' ? .92 : value === 'under' ? 5 : Number(value);
       if (value === 'shoot') view.yaw = .12;
       view.pitch = value === 'under' ? -1.28 : 0.12;
     };
@@ -89,13 +89,14 @@ export async function startFallStand() {
   const target = view.focus.clone(), direction = new THREE.Vector3(1, 0, 0);
   let stage = 'ready', afterHit = -1, follow = 0, samples = null, maxBodies = 0, seeFall = false, broken = 0;
   const shootFocus = new THREE.Vector3(.36,4.86,4.96);
-  if (compareCrowns) view.dist = .92;
+  const trunkFocus = new THREE.Vector3(0,1.15,0);
+  if (compareCrowns) $('crown-view').onchange();
   const study = {
     compareCrowns,
     onFall(u, separation) {
       direction.copy(u);
       stage = 'falling';
-      if (compareCrowns && $('crown-view').value==='shoot') {
+      if (compareCrowns && ['shoot','trunk'].includes($('crown-view').value)) {
         $('crown-view').value='20';
         $('crown-view').dispatchEvent(new Event('change'));
       }
@@ -138,6 +139,7 @@ export async function startFallStand() {
     await game.regrow(() => seed / 2 ** 32);
     renderer.shadowMap.needsUpdate = true;
     if (compareCrowns && $('crown-view').value==='shoot') view.focus.copy(shootFocus);
+    else if (compareCrowns && $('crown-view').value==='trunk') view.focus.copy(trunkFocus);
     else view.focus.set(0, 4.35, 0);
     $('crown-cut').disabled = false;
     action.disabled = false; action.textContent = 'Повалить';
@@ -194,6 +196,7 @@ export async function startFallStand() {
     const height = compareCrowns ? 6.7 : 4.35;
     target.copy(direction).multiplyScalar(4.5 * t).setY(height * (1-t) + 1.45*t);
     if (compareCrowns && stage==='ready' && $('crown-view').value==='shoot') target.copy(shootFocus);
+    if (compareCrowns && stage==='ready' && $('crown-view').value==='trunk') target.copy(trunkFocus);
     view.focus.lerp(target, -Math.expm1(-7 * dt));
     const dist = view.dist * (1 - 0.14 * t) / Math.min(1, camera.aspect / 1.25);
     const pitch = view.pitch + 0.14 * t;
@@ -238,7 +241,7 @@ export async function startFallStand() {
     const begin = performance.now();
     stepWind(dt);
     game.tick(now, dt);
-    if (drawCrowns) drawCrowns(study.limbs(),stage === 'down' ? wind.time*.14 : wind.time);
+    if (drawCrowns) drawCrowns(study.limbs(),stage === 'down' ? wind.time*.14 : wind.time, study.trunkBark());
     const cost = performance.now() - begin;
     if (seeFall) { seeFall = false; observe(); }
     if (!game.active) orbit(dt);

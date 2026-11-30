@@ -2488,6 +2488,7 @@ export function attachGame({ scene: yard, camera: eyes, ground: floor, groundNor
   if (study) {
     // Та же геометрия пропила и тот же вход в падение, что у пилы. Для повтора стенд
     // прорезает весь ряд на заданной высоте и задаёт направление одного толчка.
+    if (study.compareCrowns) study.trunkBark = () => round.bark[0];
     study.limbs = () => limbsOf(round);
     if (study.compareCrowns) study.cutBranch = () => {
       const candidates = round.stems.flatMap(stem => [stem.crown, ...stem.lows.map(low => low.limb)])

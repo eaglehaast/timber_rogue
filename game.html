@@ -9,8 +9,9 @@
   <script type="importmap">
     { "imports": {
       "three": "./vendor/three.module.min.js",
-      "./src/fall-stand.js": "./src/fall-stand.js?v=5eb58de",
-      "./src/crown-study.js": "./src/crown-study.js?v=maple-three-papers"
+      "./src/main.js": "./src/main.js?v=paper-trunk",
+      "./src/fall-stand.js": "./src/fall-stand.js?v=paper-trunk",
+      "./src/crown-study.js": "./src/crown-study.js?v=paper-trunk-2"
     } }
   </script>
 </head>
@@ -68,20 +69,20 @@
           <div id="applique-palettes">
             <label>Ветки <select id="twig-palette">
               <option value="base">Пепельно-серые · образец</option>
-              <option value="wet" selected>Акварельная кора</option>
+              <option value="wet">Акварельная кора</option>
               <option value="dry">Сухая кисть</option>
-              <option value="facets">Бумажные пластины</option>
+              <option value="facets" selected>Бумажные пластины</option>
             </select></label>
             <label>Листья <select id="leaf-palette">
               <option value="green">Зелень с охрой · образец</option>
               <option value="ochre-tip">Охра на кончиках</option>
-              <option value="deep-fold">Тень у черешка</option>
+              <option value="deep-fold" selected>Тень у черешка</option>
               <option value="straw-edge">Льняной край</option>
             </select></label>
             <button type="button" id="original-applique">Сравнить с образцом</button>
           </div>
           <output id="shoot-selection" aria-live="polite"></output>
-          <label>Ракурс <select id="crown-view"><option value="shoot">Ветвь крупно</option><option value="20">20 м</option><option value="10">10 м</option><option value="4">4 м</option><option value="1">Внутри</option><option value="under">Снизу</option></select></label>
+          <label>Ракурс <select id="crown-view"><option value="trunk" selected>Ствол крупно</option><option value="shoot">Ветвь крупно</option><option value="20">20 м</option><option value="10">10 м</option><option value="4">4 м</option><option value="1">Внутри</option><option value="under">Снизу</option></select></label>
           <button id="crown-cut" type="button">Отпилить ветвь</button>
           <small id="crown-count"></small>
         </div>

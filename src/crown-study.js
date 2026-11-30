@@ -46,6 +46,29 @@ export async function crownStudy(fixedMode) {
     float paperMark(vec2 coords) {
       return paperRange.x + paperRange.y * texture2D(barkPaper,coords).r;
     }`;
+  const trunkStrength = { value: 0 };
+  const trunkShader = grainShader + `
+    uniform float trunkStrength;
+    uniform vec3 twigColor;
+    vec3 trunkSurface(vec3 original, vec2 uv) {
+      float grain = dot(original, vec3(.30,.59,.11));
+      return mix(original, twigColor * (.65 + 2.0 * grain) * paperMark(uv), trunkStrength);
+    }`;
+  let currentTrunk;
+  function dressTrunk(material) {
+    if (currentTrunk === material) return;
+    currentTrunk = material;
+    const original = material.onBeforeCompile;
+    const key = material.customProgramCacheKey();
+    material.onBeforeCompile = shader => {
+      original(shader);
+      Object.assign(shader.uniforms,{twigColor:wood, barkPaper, paperRange, trunkStrength});
+      shader.fragmentShader = trunkShader + '\n' + shader.fragmentShader.replace('#include <color_fragment>',
+        '#include <color_fragment>\ndiffuseColor.rgb = trunkSurface(diffuseColor.rgb, vMapUv);');
+    };
+    material.customProgramCacheKey = () => key + '-trunkPaper';
+    material.needsUpdate = true;
+  }
   const barkVariants = new WeakMap();
   function applyBark(limb) {
     if (!painting) { limb.meshes[0].material = limb.skin; return; }
@@ -54,11 +77,11 @@ export async function crownStudy(fixedMode) {
       const tinted = bark.clone();
       tinted.onBeforeCompile = shader => {
         bark.onBeforeCompile(shader);
-        Object.assign(shader.uniforms,{twigColor:wood, barkPaper, paperRange});
-        shader.fragmentShader = grainShader + '\nuniform vec3 twigColor;\n' + shader.fragmentShader.replace('#include <color_fragment>',
+        Object.assign(shader.uniforms,{twigColor:wood, barkPaper, paperRange, trunkStrength});
+        shader.fragmentShader = trunkShader + '\n' + shader.fragmentShader.replace('#include <color_fragment>',
           `#include <color_fragment>
           float grain = dot(diffuseColor.rgb, vec3(.30,.59,.11));
-          diffuseColor.rgb = mix(diffuseColor.rgb, twigColor * (.65 + 2.0 * grain) * paperMark(vMapUv * 2.8), 1.0 - smoothstep(.8,2.0,vBlend));`);
+          diffuseColor.rgb = mix(trunkSurface(diffuseColor.rgb,vMapUv), twigColor * (.65 + 2.0 * grain) * paperMark(vMapUv * 2.8), 1.0 - smoothstep(.8,2.0,vBlend));`);
       };
       tinted.customProgramCacheKey = () => bark.customProgramCacheKey() + '-twigPalette';
       barkVariants.set(limb.skin,[tinted,...ends]);
@@ -104,6 +127,7 @@ export async function crownStudy(fixedMode) {
       const bark = comparing ? 'base' : twigSelect.value;
       const leaf = comparing ? 'green' : leafSelect.value;
       barkPaper.value = papers.get(bark);
+      trunkStrength.value = painting && bark === 'facets' ? 1 : 0;
       // Образец использует прежнюю шкалу яркости, рисунки — расширенную.
       if (bark === 'base') paperRange.value.set(.16,1.68);
       else paperRange.value.set(.14,2.05);
@@ -157,7 +181,8 @@ export async function crownStudy(fixedMode) {
     if (art.isGroup) art.children.forEach(batch=>batch.dispose());
     else art.geometry.dispose();
   }
-  return function update(limbs,time) {
+  return function update(limbs,time,trunk) {
+    if (trunk) dressTrunk(trunk);
     clock.value = time;
     const mode = fixedMode ?? select.value;
     const seen = new Set();
