@@ -46,14 +46,30 @@ export async function startFallStand() {
   renderer.shadowMap.type = THREE.PCFSoftShadowMap;
   const scene = new THREE.Scene(), camera = new THREE.PerspectiveCamera(40, 1, 0.07, 150);
   clearing(scene);
-  const seed = Number(new URLSearchParams(location.search).get('seed') ?? 27) >>> 0;
+  const compareCrowns = new URLSearchParams(location.search).has('crowns');
+  const drawCrowns = compareCrowns && await (await import('./crown-study.js')).crownStudy();
+  const seed = compareCrowns ? 27 : Number(new URLSearchParams(location.search).get('seed') ?? 27) >>> 0;
+  if (compareCrowns) {
+    document.title = 'Три кроны клёна · Timber Rogue';
+    stand.querySelector('h1').textContent = 'Три кроны клёна';
+    $('crown-controls').hidden = false;
+    $('crown-choice').onchange = () => { renderer.shadowMap.needsUpdate = true; };
+    $('crown-view').onchange = () => {
+      const value = $('crown-view').value;
+      view.dist = value === 'under' ? 5 : Number(value);
+      view.pitch = value === 'under' ? -1.28 : 0.12;
+    };
+  }
   const view = { yaw: 0.12, pitch: 0.12, dist: 22.2, focus: new THREE.Vector3(0, 4.35, 0) };
   const target = view.focus.clone(), direction = new THREE.Vector3(1, 0, 0);
   let stage = 'ready', afterHit = -1, follow = 0, samples = null, maxBodies = 0, seeFall = false, broken = 0;
+  if (compareCrowns) view.dist = 20;
   const study = {
+    compareCrowns,
     onFall(u, separation) {
       direction.copy(u);
       stage = 'falling';
+      $('crown-cut').disabled = true;
       action.disabled = true;
       label.textContent = 'Дерево пошло';
       seeFall = game.active;
@@ -87,11 +103,12 @@ export async function startFallStand() {
   async function reset() {
     observe();
     stage = 'ready'; samples = null; afterHit = -1; seeFall = false; broken = 0; follow = 0;
-    blow(0.3, 0, 0.8);
+    blow(0.3, compareCrowns ? 0.1 : 0, 0.8);
     wind.time = 0;
     await game.regrow(() => seed / 2 ** 32);
     renderer.shadowMap.needsUpdate = true;
     view.focus.set(0, 4.35, 0);
+    $('crown-cut').disabled = false;
     action.disabled = false; action.textContent = 'Повалить';
     label.textContent = 'Дерево стоит';
   }
@@ -101,6 +118,10 @@ export async function startFallStand() {
     direction.set(Number($('fall-direction').value), 0, 0);
     study.fell(direction.clone());
   }
+  if (compareCrowns) $('crown-cut').onclick = () => {
+    if (study.cutBranch()) label.textContent = 'Ветвь отделилась';
+    $('crown-cut').disabled = true;
+  };
   action.addEventListener('click', start);
   $('fall-reset').addEventListener('click', reset);
   manual.addEventListener('click', () => {
@@ -133,12 +154,13 @@ export async function startFallStand() {
   canvas.addEventListener('wheel', e => {
     if (game.active) return;
     e.preventDefault();
-    view.dist = THREE.MathUtils.clamp(view.dist * Math.exp(e.deltaY * 0.001), 7, 36);
+    view.dist = THREE.MathUtils.clamp(view.dist * Math.exp(e.deltaY * 0.001), compareCrowns ? .5 : 7, 36);
   }, { passive: false });
   function orbit(dt) {
     if (stage !== 'ready') follow = Math.min(1, follow + dt / 2.4);
     const t = THREE.MathUtils.smoothstep(follow, 0, 1);
-    target.copy(direction).multiplyScalar(4.5 * t).setY(4.35 - 2.9 * t);
+    const height = compareCrowns ? 6.7 : 4.35;
+    target.copy(direction).multiplyScalar(4.5 * t).setY(height * (1-t) + 1.45*t);
     view.focus.lerp(target, -Math.expm1(-7 * dt));
     const dist = view.dist * (1 - 0.14 * t) / Math.min(1, camera.aspect / 1.25);
     const pitch = view.pitch + 0.14 * t;
@@ -177,6 +199,7 @@ export async function startFallStand() {
     const begin = performance.now();
     stepWind(dt);
     game.tick(now, dt);
+    if (drawCrowns) drawCrowns(study.limbs(),stage === 'down' ? wind.time*.14 : wind.time);
     const cost = performance.now() - begin;
     if (seeFall) { seeFall = false; observe(); }
     if (!game.active) orbit(dt);

@@ -57,6 +57,12 @@
             <tbody><tr id="fall-result"><th>Последнее</th><td colspan="4">Ещё нет замера</td></tr></tbody>
           </table><p>¹ Время, в которое уложились 95% кадров.<br>² Пик числа тел с расчётом столкновений.</p>
         </details>
+        <div id="crown-controls" hidden>
+          <label>Крона <select id="crown-choice"><option value="detail">А · Отдельные листья</option><option value="branch">Б · Облиственные ветви</option><option value="wash">В · Акварельные пятна</option></select></label>
+          <label>Ракурс <select id="crown-view"><option value="20">20 м</option><option value="10">10 м</option><option value="4">4 м</option><option value="1">Внутри</option><option value="under">Снизу</option></select></label>
+          <button id="crown-cut" type="button">Отпилить ветвь</button>
+          <small id="crown-count"></small>
+        </div>
         <div class="fall-dock">
           <div class="fall-actions">
             <label>Направление<select id="fall-direction"><option value="1">Вправо</option><option value="-1">Влево</option></select></label>
