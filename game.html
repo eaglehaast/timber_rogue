@@ -10,7 +10,7 @@
     { "imports": {
       "three": "./vendor/three.module.min.js",
       "./src/fall-stand.js": "./src/fall-stand.js?v=5eb58de",
-      "./src/crown-study.js": "./src/crown-study.js?v=maple-palettes"
+      "./src/crown-study.js": "./src/crown-study.js?v=paper-bark-2"
     } }
   </script>
 </head>
@@ -72,12 +72,15 @@
           </div>
           <div id="applique-palettes">
             <label>Ветки <select id="twig-palette">
-              <option value="original">Исходные</option><option value="ash">Пепельно-серые</option>
+              <option value="original">Исходные</option><option value="ash" selected>Пепельно-серые</option>
               <option value="umber">Красно-коричневые</option><option value="moss">Оливковые</option>
             </select></label>
+            <button type="button" id="twig-grain" aria-pressed="true">Рисунок коры: вкл.</button>
             <label>Листья <select id="leaf-palette">
               <option value="original">Исходные золотистые</option><option value="olive">Тёплая олива</option>
-              <option value="sage">Сизый шалфей</option><option value="green">Зелень с охрой</option>
+              <option value="sage">Сизый шалфей</option><option value="green" selected>Зелень с охрой</option>
+              <option value="green-cool">Чуть прохладнее</option><option value="green-muted">Тише охра</option>
+              <option value="green-light">Светлее зелень</option>
             </select></label>
             <button type="button" id="original-applique">Показать исходную</button>
           </div>

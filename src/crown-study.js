@@ -39,6 +39,13 @@ export async function crownStudy(fixedMode) {
   const status = document.querySelector('#crown-count');
   const wood = { value: new THREE.Color() };
   const woodStrength = { value: 0 };
+  const barkPaper = { value: null };
+  const grainStrength = { value: 0 };
+  const grainShader = `uniform sampler2D barkPaper;
+    uniform float grainStrength;
+    float paperMark(vec2 coords) {
+      return mix(1.0, .16 + 1.68 * texture2D(barkPaper,coords).r, grainStrength);
+    }`;
   const twigInk = { value: null };
   const barkVariants = new WeakMap();
   function applyBark(limb) {
@@ -48,11 +55,11 @@ export async function crownStudy(fixedMode) {
       const tinted = bark.clone();
       tinted.onBeforeCompile = shader => {
         bark.onBeforeCompile(shader);
-        shader.uniforms.twigColor = wood;
-        shader.fragmentShader = 'uniform vec3 twigColor;\n' + shader.fragmentShader.replace('#include <color_fragment>',
+        Object.assign(shader.uniforms,{twigColor:wood, barkPaper, grainStrength});
+        shader.fragmentShader = grainShader + '\nuniform vec3 twigColor;\n' + shader.fragmentShader.replace('#include <color_fragment>',
           `#include <color_fragment>
           float grain = dot(diffuseColor.rgb, vec3(.30,.59,.11));
-          diffuseColor.rgb = mix(diffuseColor.rgb, twigColor * (.65 + 2.0 * grain), 1.0 - smoothstep(.8,2.0,vBlend));`);
+          diffuseColor.rgb = mix(diffuseColor.rgb, twigColor * (.65 + 2.0 * grain) * paperMark(vMapUv * 2.8), 1.0 - smoothstep(.8,2.0,vBlend));`);
       };
       tinted.customProgramCacheKey = () => bark.customProgramCacheKey() + '-twigPalette';
       barkVariants.set(limb.skin,[tinted,...ends]);
@@ -61,6 +68,11 @@ export async function crownStudy(fixedMode) {
   }
   if (!fixedMode) {
     const buttons = [...document.querySelectorAll('#shoot-paints button')];
+    barkPaper.value = await new THREE.TextureLoader().loadAsync(new URL('twig-paper.png',base).href);
+    barkPaper.value.wrapS = barkPaper.value.wrapT = THREE.RepeatWrapping;
+    barkPaper.value.anisotropy = 8;
+    let textured = true;
+    const grainControl = document.querySelector('#twig-grain');
     const twigSelect = document.querySelector('#twig-palette');
     const leafSelect = document.querySelector('#leaf-palette');
     const compare = document.querySelector('#original-applique');
@@ -75,12 +87,12 @@ export async function crownStudy(fixedMode) {
     materials.trial = materials.painted.clone();
     materials.trial.onBeforeCompile = shader => {
       materials.painted.onBeforeCompile(shader);
-      Object.assign(shader.uniforms,{twigInk, twigColor:wood, twigStrength:woodStrength});
-      shader.vertexShader = 'attribute float twigSide; varying float vTwigSide;\n' + shader.vertexShader.replace('#include <begin_vertex>', '#include <begin_vertex>\nvTwigSide = twigSide;');
-      shader.fragmentShader = 'uniform sampler2D twigInk; uniform vec3 twigColor; uniform float twigStrength; varying float vTwigSide;\n' + shader.fragmentShader.replace('#include <emissivemap_fragment>', `#include <emissivemap_fragment>
+      Object.assign(shader.uniforms,{twigInk, twigColor:wood, twigStrength:woodStrength, barkPaper, grainStrength});
+      shader.vertexShader = 'attribute float twigSide; varying float vTwigSide; varying vec2 vBarkUv;\n' + shader.vertexShader.replace('#include <begin_vertex>', '#include <begin_vertex>\nvTwigSide = twigSide; vBarkUv = vec2(.04 * twigSide,position.y * 7.0) + instanceMatrix[3].xz;');
+      shader.fragmentShader = grainShader + '\nvarying vec2 vBarkUv; uniform sampler2D twigInk; uniform vec3 twigColor; uniform float twigStrength; varying float vTwigSide;\n' + shader.fragmentShader.replace('#include <emissivemap_fragment>', `#include <emissivemap_fragment>
         if (vTwigSide < 1.5) {
           vec3 paper = texture2D(twigInk,vMapUv).rgb;
-          vec3 woodFace = twigColor * mix(.62,1.12,smoothstep(-.25,.05,vTwigSide));
+          vec3 woodFace = twigColor * paperMark(vBarkUv) * mix(.62,1.12,smoothstep(-.25,.05,vTwigSide));
           diffuseColor.rgb = mix(paper,woodFace,twigStrength);
           totalEmissiveRadiance = emissive * diffuseColor.rgb;
         }`);
@@ -98,6 +110,10 @@ export async function crownStudy(fixedMode) {
       const modified = applique && !comparing;
       const bark = modified && woodColors[twigSelect.value];
       woodStrength.value = bark ? 1 : 0;
+      grainControl.disabled = !bark;
+      grainStrength.value = bark && textured ? 1 : 0;
+      grainControl.setAttribute('aria-pressed',String(Boolean(grainStrength.value)));
+      grainControl.textContent = grainStrength.value ? 'Рисунок коры: вкл.' : 'Рисунок коры: выкл.';
       if (bark) wood.value.setHex(bark);
       const leaf = modified && leafSelect.value !== 'original' ? leafSelect.value : chosen.dataset.paint;
       twigInk.value = inks.get(chosen.dataset.paint);
@@ -110,6 +126,7 @@ export async function crownStudy(fixedMode) {
       select.value = 'trial';
       select.dispatchEvent(new Event('change'));
     };
+    grainControl.onclick = () => { textured = !textured; showPaint(); };
     for (const control of [twigSelect,leafSelect]) control.onchange = () => { comparing = false; showPaint(); };
     compare.onclick = () => { comparing = !comparing; showPaint(); };
     select.addEventListener('change',showPaint);
