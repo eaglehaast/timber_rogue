@@ -51,8 +51,7 @@ export async function crownStudy(fixedMode) {
     uniform float trunkStrength;
     uniform vec3 twigColor;
     vec3 trunkSurface(vec3 original, vec2 uv) {
-      float grain = dot(original, vec3(.30,.59,.11));
-      return mix(original, twigColor * (.65 + 2.0 * grain) * paperMark(uv), trunkStrength);
+      return mix(original, original * paperMark(uv), trunkStrength);
     }`;
   let currentTrunk;
   function dressTrunk(material) {
@@ -81,7 +80,8 @@ export async function crownStudy(fixedMode) {
         shader.fragmentShader = trunkShader + '\n' + shader.fragmentShader.replace('#include <color_fragment>',
           `#include <color_fragment>
           float grain = dot(diffuseColor.rgb, vec3(.30,.59,.11));
-          diffuseColor.rgb = mix(trunkSurface(diffuseColor.rgb,vMapUv), twigColor * (.65 + 2.0 * grain) * paperMark(vMapUv * 2.8), 1.0 - smoothstep(.8,2.0,vBlend));`);
+          vec3 branchColor = mix(twigColor * (.65 + 2.0 * grain), diffuseColor.rgb, trunkStrength);
+          diffuseColor.rgb = mix(trunkSurface(diffuseColor.rgb,vMapUv), branchColor * paperMark(vMapUv * 2.8), 1.0 - smoothstep(.8,2.0,vBlend));`);
       };
       tinted.customProgramCacheKey = () => bark.customProgramCacheKey() + '-twigPalette';
       barkVariants.set(limb.skin,[tinted,...ends]);
@@ -128,8 +128,10 @@ export async function crownStudy(fixedMode) {
       const leaf = comparing ? 'green' : leafSelect.value;
       barkPaper.value = papers.get(bark);
       trunkStrength.value = painting && bark === 'facets' ? 1 : 0;
-      // Образец использует прежнюю шкалу яркости, рисунки — расширенную.
+      // Для побегов берём средний цвет прежней коры ветвей; на стволе цвет даёт сама кора.
+      wood.value.setHex(bark === 'facets' ? 0x89826a : 0x898379);
       if (bark === 'base') paperRange.value.set(.16,1.68);
+      else if (bark === 'facets') paperRange.value.set(.62,.68); // среднее рисунка 0.56 даёт множитель 1
       else paperRange.value.set(.14,2.05);
       materials.trial.map = materials.trial.emissiveMap = inks.get(leaf);
       compare.disabled = twigSelect.value === 'base' && leafSelect.value === 'green';
