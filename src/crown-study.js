@@ -1,6 +1,6 @@
 import * as THREE from 'three';
 
-export async function crownStudy() {
+export async function crownStudy(fixedMode) {
   const base = new URL('../assets/crown-study/', import.meta.url);
   const response = await fetch(new URL('12-0.json', base));
   if (!response.ok) throw new Error('Не загрузились варианты клёна');
@@ -8,13 +8,15 @@ export async function crownStudy() {
   const paintedResponse = await fetch(new URL('painted.json',base));
   if (!paintedResponse.ok) throw new Error('Не загрузились модели побегов');
   const painted = await paintedResponse.json();
-  const shoots = painted.models.map(model => {
+  const lightModels = await (await fetch(new URL('painted-light.json',base))).json();
+  const buildModels = models => models.map(model => {
     const geometry = new THREE.BufferGeometry();
     for (const [attribute,key,size] of [['position','positions',3],['uv','uv',2],['normal','normal',3]])
       geometry.setAttribute(attribute,new THREE.Float32BufferAttribute(model[key],size));
     geometry.setIndex(model.index);
     return geometry;
   });
+  const shoots = { painted:buildModels(painted.models), light:buildModels(lightModels) };
   const byAxis = Map.groupBy(painted.placements,placement=>placement.axis);
   const clock = { value: 0 };
   const materials = {};
@@ -53,11 +55,11 @@ export async function crownStudy() {
     result.computeVertexNormals();
     return result;
   }
-  function plantShoots(parts) {
+  function plantShoots(parts, mode) {
     const placements = parts.flatMap(part=>(byAxis.get(part.axis.id)??[]).filter(p=>p.s>part.from && p.s<=part.to));
     const group = new THREE.Group();
     for(const [model,list] of Map.groupBy(placements,p=>p.model)) {
-      const batch = new THREE.InstancedMesh(shoots[model],materials.painted,list.length);
+      const batch = new THREE.InstancedMesh(shoots[mode][model],materials.painted,list.length);
       list.forEach((p,index)=>batch.setMatrixAt(index,new THREE.Matrix4().fromArray(p.matrix)));
       batch.castShadow=batch.receiveShadow=true;
       group.add(batch);
@@ -72,7 +74,7 @@ export async function crownStudy() {
   }
   return function update(limbs,time) {
     clock.value = time;
-    const mode = select.value;
+    const mode = fixedMode ?? select.value;
     const seen = new Set();
     let triangles = 0;
     for (const limb of limbs) {
@@ -81,7 +83,7 @@ export async function crownStudy() {
       let entry = live.get(original);
       if (!entry || entry.mode !== mode) {
         release(entry?.art);
-        const art = mode==='painted' ? plantShoots(limb.parts) : mode==='detail' ? null : new THREE.Mesh(geometry(limb.parts,mode),materials[mode]);
+        const art = shoots[mode] ? plantShoots(limb.parts,mode) : mode==='detail' ? null : new THREE.Mesh(geometry(limb.parts,mode),materials[mode]);
         original.visible = !art;
         if (art) {
           art.castShadow = art.receiveShadow = true;

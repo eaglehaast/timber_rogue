@@ -25,7 +25,7 @@ export const RINGS = { middle: ['tushna-mid', 45, 300], far: ['tushna', 140, 300
 
 // Свет, небо и панорамы rings — в scene. Возвращает лучи солнца (рисуются поверх кадра) и light(camera):
 // перед кадром сколько солнца у камеры проходит сквозь облака (0..1) — по нему гаснет отсвет луга.
-export async function makeWorld(renderer, scene, rings = Object.values(RINGS)) {
+export async function makeWorld(renderer, scene, rings = Object.values(RINGS), { raysEnabled = true } = {}) {
   const skyLight = new THREE.HemisphereLight(0xb4ccec, MEADOW, 1.7);
   scene.add(skyLight);
   // Тень накрывает весь участок с забором: солнце стоит, поэтому тени не дрожат. Карта 4096 — около 1,7 см
@@ -42,7 +42,7 @@ export async function makeWorld(renderer, scene, rings = Object.values(RINGS)) {
   scene.add(sun);
 
   scene.add(await makeSky(SUN));
-  const rays = new Rays(renderer, scene, SUN);
+  const rays = raysEnabled ? new Rays(renderer, scene, SUN) : null;
   for (const [name, radius, far] of rings) {
     const ring = await makePanorama(name, { radius, far, eye: EYE });
     ring.rotation.y = Math.PI / 2;

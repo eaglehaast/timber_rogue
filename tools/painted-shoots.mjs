@@ -10,7 +10,7 @@ const tree = decodeMaple(bytes.buffer.slice(bytes.byteOffset,bytes.byteOffset+by
 const vec = (x,y,z)=>new THREE.Vector3(x,y,z);
 const rounded = value=>Number(value.toFixed(6));
 const paintings = [[194,231,37,145,34],[412,139,520,20,37],[478,328,577,492,45],[161,410,35,592,46]];
-function shoot(count, turn) {
+function shoot(count, turn, light = false) {
   const positions=[],uv=[],index=[];
   function vertex(point,x,y) {positions.push(...point.toArray().map(rounded));uv.push(x/1254,1-y/1254);}
   function rachis(t) {return vec(.029*Math.sin(t*2+turn)*t,.31*t,-.059*t*t);}
@@ -23,17 +23,21 @@ function shoot(count, turn) {
     const [bx,by,tx,ty,radius]=paint, distance=Math.hypot(tx-bx,ty-by);
     const across=widthAxis.clone().addScaledVector(direction,-widthAxis.dot(direction)).normalize();
     const normal=direction.clone().cross(across).normalize(), first=positions.length/3;
-    for(let row=0;row<=6;row++) {
-      const t=row/6, taper=Math.sin(t*Math.PI)**.84*(1-.16*t);
+    const rows = light ? 3 : 6;
+    for(let row=0;row<=rows;row++) {
+      const t=row/rows, taper=Math.sin(t*Math.PI)**.84*(1-.16*t);
       const bend=Math.sin(Math.PI*t)*.10-t*t*.15;
-      for (const side of [-1,0,1]) {
+      const sides = light && (row===0 || row===rows) ? [0] : [-1,0,1];
+      for (const side of sides) {
         const width=side*taper*(row%2?.97:1);
         const point=at.clone().addScaledVector(direction,length*t)
           .addScaledVector(across,length*(width*.253+.036*Math.sin(2*Math.PI*t)))
           .addScaledVector(normal,length*(bend-Math.abs(width)*.075));
         vertex(point,bx+(tx-bx)*t-width*radius*(ty-by)/distance,by+(ty-by)*t+width*radius*(tx-bx)/distance);
       }
-      if(row) for(const col of [0,1]) {const base=first+(row-1)*3+col;index.push(base,base+1,base+3,base+1,base+4,base+3);}
+      if (light && row === 1) index.push(first,first+2,first+1,first,first+3,first+2);
+      else if (light && row === rows) index.push(first+4,first+5,first+7,first+5,first+6,first+7);
+      else if(row) for(const col of [0,1]) {const base=first+(row-1)*3+col-(light?2:0);index.push(base,base+1,base+3,base+1,base+4,base+3);}
     }
   }
   for(let pair=0;pair<count;pair++) {
@@ -50,7 +54,10 @@ function shoot(count, turn) {
   geometry.setIndex(index);geometry.computeVertexNormals();
   return {positions,uv,index,normal:Array.from(geometry.attributes.normal.array,rounded)};
 }
-const models=[shoot(1,-.28),shoot(2,.34),shoot(2,-.52),shoot(1,.63)];
+const shapes = [[1,-.28],[2,.34],[2,-.52],[1,.63]];
+const models = shapes.map(([count,turn])=>shoot(count,turn));
+const lightModels = shapes.map(([count,turn])=>shoot(count,turn,true));
+await writeFile('assets/crown-study/painted-light.json',JSON.stringify(lightModels));
 const placements=[];
 for (const stem of tree.stems) for(const limb of [stem.crown,...stem.lows.map(low=>low.limb)]) {
   for(const [axis,cards] of Map.groupBy(limb.cards,card=>card.axis)) {

@@ -19,13 +19,22 @@ function clearing(scene) {
   scene.background = new THREE.CanvasTexture(sky);
   scene.background.colorSpace = THREE.SRGBColorSpace;
   scene.fog = new THREE.Fog(0xe0e4d4, 24, 69);
-  grass.repeat.set(100, 100);
+  addLawn(scene,200);
+  clearingLight(scene);
+}
+
+function addLawn(scene,size) {
+  grass.repeat.set(size/2, size/2);
   const mat = soften(new THREE.MeshLambertMaterial({ map: grass, color: 0xd2c9af }), {
     cells: [5, 4], contrast: 0.50, saturation: 0.47, scales: [0.10, 0.44], low: [0.68, 0.73, 0.60], high: [1.04, 1.0, 0.88],
   });
-  const ground = new THREE.Mesh(new THREE.PlaneGeometry(200, 200), mat);
+  const ground = new THREE.Mesh(new THREE.PlaneGeometry(size, size), mat);
   ground.rotation.x = -Math.PI / 2;
   ground.receiveShadow = true;
+  scene.add(ground);
+}
+
+function clearingLight(scene) {
   const sun = new THREE.DirectionalLight(0xffedcc, 1.7);
   sun.position.set(-8, 15, 7);
   sun.castShadow = true;
@@ -34,7 +43,7 @@ function clearing(scene) {
   sun.shadow.camera.updateProjectionMatrix();
   sun.shadow.normalBias = 0.03;
   sun.shadow.bias = -0.00025;
-  scene.add(ground, sun, new THREE.HemisphereLight(0xfff5dd, 0x858e78, 1.23));
+  scene.add(sun, new THREE.HemisphereLight(0xfff5dd, 0x858e78, 1.23));
 }
 
 export async function startFallStand() {
@@ -45,8 +54,23 @@ export async function startFallStand() {
   renderer.shadowMap.autoUpdate = false;
   renderer.shadowMap.type = THREE.PCFSoftShadowMap;
   const scene = new THREE.Scene(), camera = new THREE.PerspectiveCamera(40, 1, 0.07, 150);
-  clearing(scene);
   const compareCrowns = new URLSearchParams(location.search).has('crowns');
+  let houseBounds;
+  if (compareCrowns) {
+    const [{planHouse,buildHouse},{makeWorld,RINGS},{driftClouds}] = await Promise.all([
+      import('./house.js'),import('./world.js'),import('./sky.js')]);
+    camera.far = 400;
+    renderer.toneMapping = THREE.ACESFilmicToneMapping;
+    const world = await makeWorld(renderer,scene,[RINGS.far],{raysEnabled:false});
+    driftClouds(0);
+    world.light(camera);
+    addLawn(scene,2*RINGS.far[1]);
+    const house = buildHouse(planHouse(1,{doorWall:'right'}));
+    house.position.set(5,0,-11);
+    house.rotation.y = -.35;
+    scene.add(house);
+    houseBounds = new THREE.Box3().setFromObject(house).expandByScalar(.3);
+  } else clearing(scene);
   const drawCrowns = compareCrowns && await (await import('./crown-study.js')).crownStudy();
   const seed = compareCrowns ? 27 : Number(new URLSearchParams(location.search).get('seed') ?? 27) >>> 0;
   if (compareCrowns) {
@@ -92,7 +116,7 @@ export async function startFallStand() {
     },
   };
   const game = attachGame({ scene, camera, ground: floor, groundNormal: (x, z, out) => out.set(0, 1, 0),
-    walkable: (x, z) => Math.hypot(x, z) < 25, treePlots: [{ x: 0, z: 0, r: 0.12 }], study });
+    walkable: (x, z) => Math.hypot(x, z) < 25 && !(houseBounds && x >= houseBounds.min.x && x <= houseBounds.max.x && z >= houseBounds.min.z && z <= houseBounds.max.z), treePlots: [{ x: 0, z: 0, r: 0.12 }], study });
   function observe() {
     if (game.active) game.leave();
     manual.textContent = 'Взять пилу';
@@ -156,6 +180,7 @@ export async function startFallStand() {
     e.preventDefault();
     view.dist = THREE.MathUtils.clamp(view.dist * Math.exp(e.deltaY * 0.001), compareCrowns ? .5 : 7, 36);
   }, { passive: false });
+  const sight = new THREE.Ray(), obstruction = new THREE.Vector3();
   function orbit(dt) {
     if (stage !== 'ready') follow = Math.min(1, follow + dt / 2.4);
     const t = THREE.MathUtils.smoothstep(follow, 0, 1);
@@ -167,6 +192,12 @@ export async function startFallStand() {
     const horizontal = Math.cos(pitch) * dist;
     camera.position.set(Math.sin(view.yaw) * horizontal, Math.sin(pitch) * dist, Math.cos(view.yaw) * horizontal).add(view.focus);
     camera.position.y = Math.max(0.65, camera.position.y);
+    if (houseBounds) {
+      sight.origin.copy(view.focus);
+      sight.direction.copy(camera.position).sub(view.focus).normalize();
+      if (sight.intersectBox(houseBounds,obstruction) && obstruction.distanceToSquared(view.focus)<camera.position.distanceToSquared(view.focus))
+        camera.position.copy(obstruction).addScaledVector(sight.direction,-.2);
+    }
     camera.lookAt(view.focus);
   }
   function saveResult() {
