@@ -5,11 +5,23 @@ export async function crownStudy() {
   const response = await fetch(new URL('12-0.json', base));
   if (!response.ok) throw new Error('Не загрузились варианты клёна');
   const fragments = await response.json();
+  const paintedResponse = await fetch(new URL('painted.json',base));
+  if (!paintedResponse.ok) throw new Error('Не загрузились модели побегов');
+  const painted = await paintedResponse.json();
+  const shoots = painted.models.map(model => {
+    const geometry = new THREE.BufferGeometry();
+    for (const [attribute,key,size] of [['position','positions',3],['uv','uv',2],['normal','normal',3]])
+      geometry.setAttribute(attribute,new THREE.Float32BufferAttribute(model[key],size));
+    geometry.setIndex(model.index);
+    return geometry;
+  });
+  const byAxis = Map.groupBy(painted.placements,placement=>placement.axis);
   const clock = { value: 0 };
   const materials = {};
-  for (const style of Object.keys(fragments)) {
+  for (const style of [...Object.keys(fragments),'painted']) {
     const texture = await new THREE.TextureLoader().loadAsync(new URL(style+'.webp',base).href);
     texture.colorSpace = THREE.SRGBColorSpace;
+    texture.anisotropy = 8;
     const material = new THREE.MeshLambertMaterial({map:texture, side:THREE.DoubleSide, alphaTest:.36,
       emissiveMap:texture, emissive:0xffffff, emissiveIntensity:style === 'wash' ? .48 : .22});
     material.onBeforeCompile = shader => {
@@ -41,6 +53,23 @@ export async function crownStudy() {
     result.computeVertexNormals();
     return result;
   }
+  function plantShoots(parts) {
+    const placements = parts.flatMap(part=>(byAxis.get(part.axis.id)??[]).filter(p=>p.s>part.from && p.s<=part.to));
+    const group = new THREE.Group();
+    for(const [model,list] of Map.groupBy(placements,p=>p.model)) {
+      const batch = new THREE.InstancedMesh(shoots[model],materials.painted,list.length);
+      list.forEach((p,index)=>batch.setMatrixAt(index,new THREE.Matrix4().fromArray(p.matrix)));
+      batch.castShadow=batch.receiveShadow=true;
+      group.add(batch);
+    }
+    return group;
+  }
+  function release(art) {
+    if (!art) return;
+    art.removeFromParent();
+    if (art.isGroup) art.children.forEach(batch=>batch.dispose());
+    else art.geometry.dispose();
+  }
   return function update(limbs,time) {
     clock.value = time;
     const mode = select.value;
@@ -51,8 +80,8 @@ export async function crownStudy() {
       seen.add(original);
       let entry = live.get(original);
       if (!entry || entry.mode !== mode) {
-        if (entry?.art) { entry.art.removeFromParent(); entry.art.geometry.dispose(); }
-        const art = mode==='detail' ? null : new THREE.Mesh(geometry(limb.parts,mode),materials[mode]);
+        release(entry?.art);
+        const art = mode==='painted' ? plantShoots(limb.parts) : mode==='detail' ? null : new THREE.Mesh(geometry(limb.parts,mode),materials[mode]);
         original.visible = !art;
         if (art) {
           art.castShadow = art.receiveShadow = true;
@@ -61,10 +90,10 @@ export async function crownStudy() {
         entry = {art,mode};
         live.set(original,entry);
       }
-      triangles += (entry.art ?? original).geometry.index.count / 3;
+      triangles += entry.art?.isGroup ? entry.art.children.reduce((sum,batch)=>sum+batch.count*batch.geometry.index.count/3,0) : (entry.art ?? original).geometry.index.count/3;
     }
     for (const [mesh,entry] of live) if (!seen.has(mesh)) {
-      entry.art?.removeFromParent(); entry.art?.geometry.dispose(); live.delete(mesh);
+      release(entry.art); live.delete(mesh);
     }
     if (status.dataset.count !== String(triangles)) {
       status.dataset.count = triangles;

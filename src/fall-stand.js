@@ -50,8 +50,8 @@ export async function startFallStand() {
   const drawCrowns = compareCrowns && await (await import('./crown-study.js')).crownStudy();
   const seed = compareCrowns ? 27 : Number(new URLSearchParams(location.search).get('seed') ?? 27) >>> 0;
   if (compareCrowns) {
-    document.title = 'Три кроны клёна · Timber Rogue';
-    stand.querySelector('h1').textContent = 'Три кроны клёна';
+    document.title = 'Мастерская кроны · Timber Rogue';
+    stand.querySelector('h1').textContent = 'Мастерская кроны';
     $('crown-controls').hidden = false;
     $('crown-choice').onchange = () => { renderer.shadowMap.needsUpdate = true; };
     $('crown-view').onchange = () => {
@@ -180,7 +180,7 @@ export async function startFallStand() {
   let width = 0, height = 0, last = 0, lastShadow = 0;
   function resize() {
     width = canvas.clientWidth; height = canvas.clientHeight;
-    renderer.setPixelRatio(Math.min(1, 800 / width, 460 / height));
+    renderer.setPixelRatio(compareCrowns ? Math.min(devicePixelRatio, 2, 2048 / width) : Math.min(1, 800 / width, 460 / height));
     renderer.setSize(width, height, false);
     camera.aspect = width / height;
     camera.updateProjectionMatrix();
