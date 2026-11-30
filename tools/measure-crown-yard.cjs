@@ -9,7 +9,7 @@ async function run(browser, mode, pass) {
   const errors = [];
   page.on('pageerror',error=>errors.push(error.message));
   try {
-    await page.route('**/src/main.js',async route=>{
+    await page.route(url => url.pathname.endsWith('/src/main.js'),async route=>{
       const response = await route.fetch();
       let code = await response.text();
       assert(code.includes('loadMaple(plot.r, seeds[slot])'));
