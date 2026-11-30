@@ -37,25 +37,24 @@ export async function crownStudy(fixedMode) {
   }
   const select = document.querySelector('#crown-choice');
   const status = document.querySelector('#crown-count');
-  const wood = { value: new THREE.Color() };
-  const woodStrength = { value: 0 };
+  const wood = { value: new THREE.Color(0x898379) };
+  let painting = false;
   const barkPaper = { value: null };
-  const grainStrength = { value: 0 };
+  const paperRange = { value: new THREE.Vector2() };
   const grainShader = `uniform sampler2D barkPaper;
-    uniform float grainStrength;
+    uniform vec2 paperRange;
     float paperMark(vec2 coords) {
-      return mix(1.0, .16 + 1.68 * texture2D(barkPaper,coords).r, grainStrength);
+      return paperRange.x + paperRange.y * texture2D(barkPaper,coords).r;
     }`;
-  const twigInk = { value: null };
   const barkVariants = new WeakMap();
   function applyBark(limb) {
-    if (!woodStrength.value) { limb.meshes[0].material = limb.skin; return; }
+    if (!painting) { limb.meshes[0].material = limb.skin; return; }
     if (!barkVariants.has(limb.skin)) {
       const [bark,...ends] = limb.skin;
       const tinted = bark.clone();
       tinted.onBeforeCompile = shader => {
         bark.onBeforeCompile(shader);
-        Object.assign(shader.uniforms,{twigColor:wood, barkPaper, grainStrength});
+        Object.assign(shader.uniforms,{twigColor:wood, barkPaper, paperRange});
         shader.fragmentShader = grainShader + '\nuniform vec3 twigColor;\n' + shader.fragmentShader.replace('#include <color_fragment>',
           `#include <color_fragment>
           float grain = dot(diffuseColor.rgb, vec3(.30,.59,.11));
@@ -67,16 +66,18 @@ export async function crownStudy(fixedMode) {
     limb.meshes[0].material = barkVariants.get(limb.skin);
   }
   if (!fixedMode) {
-    const buttons = [...document.querySelectorAll('#shoot-paints button')];
-    barkPaper.value = await new THREE.TextureLoader().loadAsync(new URL('twig-paper.png',base).href);
-    barkPaper.value.wrapS = barkPaper.value.wrapT = THREE.RepeatWrapping;
-    barkPaper.value.anisotropy = 8;
-    let textured = true;
-    const grainControl = document.querySelector('#twig-grain');
     const twigSelect = document.querySelector('#twig-palette');
     const leafSelect = document.querySelector('#leaf-palette');
     const compare = document.querySelector('#original-applique');
-    const names = [...buttons.map(button => button.dataset.paint), ...Array.from(leafSelect.options).slice(1).map(option => option.value)];
+    const papers = new Map(await Promise.all(Array.from(twigSelect.options, async option => {
+      const name = option.value;
+      const file = name === 'base' ? 'twig-paper.png' : 'bark-'+name+'.webp';
+      const texture = await new THREE.TextureLoader().loadAsync(new URL(file,base).href);
+      texture.wrapS = texture.wrapT = THREE.RepeatWrapping;
+      texture.anisotropy = 8;
+      return [name,texture];
+    })));
+    const names = Array.from(leafSelect.options,option => option.value);
     const inks = new Map(await Promise.all(names.map(async name => {
       const texture = await new THREE.TextureLoader().loadAsync(new URL(name+'.webp',base).href);
       texture.colorSpace = THREE.SRGBColorSpace;
@@ -87,46 +88,32 @@ export async function crownStudy(fixedMode) {
     materials.trial = materials.painted.clone();
     materials.trial.onBeforeCompile = shader => {
       materials.painted.onBeforeCompile(shader);
-      Object.assign(shader.uniforms,{twigInk, twigColor:wood, twigStrength:woodStrength, barkPaper, grainStrength});
+      Object.assign(shader.uniforms,{twigColor:wood, barkPaper, paperRange});
       shader.vertexShader = 'attribute float twigSide; varying float vTwigSide; varying vec2 vBarkUv;\n' + shader.vertexShader.replace('#include <begin_vertex>', '#include <begin_vertex>\nvTwigSide = twigSide; vBarkUv = vec2(.04 * twigSide,position.y * 7.0) + instanceMatrix[3].xz;');
-      shader.fragmentShader = grainShader + '\nvarying vec2 vBarkUv; uniform sampler2D twigInk; uniform vec3 twigColor; uniform float twigStrength; varying float vTwigSide;\n' + shader.fragmentShader.replace('#include <emissivemap_fragment>', `#include <emissivemap_fragment>
+      shader.fragmentShader = grainShader + '\nvarying vec2 vBarkUv; uniform vec3 twigColor; varying float vTwigSide;\n' + shader.fragmentShader.replace('#include <emissivemap_fragment>', `#include <emissivemap_fragment>
         if (vTwigSide < 1.5) {
-          vec3 paper = texture2D(twigInk,vMapUv).rgb;
           vec3 woodFace = twigColor * paperMark(vBarkUv) * mix(.62,1.12,smoothstep(-.25,.05,vTwigSide));
-          diffuseColor.rgb = mix(paper,woodFace,twigStrength);
+          diffuseColor.rgb = woodFace;
           totalEmissiveRadiance = emissive * diffuseColor.rgb;
         }`);
     };
-    let chosen = buttons.find(button => button.dataset.paint === 'gouache');
     let comparing = false;
-    const woodColors = {ash:0x898379, umber:0x935e47, moss:0x727848};
     const showPaint = () => {
-      const active = select.value === 'trial';
-      for (const button of buttons) button.setAttribute('aria-pressed',String(active && button===chosen));
-      const applique = active && chosen.dataset.paint === 'gouache';
-      document.querySelector('#applique-palettes').hidden = !applique;
-      compare.disabled = twigSelect.value === 'original' && leafSelect.value === 'original';
-      compare.textContent = comparing ? 'Вернуть сочетание' : 'Показать исходную';
-      const modified = applique && !comparing;
-      const bark = modified && woodColors[twigSelect.value];
-      woodStrength.value = bark ? 1 : 0;
-      grainControl.disabled = !bark;
-      grainStrength.value = bark && textured ? 1 : 0;
-      grainControl.setAttribute('aria-pressed',String(Boolean(grainStrength.value)));
-      grainControl.textContent = grainStrength.value ? 'Рисунок коры: вкл.' : 'Рисунок коры: выкл.';
-      if (bark) wood.value.setHex(bark);
-      const leaf = modified && leafSelect.value !== 'original' ? leafSelect.value : chosen.dataset.paint;
-      twigInk.value = inks.get(chosen.dataset.paint);
+      painting = select.value === 'trial';
+      document.querySelector('#applique-palettes').hidden = !painting;
+      const bark = comparing ? 'base' : twigSelect.value;
+      const leaf = comparing ? 'green' : leafSelect.value;
+      barkPaper.value = papers.get(bark);
+      // Образец использует прежнюю шкалу яркости, рисунки — расширенную.
+      if (bark === 'base') paperRange.value.set(.16,1.68);
+      else paperRange.value.set(.14,2.05);
       materials.trial.map = materials.trial.emissiveMap = inks.get(leaf);
-      const palette = comparing ? 'Исходная аппликация' : 'Ветки: '+twigSelect.selectedOptions[0].text+' · Листья: '+leafSelect.selectedOptions[0].text;
-      document.querySelector('#shoot-selection').textContent = applique ? palette : 'Выбрано: '+(active ? chosen.textContent : select.selectedOptions[0].text);
+      compare.disabled = twigSelect.value === 'base' && leafSelect.value === 'green';
+      compare.textContent = comparing ? 'Вернуть сочетание' : 'Сравнить с образцом';
+      const palette = comparing ? 'Образец · Пепельно-серые · Зелень с охрой'
+        : twigSelect.selectedOptions[0].text+' · '+leafSelect.selectedOptions[0].text;
+      document.querySelector('#shoot-selection').textContent = painting ? palette : select.selectedOptions[0].text;
     };
-    for (const button of buttons) button.onclick = () => {
-      chosen = button;
-      select.value = 'trial';
-      select.dispatchEvent(new Event('change'));
-    };
-    grainControl.onclick = () => { textured = !textured; showPaint(); };
     for (const control of [twigSelect,leafSelect]) control.onchange = () => { comparing = false; showPaint(); };
     compare.onclick = () => { comparing = !comparing; showPaint(); };
     select.addEventListener('change',showPaint);

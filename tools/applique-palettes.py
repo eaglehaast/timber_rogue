@@ -1,26 +1,24 @@
-"""Перекрасить бумагу аппликации по трём исходным краскам, сохраняя зерно."""
+"""Три локальных изменения исходного листа «Зелень с охрой»."""
 from pathlib import Path
 
 import numpy as np
 from PIL import Image
 
 folder = Path(__file__).resolve().parents[1] / "assets/crown-study"
-paper = np.asarray(Image.open(folder / "gouache.webp").convert("RGB"), dtype=float)
-anchors = np.array([(97, 111, 83), (136, 123, 44), (210, 148, 44)])
-palettes = {
-    "olive": [(77, 89, 67), (113, 124, 65), (165, 157, 84)],
-    "sage": [(68, 87, 84), (106, 132, 117), (166, 178, 145)],
-    "green-cool": [(53, 83, 69), (79, 117, 74), (173, 152, 83)],
-    "green-muted": [(57, 83, 64), (87, 117, 66), (162, 144, 77)],
-    "green-light": [(64, 90, 69), (101, 129, 76), (184, 155, 82)],
-    "green": [(57, 83, 64), (87, 117, 66), (182, 152, 78)],
-}
-# Разность красного и зелёного отличает золотую бумагу от оливковой.
-warmth = paper[..., 0] - paper[..., 1]
-stops = anchors[:, 0] - anchors[:, 1]
-for name, colors in palettes.items():
-    offsets = np.asarray(colors) - anchors
-    result = paper + np.stack(
-        [np.interp(warmth, stops, offset) for offset in offsets.T], axis=-1
-    )
-    Image.fromarray(result.clip(0, 255).astype("uint8")).save(folder / f"{name}.webp", quality=90)
+paper = np.asarray(Image.open(folder / "green.webp").convert("RGB"), dtype=float)
+height, width = paper.shape[:2]
+y, x = np.mgrid[0:height, 0:width]
+x = (x + .5) / width
+y = (y + .5) / height
+warmth = np.clip((paper[..., 0] - paper[..., 1] + 14) / 46, 0, 1)
+# Ограничиваем изменение частью листа. Остальная бумага сохраняет исходную краску.
+tip = np.clip((.73-y)/.55, 0, 1) * (.2 + .8*warmth)
+shade = np.clip((y-.18)/.70, 0, 1) * (1-warmth)
+edge = np.clip((abs(x-.5)-.12)/.28, 0, 1) * (.35+.65*warmth)
+for name, mask, offset in [
+    ("ochre-tip", tip, [22, 12, -4]),
+    ("deep-fold", shade, [-16, -13, -4]),
+    ("straw-edge", edge, [25, 23, 12]),
+]:
+    result = paper + mask[..., None] * offset
+    Image.fromarray(result.clip(0,255).astype("uint8")).save(folder / f"{name}.webp", quality=94)

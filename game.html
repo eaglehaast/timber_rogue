@@ -10,7 +10,7 @@
     { "imports": {
       "three": "./vendor/three.module.min.js",
       "./src/fall-stand.js": "./src/fall-stand.js?v=5eb58de",
-      "./src/crown-study.js": "./src/crown-study.js?v=paper-bark-2"
+      "./src/crown-study.js": "./src/crown-study.js?v=maple-three-papers"
     } }
   </script>
 </head>
@@ -65,26 +65,22 @@
         </details>
         <div id="crown-controls" hidden>
           <label>Крона <select id="crown-choice"><option value="trial" selected>Эталонная ветвь</option><option value="painted">Г · Объёмные побеги</option><option value="light">Г · Облегчённые побеги</option><option value="detail">А · Отдельные листья</option><option value="branch">Б · Облиственные ветви</option><option value="wash">В · Акварельные пятна</option></select></label>
-          <div id="shoot-paints" role="group" aria-label="Роспись эталонной ветви">
-            <button type="button" data-paint="water" aria-pressed="false">Акварель</button>
-            <button type="button" data-paint="print" aria-pressed="false">Линогравюра</button>
-            <button type="button" data-paint="gouache" aria-pressed="true">Аппликация</button>
-          </div>
           <div id="applique-palettes">
             <label>Ветки <select id="twig-palette">
-              <option value="original">Исходные</option><option value="ash" selected>Пепельно-серые</option>
-              <option value="umber">Красно-коричневые</option><option value="moss">Оливковые</option>
+              <option value="base">Пепельно-серые · образец</option>
+              <option value="wet" selected>Акварельная кора</option>
+              <option value="dry">Сухая кисть</option>
+              <option value="facets">Бумажные пластины</option>
             </select></label>
-            <button type="button" id="twig-grain" aria-pressed="true">Рисунок коры: вкл.</button>
             <label>Листья <select id="leaf-palette">
-              <option value="original">Исходные золотистые</option><option value="olive">Тёплая олива</option>
-              <option value="sage">Сизый шалфей</option><option value="green" selected>Зелень с охрой</option>
-              <option value="green-cool">Чуть прохладнее</option><option value="green-muted">Тише охра</option>
-              <option value="green-light">Светлее зелень</option>
+              <option value="green">Зелень с охрой · образец</option>
+              <option value="ochre-tip">Охра на кончиках</option>
+              <option value="deep-fold">Тень у черешка</option>
+              <option value="straw-edge">Льняной край</option>
             </select></label>
-            <button type="button" id="original-applique">Показать исходную</button>
+            <button type="button" id="original-applique">Сравнить с образцом</button>
           </div>
-          <output id="shoot-selection" aria-live="polite">Выбрано: Аппликация</output>
+          <output id="shoot-selection" aria-live="polite"></output>
           <label>Ракурс <select id="crown-view"><option value="shoot">Ветвь крупно</option><option value="20">20 м</option><option value="10">10 м</option><option value="4">4 м</option><option value="1">Внутри</option><option value="under">Снизу</option></select></label>
           <button id="crown-cut" type="button">Отпилить ветвь</button>
           <small id="crown-count"></small>
