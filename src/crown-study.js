@@ -8,7 +8,7 @@ export async function crownStudy(fixedMode) {
   const paintedResponse = await fetch(new URL('painted.json',base));
   if (!paintedResponse.ok) throw new Error('Не загрузились модели побегов');
   const painted = await paintedResponse.json();
-  const lightModels = await (await fetch(new URL('painted-light.json',base))).json();
+  const lightModels = await (await fetch(new URL('painted-light.json?v=5eb58de',base))).json();
   const buildModels = models => models.map(model => {
     const geometry = new THREE.BufferGeometry();
     for (const [attribute,key,size] of [['position','positions',3],['uv','uv',2],['normal','normal',3]])
