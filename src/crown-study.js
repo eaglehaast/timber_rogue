@@ -13,6 +13,7 @@ export async function crownStudy(fixedMode) {
     const geometry = new THREE.BufferGeometry();
     for (const [attribute,key,size] of [['position','positions',3],['uv','uv',2],['normal','normal',3]])
       geometry.setAttribute(attribute,new THREE.Float32BufferAttribute(model[key],size));
+    if (model.paintUv) geometry.setAttribute('uv1',new THREE.Float32BufferAttribute(model.paintUv,2));
     geometry.setIndex(model.index);
     return geometry;
   });
@@ -35,6 +36,33 @@ export async function crownStudy(fixedMode) {
   }
   const select = document.querySelector('#crown-choice');
   const status = document.querySelector('#crown-count');
+  if (!fixedMode) {
+    const buttons = [...document.querySelectorAll('#shoot-paints button')];
+    const inks = new Map(await Promise.all(buttons.map(async button => {
+      const name = button.dataset.paint;
+      const texture = await new THREE.TextureLoader().loadAsync(new URL(name+'.webp',base).href);
+      texture.colorSpace = THREE.SRGBColorSpace;
+      texture.anisotropy = 8;
+      texture.channel = 1;
+      return [name,texture];
+    })));
+    materials.trial = materials.painted.clone();
+    materials.trial.onBeforeCompile = materials.painted.onBeforeCompile;
+    let chosen = buttons[0];
+    const showPaint = () => {
+      const active = select.value === 'trial';
+      for (const button of buttons) button.setAttribute('aria-pressed',String(active && button===chosen));
+      document.querySelector('#shoot-selection').textContent = active ? 'Выбрано: '+chosen.textContent : 'Выбрано: '+select.selectedOptions[0].textContent;
+      materials.trial.map = materials.trial.emissiveMap = inks.get(chosen.dataset.paint);
+    };
+    for (const button of buttons) button.onclick = () => {
+      chosen = button;
+      select.value = 'trial';
+      select.dispatchEvent(new Event('change'));
+    };
+    select.addEventListener('change',showPaint);
+    showPaint();
+  }
   const live = new Map();
   function geometry(parts, style) {
     const positions=[], coords=[], indices=[];
@@ -59,7 +87,8 @@ export async function crownStudy(fixedMode) {
     const placements = parts.flatMap(part=>(byAxis.get(part.axis.id)??[]).filter(p=>p.s>part.from && p.s<=part.to));
     const group = new THREE.Group();
     for(const [model,list] of Map.groupBy(placements,p=>p.model)) {
-      const batch = new THREE.InstancedMesh(shoots[mode][model],materials.painted,list.length);
+      const trial = mode === 'trial';
+      const batch = new THREE.InstancedMesh(shoots[trial ? 'light' : mode][model],trial ? materials.trial : materials.painted,list.length);
       list.forEach((p,index)=>batch.setMatrixAt(index,new THREE.Matrix4().fromArray(p.matrix)));
       batch.castShadow=batch.receiveShadow=true;
       group.add(batch);
@@ -83,7 +112,7 @@ export async function crownStudy(fixedMode) {
       let entry = live.get(original);
       if (!entry || entry.mode !== mode) {
         release(entry?.art);
-        const art = shoots[mode] ? plantShoots(limb.parts,mode) : mode==='detail' ? null : new THREE.Mesh(geometry(limb.parts,mode),materials[mode]);
+        const art = (mode==='trial' || shoots[mode]) ? plantShoots(limb.parts,mode) : mode==='detail' ? null : new THREE.Mesh(geometry(limb.parts,mode),materials[mode]);
         original.visible = !art;
         if (art) {
           art.castShadow = art.receiveShadow = true;

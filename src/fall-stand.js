@@ -80,19 +80,25 @@ export async function startFallStand() {
     $('crown-choice').onchange = () => { renderer.shadowMap.needsUpdate = true; };
     $('crown-view').onchange = () => {
       const value = $('crown-view').value;
-      view.dist = value === 'under' ? 5 : Number(value);
+      view.dist = value === 'shoot' ? .92 : value === 'under' ? 5 : Number(value);
+      if (value === 'shoot') view.yaw = .12;
       view.pitch = value === 'under' ? -1.28 : 0.12;
     };
   }
   const view = { yaw: 0.12, pitch: 0.12, dist: 22.2, focus: new THREE.Vector3(0, 4.35, 0) };
   const target = view.focus.clone(), direction = new THREE.Vector3(1, 0, 0);
   let stage = 'ready', afterHit = -1, follow = 0, samples = null, maxBodies = 0, seeFall = false, broken = 0;
-  if (compareCrowns) view.dist = 20;
+  const shootFocus = new THREE.Vector3(.36,4.86,4.96);
+  if (compareCrowns) view.dist = .92;
   const study = {
     compareCrowns,
     onFall(u, separation) {
       direction.copy(u);
       stage = 'falling';
+      if (compareCrowns && $('crown-view').value==='shoot') {
+        $('crown-view').value='20';
+        $('crown-view').dispatchEvent(new Event('change'));
+      }
       $('crown-cut').disabled = true;
       action.disabled = true;
       label.textContent = 'Дерево пошло';
@@ -131,7 +137,8 @@ export async function startFallStand() {
     wind.time = 0;
     await game.regrow(() => seed / 2 ** 32);
     renderer.shadowMap.needsUpdate = true;
-    view.focus.set(0, 4.35, 0);
+    if (compareCrowns && $('crown-view').value==='shoot') view.focus.copy(shootFocus);
+    else view.focus.set(0, 4.35, 0);
     $('crown-cut').disabled = false;
     action.disabled = false; action.textContent = 'Повалить';
     label.textContent = 'Дерево стоит';
@@ -186,6 +193,7 @@ export async function startFallStand() {
     const t = THREE.MathUtils.smoothstep(follow, 0, 1);
     const height = compareCrowns ? 6.7 : 4.35;
     target.copy(direction).multiplyScalar(4.5 * t).setY(height * (1-t) + 1.45*t);
+    if (compareCrowns && stage==='ready' && $('crown-view').value==='shoot') target.copy(shootFocus);
     view.focus.lerp(target, -Math.expm1(-7 * dt));
     const dist = view.dist * (1 - 0.14 * t) / Math.min(1, camera.aspect / 1.25);
     const pitch = view.pitch + 0.14 * t;

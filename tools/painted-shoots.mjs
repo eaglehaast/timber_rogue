@@ -11,8 +11,12 @@ const vec = (x,y,z)=>new THREE.Vector3(x,y,z);
 const rounded = value=>Number(value.toFixed(6));
 const paintings = [[194,231,37,145,34],[412,139,520,20,37],[478,328,577,492,45],[161,410,35,592,46]];
 function shoot(count, turn, light = false) {
-  const positions=[],uv=[],index=[];
-  function vertex(point,x,y) {positions.push(...point.toArray().map(rounded));uv.push(x/1254,1-y/1254);}
+  const positions=[],uv=[],paintUv=[],index=[];
+  function vertex(point,x,y,u=.5,v=.06) {
+    positions.push(...point.toArray().map(rounded));
+    uv.push(x/1254,1-y/1254);
+    if (light) paintUv.push(rounded(u),rounded(v));
+  }
   function rachis(t) {return vec(.029*Math.sin(t*2+turn)*t,.31*t,-.059*t*t);}
   for (let row=0;row<=8;row++) {
     const at=rachis(row/8),width=.0023*(1-row/10);
@@ -33,7 +37,8 @@ function shoot(count, turn, light = false) {
         const point=at.clone().addScaledVector(direction,length*t)
           .addScaledVector(across,length*(width*.253+.036*Math.sin(2*Math.PI*t)))
           .addScaledVector(normal,length*(bend-Math.abs(width)*.075));
-        vertex(point,bx+(tx-bx)*t-width*radius*(ty-by)/distance,by+(ty-by)*t+width*radius*(tx-bx)/distance);
+        vertex(point,bx+(tx-bx)*t-width*radius*(ty-by)/distance,by+(ty-by)*t+width*radius*(tx-bx)/distance,
+          .5+width*.47,.04+t*.92);
       }
       if (light && row === 1) index.push(first,first+2,first+1,first,first+3,first+2);
       else if (light && row === rows) index.push(first+4,first+5,first+7,first+5,first+6,first+7);
@@ -52,7 +57,7 @@ function shoot(count, turn, light = false) {
   const geometry=new THREE.BufferGeometry();
   geometry.setAttribute('position',new THREE.Float32BufferAttribute(positions,3));
   geometry.setIndex(index);geometry.computeVertexNormals();
-  return {positions,uv,index,normal:Array.from(geometry.attributes.normal.array,rounded)};
+  return {positions,uv,index,normal:Array.from(geometry.attributes.normal.array,rounded),...(light ? {paintUv} : {})};
 }
 const shapes = [[1,-.28],[2,.34],[2,-.52],[1,.63]];
 const models = shapes.map(([count,turn])=>shoot(count,turn));
