@@ -5,8 +5,15 @@
   <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
   <meta name="theme-color" content="#18231f">
   <title>Игра · Timber Rogue</title>
-  <link rel="stylesheet" href="style.css">
-  <script type="importmap">{ "imports": { "three": "./vendor/three.module.min.js" } }</script>
+  <link rel="stylesheet" href="style.css?v=maple-palettes">
+  <script type="importmap">
+    { "imports": {
+      "three": "./vendor/three.module.min.js",
+      "./src/main.js": "./src/main.js?v=paper-trunk",
+      "./src/fall-stand.js": "./src/fall-stand.js?v=paper-trunk",
+      "./src/crown-study.js": "./src/crown-study.js?v=paper-trunk-tone"
+    } }
+  </script>
 </head>
 <body>
   <main id="desk">
@@ -57,6 +64,28 @@
             <tbody><tr id="fall-result"><th>Последнее</th><td colspan="4">Ещё нет замера</td></tr></tbody>
           </table><p>¹ Время, в которое уложились 95% кадров.<br>² Пик числа тел с расчётом столкновений.</p>
         </details>
+        <div id="crown-controls" hidden>
+          <label>Крона <select id="crown-choice"><option value="trial" selected>Эталонная ветвь</option><option value="painted">Г · Объёмные побеги</option><option value="light">Г · Облегчённые побеги</option><option value="detail">А · Отдельные листья</option><option value="branch">Б · Облиственные ветви</option><option value="wash">В · Акварельные пятна</option></select></label>
+          <div id="applique-palettes">
+            <label>Ветки <select id="twig-palette">
+              <option value="base">Пепельно-серые · образец</option>
+              <option value="wet">Акварельная кора</option>
+              <option value="dry">Сухая кисть</option>
+              <option value="facets" selected>Бумажные пластины</option>
+            </select></label>
+            <label>Листья <select id="leaf-palette">
+              <option value="green">Зелень с охрой · образец</option>
+              <option value="ochre-tip">Охра на кончиках</option>
+              <option value="deep-fold" selected>Тень у черешка</option>
+              <option value="straw-edge">Льняной край</option>
+            </select></label>
+            <button type="button" id="original-applique">Сравнить с образцом</button>
+          </div>
+          <output id="shoot-selection" aria-live="polite"></output>
+          <label>Ракурс <select id="crown-view"><option value="trunk" selected>Ствол крупно</option><option value="shoot">Ветвь крупно</option><option value="20">20 м</option><option value="10">10 м</option><option value="4">4 м</option><option value="1">Внутри</option><option value="under">Снизу</option></select></label>
+          <button id="crown-cut" type="button">Отпилить ветвь</button>
+          <small id="crown-count"></small>
+        </div>
         <div class="fall-dock">
           <div class="fall-actions">
             <label>Направление<select id="fall-direction"><option value="1">Вправо</option><option value="-1">Влево</option></select></label>

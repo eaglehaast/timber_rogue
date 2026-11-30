@@ -19,13 +19,22 @@ function clearing(scene) {
   scene.background = new THREE.CanvasTexture(sky);
   scene.background.colorSpace = THREE.SRGBColorSpace;
   scene.fog = new THREE.Fog(0xe0e4d4, 24, 69);
-  grass.repeat.set(100, 100);
+  addLawn(scene,200);
+  clearingLight(scene);
+}
+
+function addLawn(scene,size) {
+  grass.repeat.set(size/2, size/2);
   const mat = soften(new THREE.MeshLambertMaterial({ map: grass, color: 0xd2c9af }), {
     cells: [5, 4], contrast: 0.50, saturation: 0.47, scales: [0.10, 0.44], low: [0.68, 0.73, 0.60], high: [1.04, 1.0, 0.88],
   });
-  const ground = new THREE.Mesh(new THREE.PlaneGeometry(200, 200), mat);
+  const ground = new THREE.Mesh(new THREE.PlaneGeometry(size, size), mat);
   ground.rotation.x = -Math.PI / 2;
   ground.receiveShadow = true;
+  scene.add(ground);
+}
+
+function clearingLight(scene) {
   const sun = new THREE.DirectionalLight(0xffedcc, 1.7);
   sun.position.set(-8, 15, 7);
   sun.castShadow = true;
@@ -34,7 +43,7 @@ function clearing(scene) {
   sun.shadow.camera.updateProjectionMatrix();
   sun.shadow.normalBias = 0.03;
   sun.shadow.bias = -0.00025;
-  scene.add(ground, sun, new THREE.HemisphereLight(0xfff5dd, 0x858e78, 1.23));
+  scene.add(sun, new THREE.HemisphereLight(0xfff5dd, 0x858e78, 1.23));
 }
 
 export async function startFallStand() {
@@ -45,15 +54,53 @@ export async function startFallStand() {
   renderer.shadowMap.autoUpdate = false;
   renderer.shadowMap.type = THREE.PCFSoftShadowMap;
   const scene = new THREE.Scene(), camera = new THREE.PerspectiveCamera(40, 1, 0.07, 150);
-  clearing(scene);
-  const seed = Number(new URLSearchParams(location.search).get('seed') ?? 27) >>> 0;
+  const compareCrowns = new URLSearchParams(location.search).has('crowns');
+  let houseBounds;
+  if (compareCrowns) {
+    const [{planHouse,buildHouse},{makeWorld,RINGS},{driftClouds}] = await Promise.all([
+      import('./house.js'),import('./world.js'),import('./sky.js')]);
+    camera.far = 400;
+    renderer.toneMapping = THREE.ACESFilmicToneMapping;
+    const world = await makeWorld(renderer,scene,[RINGS.far],{raysEnabled:false});
+    driftClouds(0);
+    world.light(camera);
+    addLawn(scene,2*RINGS.far[1]);
+    const house = buildHouse(planHouse(1,{doorWall:'right'}));
+    house.position.set(5,0,-11);
+    house.rotation.y = -.35;
+    scene.add(house);
+    houseBounds = new THREE.Box3().setFromObject(house).expandByScalar(.3);
+  } else clearing(scene);
+  const drawCrowns = compareCrowns && await (await import('./crown-study.js')).crownStudy();
+  const seed = compareCrowns ? 27 : Number(new URLSearchParams(location.search).get('seed') ?? 27) >>> 0;
+  if (compareCrowns) {
+    document.title = 'Мастерская кроны · Timber Rogue';
+    stand.querySelector('h1').textContent = 'Мастерская кроны';
+    $('crown-controls').hidden = false;
+    $('crown-choice').onchange = () => { renderer.shadowMap.needsUpdate = true; };
+    $('crown-view').onchange = () => {
+      const value = $('crown-view').value;
+      view.dist = value === 'trunk' ? 2.6 : value === 'shoot' ? .92 : value === 'under' ? 5 : Number(value);
+      if (value === 'shoot') view.yaw = .12;
+      view.pitch = value === 'under' ? -1.28 : 0.12;
+    };
+  }
   const view = { yaw: 0.12, pitch: 0.12, dist: 22.2, focus: new THREE.Vector3(0, 4.35, 0) };
   const target = view.focus.clone(), direction = new THREE.Vector3(1, 0, 0);
   let stage = 'ready', afterHit = -1, follow = 0, samples = null, maxBodies = 0, seeFall = false, broken = 0;
+  const shootFocus = new THREE.Vector3(.36,4.86,4.96);
+  const trunkFocus = new THREE.Vector3(0,1.15,0);
+  if (compareCrowns) $('crown-view').onchange();
   const study = {
+    compareCrowns,
     onFall(u, separation) {
       direction.copy(u);
       stage = 'falling';
+      if (compareCrowns && ['shoot','trunk'].includes($('crown-view').value)) {
+        $('crown-view').value='20';
+        $('crown-view').dispatchEvent(new Event('change'));
+      }
+      $('crown-cut').disabled = true;
       action.disabled = true;
       label.textContent = 'Дерево пошло';
       seeFall = game.active;
@@ -76,7 +123,7 @@ export async function startFallStand() {
     },
   };
   const game = attachGame({ scene, camera, ground: floor, groundNormal: (x, z, out) => out.set(0, 1, 0),
-    walkable: (x, z) => Math.hypot(x, z) < 25, treePlots: [{ x: 0, z: 0, r: 0.12 }], study });
+    walkable: (x, z) => Math.hypot(x, z) < 25 && !(houseBounds && x >= houseBounds.min.x && x <= houseBounds.max.x && z >= houseBounds.min.z && z <= houseBounds.max.z), treePlots: [{ x: 0, z: 0, r: 0.12 }], study });
   function observe() {
     if (game.active) game.leave();
     manual.textContent = 'Взять пилу';
@@ -87,11 +134,14 @@ export async function startFallStand() {
   async function reset() {
     observe();
     stage = 'ready'; samples = null; afterHit = -1; seeFall = false; broken = 0; follow = 0;
-    blow(0.3, 0, 0.8);
+    blow(0.3, compareCrowns ? 0.1 : 0, 0.8);
     wind.time = 0;
     await game.regrow(() => seed / 2 ** 32);
     renderer.shadowMap.needsUpdate = true;
-    view.focus.set(0, 4.35, 0);
+    if (compareCrowns && $('crown-view').value==='shoot') view.focus.copy(shootFocus);
+    else if (compareCrowns && $('crown-view').value==='trunk') view.focus.copy(trunkFocus);
+    else view.focus.set(0, 4.35, 0);
+    $('crown-cut').disabled = false;
     action.disabled = false; action.textContent = 'Повалить';
     label.textContent = 'Дерево стоит';
   }
@@ -101,6 +151,10 @@ export async function startFallStand() {
     direction.set(Number($('fall-direction').value), 0, 0);
     study.fell(direction.clone());
   }
+  if (compareCrowns) $('crown-cut').onclick = () => {
+    if (study.cutBranch()) label.textContent = 'Ветвь отделилась';
+    $('crown-cut').disabled = true;
+  };
   action.addEventListener('click', start);
   $('fall-reset').addEventListener('click', reset);
   manual.addEventListener('click', () => {
@@ -133,18 +187,28 @@ export async function startFallStand() {
   canvas.addEventListener('wheel', e => {
     if (game.active) return;
     e.preventDefault();
-    view.dist = THREE.MathUtils.clamp(view.dist * Math.exp(e.deltaY * 0.001), 7, 36);
+    view.dist = THREE.MathUtils.clamp(view.dist * Math.exp(e.deltaY * 0.001), compareCrowns ? .5 : 7, 36);
   }, { passive: false });
+  const sight = new THREE.Ray(), obstruction = new THREE.Vector3();
   function orbit(dt) {
     if (stage !== 'ready') follow = Math.min(1, follow + dt / 2.4);
     const t = THREE.MathUtils.smoothstep(follow, 0, 1);
-    target.copy(direction).multiplyScalar(4.5 * t).setY(4.35 - 2.9 * t);
+    const height = compareCrowns ? 6.7 : 4.35;
+    target.copy(direction).multiplyScalar(4.5 * t).setY(height * (1-t) + 1.45*t);
+    if (compareCrowns && stage==='ready' && $('crown-view').value==='shoot') target.copy(shootFocus);
+    if (compareCrowns && stage==='ready' && $('crown-view').value==='trunk') target.copy(trunkFocus);
     view.focus.lerp(target, -Math.expm1(-7 * dt));
     const dist = view.dist * (1 - 0.14 * t) / Math.min(1, camera.aspect / 1.25);
     const pitch = view.pitch + 0.14 * t;
     const horizontal = Math.cos(pitch) * dist;
     camera.position.set(Math.sin(view.yaw) * horizontal, Math.sin(pitch) * dist, Math.cos(view.yaw) * horizontal).add(view.focus);
     camera.position.y = Math.max(0.65, camera.position.y);
+    if (houseBounds) {
+      sight.origin.copy(view.focus);
+      sight.direction.copy(camera.position).sub(view.focus).normalize();
+      if (sight.intersectBox(houseBounds,obstruction) && obstruction.distanceToSquared(view.focus)<camera.position.distanceToSquared(view.focus))
+        camera.position.copy(obstruction).addScaledVector(sight.direction,-.2);
+    }
     camera.lookAt(view.focus);
   }
   function saveResult() {
@@ -158,7 +222,7 @@ export async function startFallStand() {
   let width = 0, height = 0, last = 0, lastShadow = 0;
   function resize() {
     width = canvas.clientWidth; height = canvas.clientHeight;
-    renderer.setPixelRatio(Math.min(1, 800 / width, 460 / height));
+    renderer.setPixelRatio(compareCrowns ? Math.min(devicePixelRatio, 2, 2048 / width) : Math.min(1, 800 / width, 460 / height));
     renderer.setSize(width, height, false);
     camera.aspect = width / height;
     camera.updateProjectionMatrix();
@@ -177,6 +241,7 @@ export async function startFallStand() {
     const begin = performance.now();
     stepWind(dt);
     game.tick(now, dt);
+    if (drawCrowns) drawCrowns(study.limbs(),stage === 'down' ? wind.time*.14 : wind.time, study.trunkBark());
     const cost = performance.now() - begin;
     if (seeFall) { seeFall = false; observe(); }
     if (!game.active) orbit(dt);

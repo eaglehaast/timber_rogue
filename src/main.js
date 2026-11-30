@@ -314,7 +314,7 @@ function newRound(slot, treeSeed, resource) {
     return Math.hypot(center.x, center.z) + radius;
   }));
   round.still = null;
-  glue(round);
+  if (!fallStand?.compareCrowns) glue(round);
 
 }
 
@@ -1949,7 +1949,7 @@ function updateTrees(dt) {
     round.gap = null;
     round.squeeze = false;
     if (tree !== here && tree.voxels instanceof TrunkVoxels && tree.voxels.version === 0) uncarve(tree);
-    regroup(tree);
+    if (!fallStand?.compareCrowns) regroup(tree);
     if (!round.top) stand(dt);
     else if (round.slide) slideTop(dt);
     if (round.fall && !round.done) {
@@ -2488,6 +2488,16 @@ export function attachGame({ scene: yard, camera: eyes, ground: floor, groundNor
   if (study) {
     // Та же геометрия пропила и тот же вход в падение, что у пилы. Для повтора стенд
     // прорезает весь ряд на заданной высоте и задаёт направление одного толчка.
+    if (study.compareCrowns) study.trunkBark = () => round.bark[0];
+    study.limbs = () => limbsOf(round);
+    if (study.compareCrowns) study.cutBranch = () => {
+      const candidates = round.stems.flatMap(stem => [stem.crown, ...stem.lows.map(low => low.limb)])
+        .flatMap(limb => limb.parts.filter(part => part.axis.level === 1 && part.to-part.from > .8 && limb.cards.length)
+          .map(part => ({limb,part}))).sort((left,right) => right.part.to-left.part.to);
+      const cut = candidates[0];
+      if (cut) sever(cut.limb, cut.part.axis, cut.part.from + .3);
+      return Boolean(cut);
+    };
     study.fell = direction => {
       if (!round || round.top) return;
       const y = 0.705, side = UP.clone().cross(direction);
