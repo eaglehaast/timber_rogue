@@ -8,12 +8,13 @@ export async function crownStudy(fixedMode) {
   const paintedResponse = await fetch(new URL('painted.json',base));
   if (!paintedResponse.ok) throw new Error('Не загрузились модели побегов');
   const painted = await paintedResponse.json();
-  const lightModels = await (await fetch(new URL('painted-light.json?v=5eb58de',base))).json();
+  const lightModels = await (await fetch(new URL('painted-light.json?v=maple-palettes',base))).json();
   const buildModels = models => models.map(model => {
     const geometry = new THREE.BufferGeometry();
     for (const [attribute,key,size] of [['position','positions',3],['uv','uv',2],['normal','normal',3]])
       geometry.setAttribute(attribute,new THREE.Float32BufferAttribute(model[key],size));
     if (model.paintUv) geometry.setAttribute('uv1',new THREE.Float32BufferAttribute(model.paintUv,2));
+    if (model.twigSide) geometry.setAttribute('twigSide',new THREE.Float32BufferAttribute(model.twigSide,1));
     geometry.setIndex(model.index);
     return geometry;
   });
@@ -36,10 +37,35 @@ export async function crownStudy(fixedMode) {
   }
   const select = document.querySelector('#crown-choice');
   const status = document.querySelector('#crown-count');
+  const wood = { value: new THREE.Color() };
+  const woodStrength = { value: 0 };
+  const twigInk = { value: null };
+  const barkVariants = new WeakMap();
+  function applyBark(limb) {
+    if (!woodStrength.value) { limb.meshes[0].material = limb.skin; return; }
+    if (!barkVariants.has(limb.skin)) {
+      const [bark,...ends] = limb.skin;
+      const tinted = bark.clone();
+      tinted.onBeforeCompile = shader => {
+        bark.onBeforeCompile(shader);
+        shader.uniforms.twigColor = wood;
+        shader.fragmentShader = 'uniform vec3 twigColor;\n' + shader.fragmentShader.replace('#include <color_fragment>',
+          `#include <color_fragment>
+          float grain = dot(diffuseColor.rgb, vec3(.30,.59,.11));
+          diffuseColor.rgb = mix(diffuseColor.rgb, twigColor * (.65 + 2.0 * grain), 1.0 - smoothstep(.8,2.0,vBlend));`);
+      };
+      tinted.customProgramCacheKey = () => bark.customProgramCacheKey() + '-twigPalette';
+      barkVariants.set(limb.skin,[tinted,...ends]);
+    }
+    limb.meshes[0].material = barkVariants.get(limb.skin);
+  }
   if (!fixedMode) {
     const buttons = [...document.querySelectorAll('#shoot-paints button')];
-    const inks = new Map(await Promise.all(buttons.map(async button => {
-      const name = button.dataset.paint;
+    const twigSelect = document.querySelector('#twig-palette');
+    const leafSelect = document.querySelector('#leaf-palette');
+    const compare = document.querySelector('#original-applique');
+    const names = [...buttons.map(button => button.dataset.paint), ...Array.from(leafSelect.options).slice(1).map(option => option.value)];
+    const inks = new Map(await Promise.all(names.map(async name => {
       const texture = await new THREE.TextureLoader().loadAsync(new URL(name+'.webp',base).href);
       texture.colorSpace = THREE.SRGBColorSpace;
       texture.anisotropy = 8;
@@ -47,19 +73,45 @@ export async function crownStudy(fixedMode) {
       return [name,texture];
     })));
     materials.trial = materials.painted.clone();
-    materials.trial.onBeforeCompile = materials.painted.onBeforeCompile;
-    let chosen = buttons[0];
+    materials.trial.onBeforeCompile = shader => {
+      materials.painted.onBeforeCompile(shader);
+      Object.assign(shader.uniforms,{twigInk, twigColor:wood, twigStrength:woodStrength});
+      shader.vertexShader = 'attribute float twigSide; varying float vTwigSide;\n' + shader.vertexShader.replace('#include <begin_vertex>', '#include <begin_vertex>\nvTwigSide = twigSide;');
+      shader.fragmentShader = 'uniform sampler2D twigInk; uniform vec3 twigColor; uniform float twigStrength; varying float vTwigSide;\n' + shader.fragmentShader.replace('#include <emissivemap_fragment>', `#include <emissivemap_fragment>
+        if (vTwigSide < 1.5) {
+          vec3 paper = texture2D(twigInk,vMapUv).rgb;
+          vec3 woodFace = twigColor * mix(.62,1.12,smoothstep(-.25,.05,vTwigSide));
+          diffuseColor.rgb = mix(paper,woodFace,twigStrength);
+          totalEmissiveRadiance = emissive * diffuseColor.rgb;
+        }`);
+    };
+    let chosen = buttons.find(button => button.dataset.paint === 'gouache');
+    let comparing = false;
+    const woodColors = {ash:0x898379, umber:0x935e47, moss:0x727848};
     const showPaint = () => {
       const active = select.value === 'trial';
       for (const button of buttons) button.setAttribute('aria-pressed',String(active && button===chosen));
-      document.querySelector('#shoot-selection').textContent = active ? 'Выбрано: '+chosen.textContent : 'Выбрано: '+select.selectedOptions[0].textContent;
-      materials.trial.map = materials.trial.emissiveMap = inks.get(chosen.dataset.paint);
+      const applique = active && chosen.dataset.paint === 'gouache';
+      document.querySelector('#applique-palettes').hidden = !applique;
+      compare.disabled = twigSelect.value === 'original' && leafSelect.value === 'original';
+      compare.textContent = comparing ? 'Вернуть сочетание' : 'Показать исходную';
+      const modified = applique && !comparing;
+      const bark = modified && woodColors[twigSelect.value];
+      woodStrength.value = bark ? 1 : 0;
+      if (bark) wood.value.setHex(bark);
+      const leaf = modified && leafSelect.value !== 'original' ? leafSelect.value : chosen.dataset.paint;
+      twigInk.value = inks.get(chosen.dataset.paint);
+      materials.trial.map = materials.trial.emissiveMap = inks.get(leaf);
+      const palette = comparing ? 'Исходная аппликация' : 'Ветки: '+twigSelect.selectedOptions[0].text+' · Листья: '+leafSelect.selectedOptions[0].text;
+      document.querySelector('#shoot-selection').textContent = applique ? palette : 'Выбрано: '+(active ? chosen.textContent : select.selectedOptions[0].text);
     };
     for (const button of buttons) button.onclick = () => {
       chosen = button;
       select.value = 'trial';
       select.dispatchEvent(new Event('change'));
     };
+    for (const control of [twigSelect,leafSelect]) control.onchange = () => { comparing = false; showPaint(); };
+    compare.onclick = () => { comparing = !comparing; showPaint(); };
     select.addEventListener('change',showPaint);
     showPaint();
   }
@@ -107,6 +159,7 @@ export async function crownStudy(fixedMode) {
     const seen = new Set();
     let triangles = 0;
     for (const limb of limbs) {
+      if (!fixedMode) applyBark(limb);
       const original = limb.meshes[1];
       seen.add(original);
       let entry = live.get(original);

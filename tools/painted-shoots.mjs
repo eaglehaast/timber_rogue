@@ -11,16 +11,16 @@ const vec = (x,y,z)=>new THREE.Vector3(x,y,z);
 const rounded = value=>Number(value.toFixed(6));
 const paintings = [[194,231,37,145,34],[412,139,520,20,37],[478,328,577,492,45],[161,410,35,592,46]];
 function shoot(count, turn, light = false) {
-  const positions=[],uv=[],paintUv=[],index=[];
-  function vertex(point,x,y,u=.5,v=.06) {
+  const positions=[],uv=[],paintUv=[],twigSide=[],index=[];
+  function vertex(point,x,y,u=.5,v=.06,side=2) {
     positions.push(...point.toArray().map(rounded));
     uv.push(x/1254,1-y/1254);
-    if (light) paintUv.push(rounded(u),rounded(v));
+    if (light) { paintUv.push(rounded(u),rounded(v)); twigSide.push(side); }
   }
   function rachis(t) {return vec(.029*Math.sin(t*2+turn)*t,.31*t,-.059*t*t);}
   for (let row=0;row<=8;row++) {
     const at=rachis(row/8),width=.0023*(1-row/10);
-    for(const side of [-1,1]) vertex(at.clone().add(vec(side*width,0,0)),261,570);
+    for(const side of [-1,1]) vertex(at.clone().add(vec(side*width,0,0)),261,570,.5,.06,side);
     if(row) {const start=(row-1)*2;index.push(start,start+1,start+2,start+1,start+3,start+2);}
   }
   function blade(at,direction,widthAxis,length,paint) {
@@ -57,7 +57,7 @@ function shoot(count, turn, light = false) {
   const geometry=new THREE.BufferGeometry();
   geometry.setAttribute('position',new THREE.Float32BufferAttribute(positions,3));
   geometry.setIndex(index);geometry.computeVertexNormals();
-  return {positions,uv,index,normal:Array.from(geometry.attributes.normal.array,rounded),...(light ? {paintUv} : {})};
+  return {positions,uv,index,normal:Array.from(geometry.attributes.normal.array,rounded),...(light ? {paintUv,twigSide} : {})};
 }
 const shapes = [[1,-.28],[2,.34],[2,-.52],[1,.63]];
 const models = shapes.map(([count,turn])=>shoot(count,turn));
