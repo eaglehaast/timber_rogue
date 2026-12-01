@@ -73,8 +73,10 @@ export function plantLimb(resource, skin, stem) {
 
 const resources = new Map();
 
+export const mapleKey = (radius, seed) => radiusClass(radius) + '-' + (seed % variantsPerRadius);
+
 export function loadMaple(radius, seed) {
-  const key = radiusClass(radius) + '-' + (seed % variantsPerRadius);
+  const key = mapleKey(radius,seed);
   if (!resources.has(key)) {
     const load = async () => {
       const response = await fetch(new URL('../assets/maples/' + key + '.bin.gz', import.meta.url));
