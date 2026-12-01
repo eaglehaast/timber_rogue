@@ -72,6 +72,39 @@ export async function crownStudy(fixedMode,sample,axisPlacements) {
     };
     materials[style] = material;
   }
+  let groupedDepth, groupedBounds;
+  if (shoots.folded) {
+    // Все формы имеют одинаковые индексы. Номер побега выбирает его вершины и рисунок.
+    const corners = shoots.folded[0].attributes.position.count;
+    const table = {};
+    let declarations = 'attribute float shootModel;\n';
+    let lookup = '';
+    for (const [name,type] of [['position','vec3'],['normal','vec3'],['uv','vec2']]) {
+      const field = 'folded_' + name;
+      table[field] = {value:Float32Array.from(shoots.folded.flatMap(g=>Array.from(g.attributes[name].array)))};
+      declarations += `uniform ${type} ${field}[${corners*shoots.folded.length}];\n`;
+      lookup += `${type} ${name} = ${field}[corner];\n`;
+    }
+    function selectModel(shader) {
+      Object.assign(shader.uniforms,table);
+      shader.vertexShader = declarations + shader.vertexShader.replace('void main() {',
+        `void main() {\nint corner = int(shootModel)*${corners} + gl_VertexID;\n${lookup}`);
+    }
+    materials.grouped = materials.folded.clone();
+    materials.grouped.onBeforeCompile = shader => {
+      materials.folded.onBeforeCompile(shader);
+      selectModel(shader);
+    };
+    groupedDepth = new THREE.MeshDepthMaterial({depthPacking:THREE.RGBADepthPacking,
+      map:materials.folded.map, alphaTest:materials.folded.alphaTest, side:THREE.DoubleSide});
+    groupedDepth.onBeforeCompile = selectModel;
+    const box = new THREE.Box3();
+    for (const shape of shoots.folded) {
+      shape.computeBoundingBox();
+      box.union(shape.boundingBox);
+    }
+    groupedBounds = box.expandByScalar(.025).getBoundingSphere(new THREE.Sphere());
+  }
   const select = document.querySelector('#crown-choice');
   const status = document.querySelector('#crown-count');
   const wood = { value: new THREE.Color(0x898379) };
@@ -159,7 +192,7 @@ export async function crownStudy(fixedMode,sample,axisPlacements) {
     };
     let comparing = false;
     const showPaint = () => {
-      const folded = !yard && select.value === 'folded';
+      const folded = !yard && (select.value === 'folded' || select.value === 'grouped');
       painting = yard || folded || select.value === 'trial';
       if (!yard) document.querySelector('#applique-palettes').hidden = !painting || folded;
       const bark = yard || folded ? 'facets' : comparing ? 'base' : twigSelect.value;
@@ -206,8 +239,24 @@ export async function crownStudy(fixedMode,sample,axisPlacements) {
     result.computeVertexNormals();
     return result;
   }
+  function groupedShoots(placements) {
+    const group = new THREE.Group();
+    if (!placements.length) return group;
+    const geometry = shoots.folded[0].clone();
+    geometry.boundingSphere = groupedBounds;
+    const models = Uint8Array.from(placements,p=>p.model);
+    geometry.setAttribute('shootModel',new THREE.InstancedBufferAttribute(models,1));
+    const batch = new THREE.InstancedMesh(geometry,materials.grouped,placements.length);
+    batch.customDepthMaterial = groupedDepth;
+    const matrix = new THREE.Matrix4();
+    placements.forEach((p,index)=>batch.setMatrixAt(index,matrix.fromArray(p.matrix)));
+    batch.castShadow = batch.receiveShadow = true;
+    group.add(batch);
+    return group;
+  }
   function plantShoots(parts, mode) {
     const placements = parts.flatMap(part=>((yard ? axisPlacements.get(part.axis) : byAxis.get(part.axis.id)) ?? []).filter(p=>p.s>part.from && p.s<=part.to));
+    if (mode === 'grouped') return groupedShoots(placements);
     const group = new THREE.Group();
     for(const [model,list] of Map.groupBy(placements,p=>p.model)) {
       const trial = mode === 'trial';
@@ -221,7 +270,10 @@ export async function crownStudy(fixedMode,sample,axisPlacements) {
   function release(art) {
     if (!art) return;
     art.removeFromParent();
-    if (art.isGroup) art.children.forEach(batch=>batch.dispose());
+    if (art.isGroup) art.children.forEach(batch=>{
+      if (batch.material === materials.grouped) batch.geometry.dispose();
+      batch.dispose();
+    });
     else art.geometry.dispose();
   }
   return function update(limbs,time,trunk) {
@@ -238,7 +290,7 @@ export async function crownStudy(fixedMode,sample,axisPlacements) {
       let entry = live.get(original);
       if (!entry || entry.mode !== mode) {
         release(entry?.art);
-        const art = (mode==='trial' || shoots[mode]) ? plantShoots(limb.parts,mode) : mode==='detail' ? null : new THREE.Mesh(geometry(limb.parts,mode),materials[mode]);
+        const art = (mode==='trial' || mode==='grouped' || shoots[mode]) ? plantShoots(limb.parts,mode) : mode==='detail' ? null : new THREE.Mesh(geometry(limb.parts,mode),materials[mode]);
         original.visible = !art;
         if (art) {
           art.castShadow = art.receiveShadow = true;
