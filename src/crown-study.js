@@ -59,12 +59,12 @@ export async function crownStudy(fixedMode,sample,axisPlacements) {
   const byAxis = Map.groupBy(placements,placement=>placement.axis);
   const clock = { value: 0 };
   const materials = {};
-  for (const style of [...Object.keys(fragments),'painted',...(!fixedMode ? ['folded'] : [])]) {
+  for (const style of [...Object.keys(fragments),'painted',...(!fixedMode ? ['folded','wash-green','wash-dry','wash-green-dry'] : [])]) {
     const texture = await new THREE.TextureLoader().loadAsync(new URL(style+'.webp',base).href);
     texture.colorSpace = THREE.SRGBColorSpace;
     texture.anisotropy = 8;
     const material = new THREE.MeshLambertMaterial({map:texture, side:THREE.DoubleSide, alphaTest:.36,
-      emissiveMap:texture, emissive:0xffffff, emissiveIntensity:style === 'wash' ? .48 : .22});
+      emissiveMap:texture, emissive:0xffffff, emissiveIntensity:style.startsWith('wash') ? .48 : .22});
     material.onBeforeCompile = shader => {
       shader.uniforms.studyTime = clock;
       shader.vertexShader = 'uniform float studyTime;\n' + shader.vertexShader.replace('#include <begin_vertex>',
@@ -290,7 +290,7 @@ export async function crownStudy(fixedMode,sample,axisPlacements) {
       let entry = live.get(original);
       if (!entry || entry.mode !== mode) {
         release(entry?.art);
-        const art = (mode==='trial' || mode==='grouped' || shoots[mode]) ? plantShoots(limb.parts,mode) : mode==='detail' ? null : new THREE.Mesh(geometry(limb.parts,mode),materials[mode]);
+        const art = (mode==='trial' || mode==='grouped' || shoots[mode]) ? plantShoots(limb.parts,mode) : mode==='detail' ? null : new THREE.Mesh(geometry(limb.parts,mode.startsWith('wash-') ? 'wash' : mode),materials[mode]);
         original.visible = !art;
         if (art) {
           art.castShadow = art.receiveShadow = true;
