@@ -43,17 +43,23 @@ export async function crownStudy(fixedMode,sample,axisPlacements) {
   const buildModels = models => models.map(model => {
     const geometry = new THREE.BufferGeometry();
     for (const [attribute,key,size] of [['position','positions',3],['uv','uv',2],['normal','normal',3]])
-      geometry.setAttribute(attribute,new THREE.Float32BufferAttribute(model[key],size));
+      if (model[key]) geometry.setAttribute(attribute,new THREE.Float32BufferAttribute(model[key],size));
     if (model.paintUv) geometry.setAttribute('uv1',new THREE.Float32BufferAttribute(model.paintUv,2));
     if (model.twigSide) geometry.setAttribute('twigSide',new THREE.Float32BufferAttribute(model.twigSide,1));
     geometry.setIndex(model.index);
+    if (!model.normal) geometry.computeVertexNormals();
     return geometry;
   });
   const shoots = { painted:buildModels(models), light:buildModels(lightModels) };
+  if (!fixedMode) {
+    const response = await fetch(new URL('folded.json',base));
+    if (!response.ok) throw new Error('Не загрузились складки побега');
+    shoots.folded = buildModels(await response.json());
+  }
   const byAxis = Map.groupBy(placements,placement=>placement.axis);
   const clock = { value: 0 };
   const materials = {};
-  for (const style of [...Object.keys(fragments),'painted']) {
+  for (const style of [...Object.keys(fragments),'painted',...(!fixedMode ? ['folded'] : [])]) {
     const texture = await new THREE.TextureLoader().loadAsync(new URL(style+'.webp',base).href);
     texture.colorSpace = THREE.SRGBColorSpace;
     texture.anisotropy = 8;
@@ -153,9 +159,10 @@ export async function crownStudy(fixedMode,sample,axisPlacements) {
     };
     let comparing = false;
     const showPaint = () => {
-      painting = yard || select.value === 'trial';
-      if (!yard) document.querySelector('#applique-palettes').hidden = !painting;
-      const bark = yard ? 'facets' : comparing ? 'base' : twigSelect.value;
+      const folded = !yard && select.value === 'folded';
+      painting = yard || folded || select.value === 'trial';
+      if (!yard) document.querySelector('#applique-palettes').hidden = !painting || folded;
+      const bark = yard || folded ? 'facets' : comparing ? 'base' : twigSelect.value;
       const leaf = yard ? 'deep-fold' : comparing ? 'green' : leafSelect.value;
       barkPaper.value = papers.get(bark);
       trunkStrength.value = painting && bark === 'facets' ? 1 : 0;
@@ -170,7 +177,7 @@ export async function crownStudy(fixedMode,sample,axisPlacements) {
       compare.textContent = comparing ? 'Вернуть сочетание' : 'Сравнить с образцом';
       const palette = comparing ? 'Образец · Пепельно-серые · Зелень с охрой'
         : twigSelect.selectedOptions[0].text+' · '+leafSelect.selectedOptions[0].text;
-      document.querySelector('#shoot-selection').textContent = painting ? palette : select.selectedOptions[0].text;
+      document.querySelector('#shoot-selection').textContent = folded ? 'Бумажные пластины · Тень у черешка' : painting ? palette : select.selectedOptions[0].text;
     };
     if (!yard) {
       for (const control of [twigSelect,leafSelect]) control.onchange = () => { comparing = false; showPaint(); };
@@ -204,7 +211,7 @@ export async function crownStudy(fixedMode,sample,axisPlacements) {
     const group = new THREE.Group();
     for(const [model,list] of Map.groupBy(placements,p=>p.model)) {
       const trial = mode === 'trial';
-      const batch = new THREE.InstancedMesh(shoots[trial ? 'light' : mode][model],trial ? materials.trial : materials.painted,list.length);
+      const batch = new THREE.InstancedMesh(shoots[trial ? 'light' : mode][model],materials[mode] ?? materials.painted,list.length);
       list.forEach((p,index)=>batch.setMatrixAt(index,new THREE.Matrix4().fromArray(p.matrix)));
       batch.castShadow=batch.receiveShadow=true;
       group.add(batch);
