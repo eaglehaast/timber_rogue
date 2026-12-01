@@ -87,7 +87,7 @@ export async function startFallStand() {
     seed = 27 - (27 % variantsPerRadius) + variant;
     const {loadCrownSample,crownStudy} = await import('./crown-study.js');
     sample = await loadCrownSample(picker.value);
-    const choices = ['crown-choice','twig-palette','leaf-palette','crown-view'];
+    const choices = ['crown-choice','leaf-palette','crown-view'];
     for (const id of choices) {
       const control = $(id);
       if ([...control.options].some(option => option.value === query.get(id))) control.value = query.get(id);

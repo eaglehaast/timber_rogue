@@ -68,24 +68,17 @@
         </details>
         <div id="crown-controls" hidden>
           <label>Образец <select id="crown-sample"></select></label>
-          <label>Крона <select id="crown-choice"><option value="trial" selected>Эталонная ветвь</option><option value="folded">Побег на двух плоскостях</option><option value="grouped">Тот же побег · одной группой на ветвь</option><option value="painted">Г · Объёмные побеги</option><option value="light">Г · Облегчённые побеги</option><option value="detail">А · Отдельные листья</option><option value="branch">Б · Облиственные ветви</option><option value="wash">В · Акварельные пятна (исходные)</option><option value="wash-green">Пятна · зелень с охрой</option><option value="wash-dry">Пятна · чёткий край</option><option value="wash-green-dry">Пятна · зелень и чёткий край</option></select></label>
-          <div id="applique-palettes">
-            <label>Ветки <select id="twig-palette">
-              <option value="base">Пепельно-серые · образец</option>
-              <option value="wet">Акварельная кора</option>
-              <option value="dry">Сухая кисть</option>
-              <option value="facets" selected>Бумажные пластины</option>
-            </select></label>
-            <label>Листья <select id="leaf-palette">
-              <option value="green">Зелень с охрой · образец</option>
-              <option value="ochre-tip">Охра на кончиках</option>
-              <option value="deep-fold" selected>Тень у черешка</option>
-              <option value="straw-edge">Льняной край</option>
-            </select></label>
-            <button type="button" id="original-applique">Сравнить с образцом</button>
-          </div>
+          <label id="leaf-controls">Цвет листьев <select id="leaf-palette">
+            <option value="deep-fold" selected>Исходный · Тень у черешка</option>
+            <option value="june">Молодая июньская зелень</option>
+            <option value="summer">Летний травяной</option>
+            <option value="silver">Сизая изнанка</option>
+            <option value="sunlit">Лист на просвет</option>
+            <option value="dust">Припылённый позднелетний</option>
+          </select></label>
+          <details><summary>Сравнение моделей</summary><label>Модель <select id="crown-choice"><option value="trial">Объёмный образец</option><option value="folded">Побег на двух плоскостях</option><option value="grouped" selected>Выбранная ветвь</option><option value="painted">Г · Объёмные побеги</option><option value="light">Г · Облегчённые побеги</option><option value="detail">А · Отдельные листья</option><option value="branch">Б · Облиственные ветви</option><option value="wash">В · Акварельные пятна (исходные)</option><option value="wash-green">Пятна · зелень с охрой</option><option value="wash-dry">Пятна · чёткий край</option><option value="wash-green-dry">Пятна · зелень и чёткий край</option></select></label></details>
           <output id="shoot-selection" aria-live="polite"></output>
-          <label>Ракурс <select id="crown-view"><option value="trunk" selected>Ствол крупно</option><option value="shoot">Ветвь крупно</option><option value="20">20 м</option><option value="10">10 м</option><option value="4">4 м</option><option value="1">Внутри</option><option value="under">Снизу</option></select></label>
+          <label>Ракурс <select id="crown-view"><option value="trunk">Ствол крупно</option><option value="shoot">Ветвь крупно</option><option value="20">20 м</option><option value="10">10 м</option><option value="4" selected>4 м</option><option value="1">Внутри</option><option value="under">Снизу</option></select></label>
           <button id="crown-cut" type="button">Отпилить ветвь</button>
           <small id="crown-count"></small>
         </div>
