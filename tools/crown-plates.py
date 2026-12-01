@@ -1,13 +1,25 @@
 from pathlib import Path
 from random import Random
 from math import sin, cos, pi
-from PIL import Image, ImageDraw, ImageFilter
+from PIL import Image, ImageDraw, ImageFilter, ImageColor
 import numpy as np
 
 out = Path(__file__).resolve().parents[1] / "assets/crown-study"
 out.mkdir(exist_ok=True)
 rng = Random(271)
 size = 512
+# У опытов с акварелью общая ветвь: меняем краску и сухость края независимо.
+wash_atlases = {name: Image.new("RGBA", (size * 2, size * 2))
+                for name in ("wash-green", "wash-dry", "wash-green-dry")}
+green_ochre = ["#344838", "#506348", "#657744", "#839350", "#a9aa66", "#b9a364"]
+
+def finish_wash(image, grain, soft):
+    if soft:
+        image = Image.blend(image, image.filter(ImageFilter.GaussianBlur(3.2)), .58)
+    values = np.array(image).astype(float)
+    values[:, :, :3] = np.clip(values[:, :, :3] + grain, 0, 255)
+    return Image.fromarray(values.astype("uint8"))
+
 for style in ("branch", "wash"):
     atlas = Image.new("RGBA", (size * 2, size * 2))
     for cell in range(4):
@@ -43,10 +55,20 @@ for style in ("branch", "wash"):
             return end
         spray(248,478,-pi/2+rng.uniform(-.1,.1),315,3)
         if style == "wash":
-            art = Image.blend(art,art.filter(ImageFilter.GaussianBlur(3.2)),.58)
-            values = np.array(art).astype(float)
             grain = np.random.default_rng(cell).normal(0,4,(size,size,1))
-            values[:,:,:3] = np.clip(values[:,:,:3]+grain,0,255)
-            art = Image.fromarray(values.astype("uint8"))
+            original = np.array(art)
+            recolored = original.copy()
+            for old, new in zip(inks, green_ochre):
+                mask = np.all(original[:, :, :3] == ImageColor.getrgb(old), axis=2)
+                recolored[mask, :3] = ImageColor.getrgb(new)
+            green = Image.fromarray(recolored)
+            for name, image, soft in (("wash-green", green, True), ("wash-dry", art, False),
+                                      ("wash-green-dry", green, False)):
+                wash_atlases[name].paste(finish_wash(image, grain, soft),
+                                         ((cell%2)*size,(cell//2)*size))
+            art = finish_wash(art, grain, True)
         atlas.paste(art,((cell%2)*size,(cell//2)*size))
     atlas.save(out/(style+".webp"),quality=92,method=6)
+
+for name, atlas in wash_atlases.items():
+    atlas.save(out/(name+".webp"),quality=92,method=6)
