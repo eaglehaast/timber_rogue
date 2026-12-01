@@ -103,6 +103,7 @@ export async function startFallStand() {
     stand.querySelector('h1').textContent = 'Мастерская кроны';
     $('crown-controls').hidden = false;
     $('crown-choice').onchange = () => { renderer.shadowMap.needsUpdate = true; };
+    $('leaf-palette').addEventListener('change',() => { renderer.shadowMap.needsUpdate = true; });
     $('crown-view').onchange = () => {
       const value = $('crown-view').value;
       view.dist = value === 'trunk' ? 2.6 : value === 'shoot' ? .92 : value === 'under' ? 5 : Number(value);
