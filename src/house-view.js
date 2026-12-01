@@ -182,7 +182,9 @@ function walkable(x, z) {
   if (banya.blocks(x, z) || outhouseBlocks(outhouse, x, z, 0.35) || shedBlocks(layout.shed, x, z, 0.35) || greenhouseBlocks(x, z, 0.35)) return false;
   return pier.deck(x, z) > -Infinity || banya.deck(x, z) > -Infinity || (z >= river.shore(x) && height(x, z) >= river.level(x));
 }
-const game = attachGame({ scene, camera, ground, groundNormal, walkable, createWoodyard, treePlots });
+const crownTrial = new URLSearchParams(location.search).get('canopy') === 'paper';
+const crowns = crownTrial ? await (await import('./crown-study.js')).mixedYardCrowns() : null;
+const game = attachGame({ crowns, scene, camera, ground, groundNormal, walkable, createWoodyard, treePlots });
 // Точка появления — у фактических ворот забора; её задаёт rebuild() после каждого нового участка.
 let spawnPoint = null;
 const spawn = () => spawnPoint ?? { x: GATES.at, z: YARD.d / 2 - 0.7 };

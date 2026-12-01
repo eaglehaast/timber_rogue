@@ -10,7 +10,7 @@ import { mode as screenMode, PHONE } from './device.js';
 import { makeSaw, dressSaw, lamp, runChain, PACKS, BAR_W } from './saw.js';
 import { Arms } from './arms.js';
 import { Chips } from './chips.js';
-import { loadMaple, plantLimb, mapleZone as ZONE_H } from './maple-library.js';
+import { loadMaple, mapleKey, mapleRadii, variantsPerRadius, plantLimb, mapleZone as ZONE_H } from './maple-library.js';
 import { disposeOwnedGeometry } from './shared-geometry.js';
 import { DENSITY } from './maple.js';
 import { animateFall, coarseCapsules } from './art-fall.js';
@@ -32,6 +32,7 @@ let spawnPoint = null;
 
 // Три клёна за домом. r — радиус ствола выше корневых наплывов.
 // ?maples=N — N клёнов рядами за домом (для замеров участка, где их 30–40): первые три — те же.
+const mixedPlanting = new URLSearchParams(location.search).get('planting') === 'library';
 export const MAPLES = maplePlots(new URLSearchParams(location.search).get('maples'));
 function maplePlots(count) {
   const three = [{ r: 0.1, x: -15, z: -3 }, { r: 0.3, x: 0, z: -3 }, { r: 0.2, x: 15, z: -3 }];
@@ -47,12 +48,12 @@ function maplePlots(count) {
     }
   }
   if (plots.length < n) throw new Error(`?maples=${n}: поместилось только ${plots.length}`);
-  return plots.slice(0, n);
+  return plots.slice(0,n).map((plot,slot) => mixedPlanting ? {...plot,r:mapleRadii[slot % mapleRadii.length]/100} : plot);
 }
 // Сколько стоят клёны (мс) — для стенда и замеров: форма ствола, его нетронутая сетка, рост кроны;
 // carve — кубики стволов, которые начали пилить, carved — у скольких деревьев они сейчас есть.
 export const mapleCost = { shape: 0, plain: 0, grow: 0, trees: 0, carve: 0, carved: 0 };
-let plots = MAPLES, fallStand, fallLeaves;
+let plots = MAPLES, fallStand, fallLeaves, yardCrowns;
 const TREE_H = 12;
 const BODY_RADIUS = 0.35;
 const REACH = 1.0;        // докуда достаёт пила от лица до коры
@@ -226,9 +227,12 @@ const fallen = (tree, i) => !(tree.standing & (1 << i)) || (tree.done && Boolean
 let planting = 0;
 async function regrow(rnd = Math.random) {
   const request = ++planting;
-  const seeds = plots.map(() => (rnd() * 2 ** 32) >>> 0);
+  const seeds = plots.map((_,slot) => mixedPlanting ? Math.floor(slot/mapleRadii.length)%variantsPerRadius : (rnd() * 2 ** 32) >>> 0);
   const resources = await Promise.all(plots.map((plot, slot) => loadMaple(plot.r, seeds[slot])));
+  if (yardCrowns) await Promise.all(resources.map((resource,slot) =>
+    yardCrowns.prepare(resource,mapleKey(plots[slot].r,seeds[slot]))));
   if (request !== planting) return;
+  if (yardCrowns) yardCrowns.update([],0);
 
   releaseSaw();
   if (grasp) letGo();
@@ -258,6 +262,7 @@ async function regrow(rnd = Math.random) {
     woodyard.reset();
   }
   plots.forEach((_, slot) => newRound(slot, seeds[slot], resources[slot]));
+  if (yardCrowns) updateYardCrowns();
   round = nearest();
   arm(0);
   clearTimeout(resultTimer);
@@ -314,7 +319,7 @@ function newRound(slot, treeSeed, resource) {
     return Math.hypot(center.x, center.z) + radius;
   }));
   round.still = null;
-  if (!fallStand?.compareCrowns) glue(round);
+  if (!fallStand?.compareCrowns && !yardCrowns) glue(round);
 
 }
 
@@ -1949,7 +1954,7 @@ function updateTrees(dt) {
     round.gap = null;
     round.squeeze = false;
     if (tree !== here && tree.voxels instanceof TrunkVoxels && tree.voxels.version === 0) uncarve(tree);
-    if (!fallStand?.compareCrowns) regroup(tree);
+    if (!fallStand?.compareCrowns && !yardCrowns) regroup(tree);
     if (!round.top) stand(dt);
     else if (round.slide) slideTop(dt);
     if (round.fall && !round.done) {
@@ -2447,16 +2452,22 @@ watch(() => ({
   },
 }));
 
+function updateYardCrowns() {
+  yardCrowns.update(trees.flatMap(limbsOf),wind.time,trees.map(tree=>tree.bark[0]));
+}
+
 function tick(now, dt) {
   if (playing) {
     update(dt);
     beat(now);
   } else updateTrees(dt);
+  if (yardCrowns) updateYardCrowns();
   winch?.update();
 }
 
 // Стенд владеет сценой, камерой и кадром. Игра добавляет в его двор клёны, пилу, хоздвор (поленницу и костёр) и управление.
-export function attachGame({ scene: yard, camera: eyes, ground: floor, groundNormal: normal, walkable: free, createWoodyard, treePlots = MAPLES, study }) {
+export function attachGame({ scene: yard, camera: eyes, ground: floor, groundNormal: normal, walkable: free, createWoodyard, treePlots = MAPLES, study, crowns }) {
+  yardCrowns = crowns;
   plots = treePlots;
   fallStand = study;
   scene = yard;

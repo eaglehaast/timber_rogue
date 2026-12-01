@@ -9,13 +9,36 @@ export async function loadCrownSample(key) {
   return data;
 }
 
-export async function crownStudy(fixedMode,sample) {
+// Оси принадлежат общему ресурсу формы. Два дерева одного образца читают одну расстановку.
+export async function mixedYardCrowns() {
+  const axisPlacements = new WeakMap(), samples = new Map();
+  const update = await crownStudy('trial',{fragments:{},placements:[]},axisPlacements);
+  return {
+    update,
+    prepare(resource,key) {
+      if (!samples.has(key)) {
+        const load = loadCrownSample(key).then(sample => {
+          for (const [id,list] of Map.groupBy(sample.placements,p=>p.axis))
+            axisPlacements.set(resource.skeleton.axes[id],list);
+        });
+        samples.set(key,load.catch(error => { samples.delete(key); throw error; }));
+      }
+      return samples.get(key);
+    },
+  };
+}
+
+export async function crownStudy(fixedMode,sample,axisPlacements) {
+  const yard = fixedMode === 'trial';
   sample ??= await loadCrownSample('12-0');
   const base = new URL('../assets/crown-study/', import.meta.url);
   const {fragments,placements} = sample;
-  const paintedResponse = await fetch(new URL('painted-models.json',base));
-  if (!paintedResponse.ok) throw new Error('Не загрузились модели побегов');
-  const models = await paintedResponse.json();
+  let models = [];
+  if (!yard) {
+    const response = await fetch(new URL('painted-models.json',base));
+    if (!response.ok) throw new Error('Не загрузились модели побегов');
+    models = await response.json();
+  }
   const lightModels = await (await fetch(new URL('painted-light.json?v=maple-palettes',base))).json();
   const buildModels = models => models.map(model => {
     const geometry = new THREE.BufferGeometry();
@@ -61,10 +84,10 @@ export async function crownStudy(fixedMode,sample) {
     vec3 trunkSurface(vec3 original, vec2 uv) {
       return mix(original, original * paperMark(uv), trunkStrength);
     }`;
-  let currentTrunk;
+  const dressedTrunks = new WeakSet();
   function dressTrunk(material) {
-    if (currentTrunk === material) return;
-    currentTrunk = material;
+    if (dressedTrunks.has(material)) return;
+    dressedTrunks.add(material);
     const original = material.onBeforeCompile;
     const key = material.customProgramCacheKey();
     material.onBeforeCompile = shader => {
@@ -92,23 +115,23 @@ export async function crownStudy(fixedMode,sample) {
           diffuseColor.rgb = mix(trunkSurface(diffuseColor.rgb,vMapUv), branchColor * paperMark(vMapUv * 2.8), 1.0 - smoothstep(.8,2.0,vBlend));`);
       };
       tinted.customProgramCacheKey = () => bark.customProgramCacheKey() + '-twigPalette';
+      bark.addEventListener('dispose',() => tinted.dispose());
       barkVariants.set(limb.skin,[tinted,...ends]);
     }
     limb.meshes[0].material = barkVariants.get(limb.skin);
   }
-  if (!fixedMode) {
+  if (!fixedMode || yard) {
     const twigSelect = document.querySelector('#twig-palette');
     const leafSelect = document.querySelector('#leaf-palette');
     const compare = document.querySelector('#original-applique');
-    const papers = new Map(await Promise.all(Array.from(twigSelect.options, async option => {
-      const name = option.value;
+    const papers = new Map(await Promise.all((yard ? ['facets'] : Array.from(twigSelect.options,option=>option.value)).map(async name => {
       const file = name === 'base' ? 'twig-paper.png' : 'bark-'+name+'.webp';
       const texture = await new THREE.TextureLoader().loadAsync(new URL(file,base).href);
       texture.wrapS = texture.wrapT = THREE.RepeatWrapping;
       texture.anisotropy = 8;
       return [name,texture];
     })));
-    const names = Array.from(leafSelect.options,option => option.value);
+    const names = yard ? ['deep-fold'] : Array.from(leafSelect.options,option => option.value);
     const inks = new Map(await Promise.all(names.map(async name => {
       const texture = await new THREE.TextureLoader().loadAsync(new URL(name+'.webp',base).href);
       texture.colorSpace = THREE.SRGBColorSpace;
@@ -130,10 +153,10 @@ export async function crownStudy(fixedMode,sample) {
     };
     let comparing = false;
     const showPaint = () => {
-      painting = select.value === 'trial';
-      document.querySelector('#applique-palettes').hidden = !painting;
-      const bark = comparing ? 'base' : twigSelect.value;
-      const leaf = comparing ? 'green' : leafSelect.value;
+      painting = yard || select.value === 'trial';
+      if (!yard) document.querySelector('#applique-palettes').hidden = !painting;
+      const bark = yard ? 'facets' : comparing ? 'base' : twigSelect.value;
+      const leaf = yard ? 'deep-fold' : comparing ? 'green' : leafSelect.value;
       barkPaper.value = papers.get(bark);
       trunkStrength.value = painting && bark === 'facets' ? 1 : 0;
       // Для побегов берём средний цвет прежней коры ветвей; на стволе цвет даёт сама кора.
@@ -142,15 +165,18 @@ export async function crownStudy(fixedMode,sample) {
       else if (bark === 'facets') paperRange.value.set(.62,.68); // среднее рисунка 0.56 даёт множитель 1
       else paperRange.value.set(.14,2.05);
       materials.trial.map = materials.trial.emissiveMap = inks.get(leaf);
+      if (yard) return;
       compare.disabled = twigSelect.value === 'base' && leafSelect.value === 'green';
       compare.textContent = comparing ? 'Вернуть сочетание' : 'Сравнить с образцом';
       const palette = comparing ? 'Образец · Пепельно-серые · Зелень с охрой'
         : twigSelect.selectedOptions[0].text+' · '+leafSelect.selectedOptions[0].text;
       document.querySelector('#shoot-selection').textContent = painting ? palette : select.selectedOptions[0].text;
     };
-    for (const control of [twigSelect,leafSelect]) control.onchange = () => { comparing = false; showPaint(); };
-    compare.onclick = () => { comparing = !comparing; showPaint(); };
-    select.addEventListener('change',showPaint);
+    if (!yard) {
+      for (const control of [twigSelect,leafSelect]) control.onchange = () => { comparing = false; showPaint(); };
+      compare.onclick = () => { comparing = !comparing; showPaint(); };
+      select.addEventListener('change',showPaint);
+    }
     showPaint();
   }
   const live = new Map();
@@ -174,7 +200,7 @@ export async function crownStudy(fixedMode,sample) {
     return result;
   }
   function plantShoots(parts, mode) {
-    const placements = parts.flatMap(part=>(byAxis.get(part.axis.id)??[]).filter(p=>p.s>part.from && p.s<=part.to));
+    const placements = parts.flatMap(part=>((yard ? axisPlacements.get(part.axis) : byAxis.get(part.axis.id)) ?? []).filter(p=>p.s>part.from && p.s<=part.to));
     const group = new THREE.Group();
     for(const [model,list] of Map.groupBy(placements,p=>p.model)) {
       const trial = mode === 'trial';
@@ -192,13 +218,14 @@ export async function crownStudy(fixedMode,sample) {
     else art.geometry.dispose();
   }
   return function update(limbs,time,trunk) {
-    if (trunk) dressTrunk(trunk);
+    if (yard && trunk) { for (const material of trunk) dressTrunk(material); }
+    else if (trunk) dressTrunk(trunk);
     clock.value = time;
     const mode = fixedMode ?? select.value;
     const seen = new Set();
     let triangles = 0;
     for (const limb of limbs) {
-      if (!fixedMode) applyBark(limb);
+      if (painting || !fixedMode) applyBark(limb);
       const original = limb.meshes[1];
       seen.add(original);
       let entry = live.get(original);
@@ -218,7 +245,7 @@ export async function crownStudy(fixedMode,sample) {
     for (const [mesh,entry] of live) if (!seen.has(mesh)) {
       release(entry.art); live.delete(mesh);
     }
-    if (status.dataset.count !== String(triangles)) {
+    if (!yard && status.dataset.count !== String(triangles)) {
       status.dataset.count = triangles;
       status.textContent = 'Листва · '+triangles.toLocaleString('ru')+' треугольников';
     }
