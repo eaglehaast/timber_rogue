@@ -160,24 +160,27 @@ export async function crownStudy(fixedMode,sample,axisPlacements) {
     limb.meshes[0].material = barkVariants.get(limb.skin);
   }
   if (!fixedMode || yard) {
-    const twigSelect = document.querySelector('#twig-palette');
     const leafSelect = document.querySelector('#leaf-palette');
-    const compare = document.querySelector('#original-applique');
-    const papers = new Map(await Promise.all((yard ? ['facets'] : Array.from(twigSelect.options,option=>option.value)).map(async name => {
-      const file = name === 'base' ? 'twig-paper.png' : 'bark-'+name+'.webp';
-      const texture = await new THREE.TextureLoader().loadAsync(new URL(file,base).href);
-      texture.wrapS = texture.wrapT = THREE.RepeatWrapping;
-      texture.anisotropy = 8;
-      return [name,texture];
-    })));
-    const names = yard ? ['deep-fold'] : Array.from(leafSelect.options,option => option.value);
-    const inks = new Map(await Promise.all(names.map(async name => {
-      const texture = await new THREE.TextureLoader().loadAsync(new URL(name+'.webp',base).href);
-      texture.colorSpace = THREE.SRGBColorSpace;
-      texture.anisotropy = 8;
-      texture.channel = 1;
-      return [name,texture];
-    })));
+    const paper = await new THREE.TextureLoader().loadAsync(new URL('bark-facets.webp',base).href);
+    paper.wrapS = paper.wrapT = THREE.RepeatWrapping;
+    paper.anisotropy = 8;
+    barkPaper.value = paper;
+    paperRange.value.set(.62,.68);
+    wood.value.setHex(0x89826a);
+    const textures = new Map();
+    if (!yard) textures.set('folded',Promise.resolve(materials.folded.map));
+    function leafTexture(name) {
+      if (!textures.has(name)) {
+        const load = new THREE.TextureLoader().loadAsync(new URL(name+'.webp',base).href).then(texture=>{
+          texture.colorSpace = THREE.SRGBColorSpace;
+          texture.anisotropy = 8;
+          texture.channel = name.startsWith('deep-fold') ? 1 : 0;
+          return texture;
+        });
+        textures.set(name,load.catch(error=>{ textures.delete(name); throw error; }));
+      }
+      return textures.get(name);
+    }
     materials.trial = materials.painted.clone();
     materials.trial.onBeforeCompile = shader => {
       materials.painted.onBeforeCompile(shader);
@@ -190,34 +193,34 @@ export async function crownStudy(fixedMode,sample,axisPlacements) {
           totalEmissiveRadiance = emissive * diffuseColor.rgb;
         }`);
     };
-    let comparing = false;
-    const showPaint = () => {
-      const folded = !yard && (select.value === 'folded' || select.value === 'grouped');
-      painting = yard || folded || select.value === 'trial';
-      if (!yard) document.querySelector('#applique-palettes').hidden = !painting || folded;
-      const bark = yard || folded ? 'facets' : comparing ? 'base' : twigSelect.value;
-      const leaf = yard ? 'deep-fold' : comparing ? 'green' : leafSelect.value;
-      barkPaper.value = papers.get(bark);
-      trunkStrength.value = painting && bark === 'facets' ? 1 : 0;
-      // Для побегов берём средний цвет прежней коры ветвей; на стволе цвет даёт сама кора.
-      wood.value.setHex(bark === 'facets' ? 0x89826a : 0x898379);
-      if (bark === 'base') paperRange.value.set(.16,1.68);
-      else if (bark === 'facets') paperRange.value.set(.62,.68); // среднее рисунка 0.56 даёт множитель 1
-      else paperRange.value.set(.14,2.05);
-      materials.trial.map = materials.trial.emissiveMap = inks.get(leaf);
-      if (yard) return;
-      compare.disabled = twigSelect.value === 'base' && leafSelect.value === 'green';
-      compare.textContent = comparing ? 'Вернуть сочетание' : 'Сравнить с образцом';
-      const palette = comparing ? 'Образец · Пепельно-серые · Зелень с охрой'
-        : twigSelect.selectedOptions[0].text+' · '+leafSelect.selectedOptions[0].text;
-      document.querySelector('#shoot-selection').textContent = folded ? 'Бумажные пластины · Тень у черешка' : painting ? palette : select.selectedOptions[0].text;
-    };
-    if (!yard) {
-      for (const control of [twigSelect,leafSelect]) control.onchange = () => { comparing = false; showPaint(); };
-      compare.onclick = () => { comparing = !comparing; showPaint(); };
-      select.addEventListener('change',showPaint);
+    let request = 0;
+    async function showPaint() {
+      const current = ++request;
+      const mode = yard ? 'trial' : select.value;
+      painting = ['trial','folded','grouped'].includes(mode);
+      trunkStrength.value = painting ? 1 : 0;
+      const status = document.querySelector('#shoot-selection');
+      if (!yard) document.querySelector('#leaf-controls').hidden = !painting;
+      if (!painting) { status.textContent = select.selectedOptions[0].text; return; }
+      const palette = yard ? 'deep-fold' : leafSelect.value;
+      const source = mode === 'trial' ? 'deep-fold' : 'folded';
+      const file = palette === 'deep-fold' ? source : source+'-'+palette;
+      if (!yard) status.textContent = 'Загрузка цвета…';
+      const texture = await leafTexture(file);
+      if (current !== request) return;
+      if (materials[mode].map.channel !== texture.channel) materials[mode].needsUpdate = true;
+      materials[mode].map = materials[mode].emissiveMap = texture;
+      if (!yard) status.textContent = 'Кора · Бумажные пластины';
     }
-    showPaint();
+    if (!yard) {
+      const change = () => showPaint().catch(error=>{
+        document.querySelector('#shoot-selection').textContent = 'Не удалось загрузить цвет листьев';
+        console.error(error);
+      });
+      select.addEventListener('change',change);
+      leafSelect.addEventListener('change',change);
+    }
+    await showPaint();
   }
   const live = new Map();
   function geometry(parts, style) {
