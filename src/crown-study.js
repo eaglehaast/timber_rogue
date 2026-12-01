@@ -55,6 +55,9 @@ export async function crownStudy(fixedMode,sample,axisPlacements) {
     const response = await fetch(new URL('folded.json',base));
     if (!response.ok) throw new Error('Не загрузились складки побега');
     shoots.folded = buildModels(await response.json());
+    const tightResponse = await fetch(new URL('tight.json',base));
+    if (!tightResponse.ok) throw new Error('Не загрузился плотный контур побега');
+    shoots.tight = buildModels(await tightResponse.json());
   }
   const byAxis = Map.groupBy(placements,placement=>placement.axis);
   const clock = { value: 0 };
@@ -71,6 +74,100 @@ export async function crownStudy(fixedMode,sample,axisPlacements) {
         '#include <begin_vertex>\ntransformed.x += .025 * uv.y * sin(studyTime*1.5 + position.y + position.z*.6);');
     };
     materials[style] = material;
+  }
+  let groupedDepth, groupedBounds, tightDepth, tightBounds;
+  if (shoots.folded) {
+    // Все формы имеют одинаковые индексы. Номер побега выбирает его вершины и рисунок.
+    const corners = shoots.folded[0].attributes.position.count;
+    const table = {};
+    let declarations = 'attribute float shootModel;\n';
+    let lookup = '';
+    for (const [name,type] of [['position','vec3'],['normal','vec3'],['uv','vec2']]) {
+      const field = 'folded_' + name;
+      table[field] = {value:Float32Array.from(shoots.folded.flatMap(g=>Array.from(g.attributes[name].array)))};
+      declarations += `uniform ${type} ${field}[${corners*shoots.folded.length}];\n`;
+      lookup += `${type} ${name} = ${field}[corner];\n`;
+    }
+    function selectModel(shader) {
+      Object.assign(shader.uniforms,table);
+      shader.vertexShader = declarations + shader.vertexShader.replace('void main() {',
+        `void main() {\nint corner = int(shootModel)*${corners} + gl_VertexID;\n${lookup}`);
+    }
+    materials.grouped = materials.folded.clone();
+    const groupedTexture = materials.grouped.map;
+    if (!groupedTexture || groupedTexture !== materials.grouped.emissiveMap)
+      throw new Error('Побег должен использовать одну текстуру цвета и свечения');
+    const mapSamples = THREE.ShaderChunk.map_fragment.match(/texture2D\s*\(/g) ?? [];
+    const emissiveSamples = THREE.ShaderChunk.emissivemap_fragment.match(/texture2D\s*\(/g) ?? [];
+    if (mapSamples.length !== 1 || emissiveSamples.length !== 1)
+      throw new Error('Изменился ожидаемый рисунок выборок шейдера побега');
+    materials.grouped.emissiveMap = null;
+    materials.grouped.onBeforeCompile = shader => {
+      materials.folded.onBeforeCompile(shader);
+      selectModel(shader);
+      const emissiveChunk = '#include <emissivemap_fragment>';
+      if (shader.fragmentShader.split(emissiveChunk).length !== 2)
+        throw new Error('Не найден одиночный канал свечения сгруппированного побега');
+      shader.fragmentShader = shader.fragmentShader.replace(emissiveChunk,
+        'totalEmissiveRadiance *= sampledDiffuseColor.rgb;');
+      if (shader.fragmentShader.includes(emissiveChunk) ||
+          !shader.fragmentShader.includes('totalEmissiveRadiance *= sampledDiffuseColor.rgb;'))
+        throw new Error('Не удалось переиспользовать выборку рисунка побега');
+    };
+    groupedDepth = new THREE.MeshDepthMaterial({depthPacking:THREE.RGBADepthPacking,
+      map:materials.folded.map, alphaTest:materials.folded.alphaTest, side:THREE.DoubleSide});
+    groupedDepth.onBeforeCompile = selectModel;
+    const box = new THREE.Box3();
+    for (const shape of shoots.folded) {
+      shape.computeBoundingBox();
+      box.union(shape.boundingBox);
+    }
+    groupedBounds = box.expandByScalar(.025).getBoundingSphere(new THREE.Sphere());
+  }
+  if (shoots.tight) {
+    const corners = shoots.tight[0].attributes.position.count;
+    const data = new Float32Array(corners * shoots.tight.length * 3 * 4);
+    for (const [model,geometry] of shoots.tight.entries()) {
+      if (geometry.attributes.position.count !== corners ||
+          geometry.index.count !== shoots.tight[0].index.count ||
+          geometry.index.array.some((value,i)=>value !== shoots.tight[0].index.array[i]))
+        throw new Error('Формы плотного контура имеют разную топологию: '+model);
+      for (const [row,name] of ['position','normal','uv'].entries()) {
+        const attribute = geometry.attributes[name];
+        for (let i=0;i<corners;i++)
+          for (let component=0;component<attribute.itemSize;component++)
+            data[((model*3+row)*corners+i)*4+component] = attribute.array[i*attribute.itemSize+component];
+      }
+    }
+    const texture = new THREE.DataTexture(data,corners,shoots.tight.length*3,THREE.RGBAFormat,THREE.FloatType);
+    texture.needsUpdate = true;
+    const table = {tightShapes:{value:texture}};
+    const declarations = 'attribute float shootModel;\nuniform highp sampler2D tightShapes;\n';
+    const lookup = `
+      int row = int(shootModel)*3;
+      vec3 position = texelFetch(tightShapes,ivec2(gl_VertexID,row),0).xyz;
+      vec3 normal = texelFetch(tightShapes,ivec2(gl_VertexID,row+1),0).xyz;
+      vec2 uv = texelFetch(tightShapes,ivec2(gl_VertexID,row+2),0).xy;
+    `;
+    function selectTightModel(shader) {
+      Object.assign(shader.uniforms,table);
+      shader.vertexShader = declarations + shader.vertexShader.replace('void main() {',
+        `void main() {\n${lookup}`);
+    }
+    materials.tight = materials.folded.clone();
+    materials.tight.onBeforeCompile = shader => {
+      materials.folded.onBeforeCompile(shader);
+      selectTightModel(shader);
+    };
+    tightDepth = new THREE.MeshDepthMaterial({depthPacking:THREE.RGBADepthPacking,
+      map:materials.folded.map, alphaTest:materials.folded.alphaTest, side:THREE.DoubleSide});
+    tightDepth.onBeforeCompile = selectTightModel;
+    const box = new THREE.Box3();
+    for (const shape of shoots.tight) {
+      shape.computeBoundingBox();
+      box.union(shape.boundingBox);
+    }
+    tightBounds = box.expandByScalar(.025).getBoundingSphere(new THREE.Sphere());
   }
   const select = document.querySelector('#crown-choice');
   const status = document.querySelector('#crown-count');
@@ -159,7 +256,7 @@ export async function crownStudy(fixedMode,sample,axisPlacements) {
     };
     let comparing = false;
     const showPaint = () => {
-      const folded = !yard && select.value === 'folded';
+      const folded = !yard && (select.value === 'folded' || select.value === 'grouped' || select.value === 'tight');
       painting = yard || folded || select.value === 'trial';
       if (!yard) document.querySelector('#applique-palettes').hidden = !painting || folded;
       const bark = yard || folded ? 'facets' : comparing ? 'base' : twigSelect.value;
@@ -206,8 +303,40 @@ export async function crownStudy(fixedMode,sample,axisPlacements) {
     result.computeVertexNormals();
     return result;
   }
+  function groupedShoots(placements) {
+    const group = new THREE.Group();
+    if (!placements.length) return group;
+    const geometry = shoots.folded[0].clone();
+    geometry.boundingSphere = groupedBounds;
+    const models = Uint8Array.from(placements,p=>p.model);
+    geometry.setAttribute('shootModel',new THREE.InstancedBufferAttribute(models,1));
+    const batch = new THREE.InstancedMesh(geometry,materials.grouped,placements.length);
+    batch.customDepthMaterial = groupedDepth;
+    const matrix = new THREE.Matrix4();
+    placements.forEach((p,index)=>batch.setMatrixAt(index,matrix.fromArray(p.matrix)));
+    batch.castShadow = batch.receiveShadow = true;
+    group.add(batch);
+    return group;
+  }
+  function tightShoots(placements) {
+    const group = new THREE.Group();
+    if (!placements.length) return group;
+    const geometry = shoots.tight[0].clone();
+    geometry.boundingSphere = tightBounds;
+    const models = Uint8Array.from(placements,p=>p.model);
+    geometry.setAttribute('shootModel',new THREE.InstancedBufferAttribute(models,1));
+    const batch = new THREE.InstancedMesh(geometry,materials.tight,placements.length);
+    batch.customDepthMaterial = tightDepth;
+    const matrix = new THREE.Matrix4();
+    placements.forEach((p,index)=>batch.setMatrixAt(index,matrix.fromArray(p.matrix)));
+    batch.castShadow = batch.receiveShadow = true;
+    group.add(batch);
+    return group;
+  }
   function plantShoots(parts, mode) {
     const placements = parts.flatMap(part=>((yard ? axisPlacements.get(part.axis) : byAxis.get(part.axis.id)) ?? []).filter(p=>p.s>part.from && p.s<=part.to));
+    if (mode === 'grouped') return groupedShoots(placements);
+    if (mode === 'tight') return tightShoots(placements);
     const group = new THREE.Group();
     for(const [model,list] of Map.groupBy(placements,p=>p.model)) {
       const trial = mode === 'trial';
@@ -221,7 +350,10 @@ export async function crownStudy(fixedMode,sample,axisPlacements) {
   function release(art) {
     if (!art) return;
     art.removeFromParent();
-    if (art.isGroup) art.children.forEach(batch=>batch.dispose());
+    if (art.isGroup) art.children.forEach(batch=>{
+      if (batch.material === materials.grouped || batch.material === materials.tight) batch.geometry.dispose();
+      batch.dispose();
+    });
     else art.geometry.dispose();
   }
   return function update(limbs,time,trunk) {
@@ -238,7 +370,7 @@ export async function crownStudy(fixedMode,sample,axisPlacements) {
       let entry = live.get(original);
       if (!entry || entry.mode !== mode) {
         release(entry?.art);
-        const art = (mode==='trial' || shoots[mode]) ? plantShoots(limb.parts,mode) : mode==='detail' ? null : new THREE.Mesh(geometry(limb.parts,mode),materials[mode]);
+        const art = (mode==='trial' || mode==='grouped' || mode==='tight' || shoots[mode]) ? plantShoots(limb.parts,mode) : mode==='detail' ? null : new THREE.Mesh(geometry(limb.parts,mode),materials[mode]);
         original.visible = !art;
         if (art) {
           art.castShadow = art.receiveShadow = true;
