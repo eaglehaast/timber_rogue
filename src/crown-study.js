@@ -423,6 +423,7 @@ export async function crownStudy(fixedMode,sample,axisPlacements) {
     else art.geometry.dispose();
   }
   return function update(limbs,time,trunk,groupedContext) {
+    const mode = fixedMode ?? select.value;
     const usesFarGrouped = yard && mode === 'grouped';
     if (usesFarGrouped && (!groupedContext || !(groupedContext.far instanceof Map))) {
       throw new Error('crownStudy: для дальней grouped-кроны нужна карта источников');
@@ -430,7 +431,6 @@ export async function crownStudy(fixedMode,sample,axisPlacements) {
     if (yard && trunk) { for (const material of trunk) dressTrunk(material); }
     else if (trunk) dressTrunk(trunk);
     clock.value = time;
-    const mode = fixedMode ?? select.value;
     const seen = new Set();
     let triangles = 0;
     for (const limb of limbs) {

@@ -1,0 +1,235 @@
+{
+  "recordedAt": "2026-12-02T12:14:43+04:00",
+  "testedRevision": "624da994ed8e991d3a5606d9cc24f1b9763ce88b",
+  "testedRevisionState": "open PR #162 head; not main and not merged",
+  "fixBranch": "eaglehaast-verify-maple-felling",
+  "scenario": {
+    "url": "game.html?stand=fly&maples=30&seed=1&planting=library&canopy=grouped",
+    "treeCount": 30,
+    "yardSeed": 1,
+    "selectedSlot": 5,
+    "inputMethod": "Walk mode entered through the UI; movement, aiming, and saw presses used the game's exposed stand.game interaction hooks rather than physical keyboard/mouse events.",
+    "approach": {
+      "startXZ": [0, 11.8],
+      "touchWalk": [-3.394584, 14.521787],
+      "arriveXZ": [-3.168278, -2.237727],
+      "branchDetourMoves": [[1, 0], [0, 1.2], [-0.6, 0]],
+      "branchPositionXZ": [-2.768278, -3.437727]
+    }
+  },
+  "environment": {
+    "browser": "Safari 26.0",
+    "os": "macOS; exact OS version not captured",
+    "webgl": "WebGL 2",
+    "viewport": [1280, 720],
+    "devicePixelRatio": 2,
+    "visibleTab": true,
+    "gpuTimerExtensions": [],
+    "performanceMemoryAvailable": false,
+    "rendererResourceCounts": {
+      "geometries": 1255,
+      "textures": 187,
+      "units": "resource counts, not bytes"
+    },
+    "inGameHudSnapshotAtCompletion": {
+      "windowMs": 10000,
+      "fps": 9,
+      "maxFrameIntervalMs": 179,
+      "frameIntervalsAtLeast100Ms": 67,
+      "latestFrameCpuPhaseMs": {
+        "game": 67,
+        "world": 37,
+        "scene": 84,
+        "leaves": 1
+      },
+      "drawCalls": 2840,
+      "triangles": 4749198,
+      "lastPauseMs": 179,
+      "cpuSceneMsBeforeLastPause": 23,
+      "note": "CPU values describe the latest frame in the 10-second window; frame intervals are not GPU time, and a pause may occur outside game code."
+    }
+  },
+  "repeats": [
+    {
+      "repeat": 1,
+      "complete": true,
+      "branch": {
+        "partsBefore": 23,
+        "partsAfter": 1,
+        "leafPlacementsBefore": 532,
+        "leafPlacementsAfter": 0,
+        "holdDurationMs": 1000,
+        "holdDurationApproximate": true
+      },
+      "trunk": {
+        "firstRequestedHoldMs": 300,
+        "firstProgressMeters": 0,
+        "secondRequestedHoldMs": 700,
+        "secondProgressMeters": 0.01,
+        "secondObservedFrameMs": 727,
+        "finalRequestedHoldMs": 4000,
+        "stateAtRelease": {
+          "mode": "free",
+          "treeDone": false
+        }
+      },
+      "outcome": {
+        "treeFell": true,
+        "finalFallAngleRadians": 1.192,
+        "bodiesAsleep": 10,
+        "totalBodies": 10
+      },
+      "startup": {
+        "firstFrameMs": 46100,
+        "moduleLoadAndYardBuildMs": 29460,
+        "otherYardWorkMs": 16190,
+        "timeToPlayableMs": null,
+        "note": "These browser-side phases overlap; do not add them. First frame is not time-to-playable."
+      },
+      "frameIntervalObservation": {
+        "framesPerSecondApproximate": [7, 11],
+        "longestFrameIntervalMs": 1281,
+        "note": "Browser animation-frame intervals; not CPU or GPU execution time."
+      }
+    },
+    {
+      "repeat": 2,
+      "complete": true,
+      "routePositionsXZ": [
+        [-3.168278, -2.237727],
+        [-2.768278, -3.437727]
+      ],
+      "branch": {
+        "detached": true,
+        "remainingParts": 1,
+        "leafCards": 0,
+        "durationMs": null,
+        "note": "Detachment was confirmed, but an evaluation timed out during the cutting sequence; no reliable per-action duration is claimed."
+      },
+      "trunk": {
+        "firstRequestedHoldMs": 300,
+        "firstProgressMeters": 0.01,
+        "firstFrameIntervalMaxMs": 688,
+        "secondRequestedHoldMs": 700,
+        "secondProgressMeters": 0.05,
+        "secondPreReleaseElapsedMs": 764,
+        "secondFrameIntervalMaxMs": 263,
+        "finalRequestedHoldMs": 4000,
+        "stateAtRelease": {
+          "mode": "free",
+          "treeDone": false
+        },
+        "fallFrameIntervalMaxMs": 312
+      },
+      "outcome": {
+        "treeFell": true,
+        "settledByCheckAfterMs": 10001,
+        "bodiesAsleep": 10,
+        "totalBodies": 10
+      },
+      "longestRecordedFrameIntervalMs": 994,
+      "note": "The maximum is from branch aiming. Approach frame samples were not captured for this repeat."
+    },
+    {
+      "repeat": 3,
+      "complete": true,
+      "routePositionsXZ": [
+        [-3.168278, -2.237727],
+        [-2.768278, -3.437727]
+      ],
+      "actions": [
+        {
+          "name": "approach",
+          "firstFrameMs": 152,
+          "frameIntervalMaxMs": 189,
+          "frameIntervalsAtLeast100Ms": 1
+        },
+        {
+          "name": "branch-detour-1",
+          "firstFrameMs": 94,
+          "frameIntervalMaxMs": 216,
+          "frameIntervalsAtLeast100Ms": 1
+        },
+        {
+          "name": "branch-detour-2",
+          "firstFrameMs": 88,
+          "frameIntervalMaxMs": 132,
+          "frameIntervalsAtLeast100Ms": 2
+        },
+        {
+          "name": "branch-detour-3",
+          "firstFrameMs": 113,
+          "frameIntervalMaxMs": 118,
+          "frameIntervalsAtLeast100Ms": 2
+        },
+        {
+          "name": "branch-seat-and-cut",
+          "requestedHoldMs": 1000,
+          "observedHoldMs": 1069,
+          "scriptElapsedMs": 1239,
+          "frameIntervalMaxMs": 266,
+          "frameIntervalsAtLeast100Ms": 7,
+          "branchPartsRemaining": 1,
+          "leafCardsRemaining": 0
+        },
+        {
+          "name": "trunk-acquire",
+          "firstFrameMs": 77,
+          "frameIntervalMaxMs": 101,
+          "frameIntervalsAtLeast100Ms": 1
+        },
+        {
+          "name": "trunk-cut-1",
+          "requestedHoldMs": 300,
+          "observedHoldMs": 624,
+          "scriptElapsedMs": 758,
+          "progressMeters": 0.01,
+          "frameIntervalMaxMs": 587,
+          "frameIntervalsAtLeast100Ms": 1
+        },
+        {
+          "name": "trunk-cut-2",
+          "requestedHoldMs": 700,
+          "observedHoldMs": 702,
+          "scriptElapsedMs": 824,
+          "progressMeters": 0.07,
+          "frameIntervalMaxMs": 156,
+          "frameIntervalsAtLeast100Ms": 5
+        },
+        {
+          "name": "trunk-cut-3",
+          "requestedHoldMs": 4000,
+          "observedHoldMs": 4062,
+          "scriptElapsedMs": 4262,
+          "stateAtRelease": {
+            "mode": "free",
+            "treeDone": false
+          },
+          "frameIntervalMaxMs": 230,
+          "frameIntervalsAtLeast100Ms": 29
+        },
+        {
+          "name": "fall-wait",
+          "requestedWaitMs": 10000,
+          "observedWaitMs": 10002,
+          "treeDoneAtCheck": true,
+          "bodiesAsleep": 10,
+          "totalBodies": 10,
+          "frameIntervalMaxMs": 187,
+          "frameIntervalsAtLeast100Ms": 58
+        }
+      ],
+      "note": "Frame intervals are the largest gaps between observed requestAnimationFrame callbacks during each action window. Script elapsed time includes the observation wait; it is not CPU or GPU time."
+    }
+  ],
+  "measurementLimits": {
+    "timeToPlayableMs": null,
+    "firstFrameIsNotReadyTime": true,
+    "browserProcessCpuUtilizationMeasured": false,
+    "gpuExecutionTimeMeasured": false,
+    "jsHeapBytesMeasured": false,
+    "gpuMemoryBytesMeasured": false,
+    "macCommandNotRun": "sudo powermetrics --show-process-gpu -i 1000 -n 120",
+    "macCommandNote": "powermetrics is installed and advertises --show-process-gpu; this samples per-process GPU time over 1-second windows when supported, not per-frame GPU timing. Requires administrator authorization."
+  }
+}
