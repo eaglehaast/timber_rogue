@@ -6,8 +6,10 @@ import { makeFence, YARD, GATES, WICKET } from './fence.js';
 import { planGas, buildGas, gasArchOuterPost } from './gas.js';
 import { planPower, buildPower } from './power.js';
 import { planRoad, buildRoad } from './road.js';
-import { planLand, buildLand } from './land.js';
+import { buildLand } from './land.js';
 import { prepareBirches } from './birch-tree-study.js';
+import { GROVE_SETTINGS, planGrove } from './birch-grove.js';
+import { prepareGroveFloor } from './birch-floor.js';
 import { planRiver, buildRiver } from './river.js';
 import { planPier, buildPier } from './pier.js';
 import { planBanya, buildBanya } from './banya.js';
@@ -20,7 +22,7 @@ import { makeWorld, makeMeadow, RINGS } from './world.js';
 import { driftClouds } from './sky.js';
 import { blow, stepWind } from './wind.js';
 import { EYE, forwardOf } from './player.js';
-import { PHONE, mode } from './device.js';
+import { PHONE, mode, NO_GRASS } from './device.js';
 import { attachGame, MAPLES } from './main.js';
 import { createWoodyard, PAVING_HALF, yardPavingContains, yardPavingOutline } from './campfire.js';
 import { fitPavingCenter, fitTreePlots } from './route.js';
@@ -68,7 +70,7 @@ async function rebuild(seed) {
   // Площадка под дом — всё, что он занимает с крыльцом и свесами крыши.
   const box = new THREE.Box3().setFromObject(house), size = box.getSize(new THREE.Vector3()), mid = box.getCenter(new THREE.Vector3());
   const pad = { x: at.x + mid.x, z: at.z + mid.z, w: size.x, d: size.z };
-  const fence = YARD.d / 2, road = planRoad({ seed, fence }), land = planLand(seed, road.verge), river = planRiver({ seed, back: -fence }), field = planField(seed, river);
+  const fence = YARD.d / 2, road = planRoad({ seed, fence }), land = planGrove(seed), river = planRiver({ seed, back: -fence }), field = planField(seed, river);
   // Калитка слева от ворот. Оставляем проход от обоих входов; дом и дрова каждый раз по разные стороны.
   const woodPad = {
     x: fitPavingCenter(YARD.w / 2, PAVING_HALF.z, YARD.w / 2, 0.45),
@@ -152,7 +154,8 @@ async function rebuild(seed) {
     perf.measure('fence', () => makeFence({ open: river.shore })),
     ...perf.measure('utilities', () => [buildGas(gas), buildPower(power)]),
     perf.measure('road', () => buildRoad(road)),
-    perf.measure('land', () => buildLand(land, plantBirches())),
+    perf.measure('land', () => buildLand(land, plantBirches(GROVE_SETTINGS.depth, GROVE_SETTINGS.treeDensity)).add(
+      prepareGroveFloor(seed, meadow.children[0])(NO_GRASS ? { ...GROVE_SETTINGS, grassDensity: 0 } : GROVE_SETTINGS))),
     ...perf.measure('river', () => [buildRiver(river, MEADOW), buildPier(pier)]),
     banya.group, banya.dock, banya.powerLine, buildOuthouse(outhouse), buildShed(shed, seed), buildGreenhouse(seed),
     perf.measure('field', () => buildField(field)), perf.measure('paths', () => paths.build())));
