@@ -1,0 +1,55 @@
+{
+  "baselineRevision": "8e579b3723d756362427cbccbfa66787c92286e7",
+  "testedRevision": "324db0516809dab6dc28aa6055ee04797f617a01",
+  "scenario": "game.html?stand=fly&maples=30&seed=1&planting=library&canopy=grouped",
+  "inputMethod": "Movement, aiming, saw presses and simulation steps used stand.game functions. The second saw was selected with synthetic Digit2 key events. These are not physical mouse or keyboard inputs.",
+  "environment": "Browser canvas on the same Mac. No GPU timer, memory bytes or time to interactive measured.",
+  "pinchComparison": {
+    "method": "Fresh identical yards, no branch removed; player at x=-3.1682784, z=-2.23772743, aimed at tree slot 5 and resumed after the chain stopped. Simulation advanced through game.tick in 0.02-second steps.",
+    "baselineAndCurrent": {
+      "leanFront": true,
+      "chainStoppedDepthM": 0.1,
+      "pinchedDepthM": 0.108,
+      "pinchedGapMm": 0.9523809523809512,
+      "loadAtPinch": 0.8571428571428572
+    },
+    "conclusion": "The pinch is the documented existing behavior of a cut on the leaning side, not a difference caused by this change."
+  },
+  "completeFunctionPass": {
+    "treeSlot": 5,
+    "branch": {
+      "limbPath": "tree.stems[1].lows[1]",
+      "partsBefore": 23,
+      "firstDepthM": 0.001,
+      "repeatDepthM": 0.005,
+      "remainingSectionCellsAfterFirst": 80,
+      "remainingSectionCellsAfterRepeat": 76,
+      "partsAfterSeparation": 1,
+      "remainingEndFaceSeenOnScreen": true
+    },
+    "trunk": {
+      "firstDepthM": 0.024,
+      "chainStoppedDepthM": 0.1,
+      "firstSawPinchedDepthM": 0.108,
+      "secondSaw": "Selected with synthetic Digit2, carried around the tree and positioned from the other side at approximately the same height.",
+      "fallStarted": true,
+      "landed": true,
+      "fallAngleRadians": 1.0916829940452812,
+      "stumpHeightsM": [0.92, 0.92],
+      "cuts": 2
+    },
+    "detachedBranchRecut": {
+      "partsBefore": 19,
+      "partsAfter": 1,
+      "bodiesBefore": 9,
+      "bodiesAfter": 10,
+      "method": "Crouched, aimed at the previously detached branch and continued using stand.game functions."
+    }
+  },
+  "otherCases": "The wedge, splinter, torn hinge, fork and recut of a voxel piece are checked by direct model calls in check.stage-05-wedge.mjs. The paired wedge images are a separate scene, not screenshots of physical input.",
+  "notVerified": [
+    "Physical mouse and keyboard operation",
+    "Wedge, splinter and fork through physical input",
+    "GPU time, memory bytes, time until playable"
+  ]
+}
