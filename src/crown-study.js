@@ -422,7 +422,11 @@ export async function crownStudy(fixedMode,sample,axisPlacements) {
     });
     else art.geometry.dispose();
   }
-  return function update(limbs,time,trunk,groupedContext = {}) {
+  return function update(limbs,time,trunk,groupedContext) {
+    const usesFarGrouped = yard && mode === 'grouped';
+    if (usesFarGrouped && (!groupedContext || !(groupedContext.far instanceof Map))) {
+      throw new Error('crownStudy: для дальней grouped-кроны нужна карта источников');
+    }
     if (yard && trunk) { for (const material of trunk) dressTrunk(material); }
     else if (trunk) dressTrunk(trunk);
     clock.value = time;
@@ -445,13 +449,13 @@ export async function crownStudy(fixedMode,sample,axisPlacements) {
         entry = {art,mode};
         live.set(original,entry);
       }
-      if (yard && mode === 'grouped') entry.art.visible = !groupedContext.far?.has(original);
+      if (usesFarGrouped) entry.art.visible = !groupedContext.far.has(original);
       triangles += entry.art?.isGroup ? entry.art.children.reduce((sum,batch)=>sum+batch.count*batch.geometry.index.count/3,0) : (entry.art ?? original).geometry.index.count/3;
     }
     for (const [mesh,entry] of live) if (!seen.has(mesh)) {
       release(entry.art); live.delete(mesh);
     }
-    if (yard && mode === 'grouped') updateFarGrouped(groupedContext.far ?? new Map(), groupedContext.scene);
+    if (usesFarGrouped) updateFarGrouped(groupedContext.far, groupedContext.scene);
     if (!yard && status.dataset.count !== String(triangles)) {
       status.dataset.count = triangles;
       status.textContent = 'Листва · '+triangles.toLocaleString('ru')+' треугольников';

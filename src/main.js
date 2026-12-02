@@ -233,7 +233,7 @@ async function regrow(rnd = Math.random) {
   if (yardCrowns) await Promise.all(resources.map((resource,slot) =>
     yardCrowns.prepare(resource,mapleKey(plots[slot].r,seeds[slot]))));
   if (request !== planting) return;
-  if (yardCrowns) yardCrowns.update([],0);
+  if (yardCrowns) yardCrowns.update([],0,null,{far:new Map()});
 
   releaseSaw();
   if (grasp) letGo();
