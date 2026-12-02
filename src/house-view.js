@@ -7,6 +7,7 @@ import { planGas, buildGas, gasArchOuterPost } from './gas.js';
 import { planPower, buildPower } from './power.js';
 import { planRoad, buildRoad } from './road.js';
 import { planLand, buildLand } from './land.js';
+import { prepareBirches } from './birch-tree-study.js';
 import { planRiver, buildRiver } from './river.js';
 import { planPier, buildPier } from './pier.js';
 import { planBanya, buildBanya } from './banya.js';
@@ -52,6 +53,8 @@ const label = document.getElementById('seed');
 let revision = 0;
 async function rebuild(seed) {
   const current = ++revision;
+  const plantBirches = await prepareBirches(seed);
+  if (current !== revision) return;
   if (game.active && mode === 'fly') toggleWalk();
   if (house) {
     scene.remove(house, yard);
@@ -149,7 +152,7 @@ async function rebuild(seed) {
     perf.measure('fence', () => makeFence({ open: river.shore })),
     ...perf.measure('utilities', () => [buildGas(gas), buildPower(power)]),
     perf.measure('road', () => buildRoad(road)),
-    perf.measure('land', () => buildLand(land)),
+    perf.measure('land', () => buildLand(land, plantBirches())),
     ...perf.measure('river', () => [buildRiver(river, MEADOW), buildPier(pier)]),
     banya.group, banya.dock, banya.powerLine, buildOuthouse(outhouse), buildShed(shed, seed), buildGreenhouse(seed),
     perf.measure('field', () => buildField(field)), perf.measure('paths', () => paths.build())));
