@@ -310,9 +310,16 @@ const SIDES = 48;
 const CELL = 0.006; // м — клетка сечения, не крупнее этого (но не меньше 8 и не больше 64 клеток поперёк)
 const SLIT = 0.01;  // м — ширина щели от цепи
 const slit = new THREE.MeshBasicMaterial({ color: 0x1b130c, side: THREE.DoubleSide });
+let hoveredKerf = null;
 
 export class Kerf {
-  constructor(axis, s) {
+  static preview(axis, s) {
+    if (hoveredKerf?.axis === axis && hoveredKerf.s === s && hoveredKerf.isPreview) return hoveredKerf;
+    hoveredKerf = new Kerf(axis, s, true);
+    return hoveredKerf;
+  }
+
+  constructor(axis, s, isPreview = false) {
     this.axis = axis;
     this.s = s;
     const q = pointAt(axis, s);
@@ -326,6 +333,12 @@ export class Kerf {
     this.outline = Array.from(this.radii, (r, j) => [r * Math.cos((j / SIDES) * 2 * Math.PI), r * Math.sin((j / SIDES) * 2 * Math.PI)]);
     this.N = THREE.MathUtils.clamp(Math.ceil((2 * this.r) / CELL), 8, 64);
     this.cell = (2 * this.r) / this.N;
+    this.isPreview = true;
+    if (!isPreview) this.materialize();
+  }
+
+  materialize() {
+    if (!this.isPreview) throw new Error(`Kerf.materialize: уже создано повреждение для оси на ${this.s} м`);
     this.wood = new Uint8Array(this.N * this.N);
     this.cut = new Uint8Array(this.N * this.N);
     this.closed = [];
@@ -340,6 +353,8 @@ export class Kerf {
     this.mark = new THREE.Mesh(new THREE.BufferGeometry(), slit);
     this.mark.frustumCulled = false;
     this.slit();
+    this.isPreview = false;
+    if (hoveredKerf === this) hoveredKerf = null;
   }
 
   get through() {
@@ -420,6 +435,7 @@ export class Kerf {
   // Выпилить клетки, чьи середины от from до to по ходу пилы от origin и в пределах длины шины.
   // Возвращает, сколько древесины выпилено (м³).
   carve({ origin, along, side }, from, to, length) {
+    if (this.isPreview) throw new Error(`Kerf.carve: повреждение для оси на ${this.s} м ещё не создано`);
     const [ex, ey] = this.flat(origin), [ax, ay] = this.flat(along, true), [sx, sy] = this.flat(side, true);
     const [ia0, ia1] = projectedSpan(ex, ey, ax, ay, from, to, -this.r, this.cell, this.N);
     const [is0, is1] = projectedSpan(ex, ey, sx, sy, -length / 2, length / 2, -this.r, this.cell, this.N);

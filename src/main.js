@@ -1,4 +1,5 @@
 import { makeCutGuide } from './cut-guide.js';
+import { findResumableCut } from './cut-resume.js';
 import { makeHeldSaw } from './held-saw.js';
 import { showAction } from './hud-layout.js';
 import * as THREE from 'three';
@@ -168,6 +169,7 @@ const keys = new Set();
 // free — ходим и смотрим; aim — пила приставлена, мышь крутит полотно; cut — пилим.
 let mode = 'free';
 let saw = null;
+const limbCuts = new WeakMap();
 let under = false;   // ветку пилить снизу вверх, верхней кромкой шины (U)
 const SEAT_HOLD_MS = 160; // короткое касание оставляет время выставить угол
 let cutAfter = 0;
@@ -333,7 +335,7 @@ function carveable(tree) {
   const t0 = performance.now();
   const voxels = new TrunkVoxels(tree.shape, ZONE_H, tree.bark);
   Object.assign(voxels, { standing: true, body: tree.body });
-  voxels.remesh();
+  // Первый видимый меш строится после первого carve в update; пустая сетка здесь сразу заменится.
   tree.plain.group.removeFromParent();
   tree.root.add(voxels.group);
   tree.upper.add(voxels.lift);
@@ -596,14 +598,7 @@ function sawCandidate(forward) {
   const touch = Math.min(acrossBar(from, forward, side, bark)?.enter ?? bark, bodyRoom({ edge: from, q }, bark));
   const origin = from.addScaledVector(forward, touch);
   const fresh = { tree: round, origin, edge: origin.clone(), q, depth: 0 };
-  const f = basis(fresh);
-  return round.cuts.find((c) => {
-    if (c.pinched) return false;
-    const { normal, along } = basis(c);
-    return normal.dot(f.normal) > SNAP_COS
-      && along.dot(f.along) > SNAP_COS
-      && Math.abs(origin.clone().sub(c.origin).dot(normal)) < SNAP_DIST;
-  }) ?? fresh;
+  return findResumableCut(round.cuts, fresh, basis, SNAP_COS, SNAP_DIST);
 }
 
 // Ищем первый поперечный рез под прицелом среди ветвей и отпилов всех деревьев.
@@ -636,8 +631,10 @@ function crosscutCandidate(eye, look, forward) {
   const reach = at.y < player.pos.y + 0.8 ? REACH + barL() / 2 : REACH;
   if (Math.hypot(at.x - player.pos.x, at.z - player.pos.z) > reach || at.y - player.pos.y > MAX_ENTRY) return null;
   const kerf = log ? LogCut.at(log, best.row, SNAP_DIST)
-    : limb.kerfs.find((k) => k.axis === axis && Math.abs(k.s - s) < SNAP_DIST) ?? new Kerf(axis, s);
-  const cut = mount({ tree, limb, log, kerf }, eye, forward);
+    : limb.kerfs.find((k) => k.axis === axis && Math.abs(k.s - s) < SNAP_DIST) ?? Kerf.preview(axis, s);
+  const fresh = mount({ tree, limb, log, kerf }, eye, forward);
+  const previous = limb ? limbCuts.get(kerf) : null;
+  const cut = previous ? findResumableCut(previous, fresh, basis, SNAP_COS, SNAP_DIST) : fresh;
   cut.aimDistance = t;
   return cut;
 }
@@ -2271,6 +2268,14 @@ function changeCutSide() {
 function startCut() {
   cutAfter = 0;
   if (saw.pinched || saw.branchStopped) return;
+  if (saw.kerf?.isPreview) saw.kerf.materialize();
+  if (saw.limb) {
+    if (!saw.kerf) throw new Error('startCut: ветвь без пропила');
+    const cuts = limbCuts.get(saw.kerf);
+    if (cuts) {
+      if (!cuts.includes(saw)) cuts.push(saw);
+    } else limbCuts.set(saw.kerf, [saw]);
+  }
   if (saw.depth === 0 && !saw.kerf) saw.edge.y = saw.origin.y = (Math.floor(saw.origin.y / VOXEL) + .5) * VOXEL;
   mode = 'cut';
 }
