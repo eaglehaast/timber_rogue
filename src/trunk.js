@@ -1,5 +1,6 @@
 import * as THREE from 'three';
 import { BARK_TILE } from './bark.js';
+import { cutSpan } from './cut-region.js';
 
 // Низ ствола — сетка кубиков-вокселей: древесина есть или выпилена.
 // Пила вырезает из неё настоящую щель, по оставшимся кубикам считается, держит ли недопил.
@@ -542,9 +543,12 @@ export class TrunkVoxels extends TrunkGrid {
     const nx = normal.x * up, ny = normal.y * up, nz = normal.z * up;
     const layers = (2 * halfT) / (ny * VOXEL);
     const { n, m } = this;
+    const halfBar = barLength / 2;
+    const [i0, i1] = cutSpan(origin.x, along.x, side.x, normal.x, from, to, halfBar, halfT, this.x0, VOXEL, n);
+    const [k0, k1] = cutSpan(origin.z, along.z, side.z, normal.z, from, to, halfBar, halfT, this.z0, VOXEL, m);
     let cut = 0;
-    for (let k = 0; k < m; k++) {
-      for (let i = 0; i < n; i++) {
+    for (let k = k0; k <= k1; k++) {
+      for (let i = i0; i <= i1; i++) {
         const dx = this.x(i) - origin.x;
         const dz = this.z(k) - origin.z;
         const t = (origin.y - (halfT + dx * nx + dz * nz) / ny) / VOXEL - 0.5;
@@ -752,7 +756,9 @@ export class TrunkVoxels extends TrunkGrid {
     // загруженными вершинами, а в новом объёме сразу оставить место для настоящих кубиков.
     if (reuse) jLow -= jLow % CHUNK;
     const available = reuse && this.chunks.map(c => !c.dirty);
-    const part = new TrunkVoxels(this.shape, (jHigh - jLow + 1) * VOXEL, this.skin, this.floor + jLow, !reuse);
+    // У основания сросшихся стволов нужна маска принадлежности даже для пустой сетки куска.
+    const needsOwners = !reuse && this.floor + jLow === 0 && this.shape.stems.length > 1;
+    const part = new TrunkVoxels(this.shape, (jHigh - jLow + 1) * VOXEL, this.skin, this.floor + jLow, needsOwners);
     part.freeEnds = true;
     part.data.fill(0);
     part.sums.fill(0);
