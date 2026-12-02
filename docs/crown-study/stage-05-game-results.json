@@ -68,12 +68,32 @@
     "standingMaskBeforeFall": 3,
     "firstSawPinchedDepthM": 0.232,
     "secondSawPinchedDepthM": 0.056,
-    "result": "Both saws became pinched before the stem fell. The subsequent attempt with a different approach was stopped by the saw housing. An actual in-game tear and split of this fork were not confirmed."
+    "result": "Both saws became pinched before the stem fell. A subsequent approach to the other stem was stopped by the saw housing."
   },
-  "otherCases": "The splinter, torn hinge and fork separation are checked by direct model calls in check.stage-05-wedge.mjs. The paired wedge images are a separate scene, not screenshots of physical input.",
+  "forkGamePass": {
+    "scenario": "The 30-0 stand was reset. The first stem was cut from the opposite side using stand.game functions and 0.02-second simulation steps.",
+    "playerXZ": [-0.7404111559698692, -0.6880160931706846],
+    "sawOrigin": [-0.41289625721749973, 1.8152470053862104, 0.09635243698285612],
+    "selectedBodyMask": 1,
+    "standingMaskAtFall": 3,
+    "leanFront": false,
+    "loadAtFall": 1.0023419203747073,
+    "intactFibresBeforeSeparation": 91,
+    "tearFibres": 86,
+    "splitM": 0.15,
+    "tearMeasurement": "torn was called again on the game's section and lean immediately after startFall; the game calls the same calculation and applies splinter and separation itself.",
+    "untouchedSecondStemVoxelsChecked": 30833,
+    "untouchedSecondStemVoxelsChanged": 0,
+    "standingMaskAfterLanding": 2,
+    "cutStemStumpHeightM": 1.8,
+    "stumpWoodTriangles": 1068,
+    "fallenWoodTriangles": 1684,
+    "triangleMeasurement": "Counts of end-grain material groups, not screenshots or visual comparison."
+  },
+  "otherCases": "The splinter, torn hinge and fork separation are also checked by direct model calls in check.stage-05-wedge.mjs. The paired wedge images are a separate scene, not screenshots of physical input.",
   "notVerified": [
     "Physical mouse and keyboard operation",
-    "Splinter, torn hinge and fork separation through game controls",
+    "Visual comparison of the detached fork's torn surfaces",
     "Wedge, splinter and fork through physical input",
     "GPU time, memory bytes, time until playable"
   ]
