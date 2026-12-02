@@ -10,9 +10,9 @@ export async function loadCrownSample(key) {
 }
 
 // Оси принадлежат общему ресурсу формы. Два дерева одного образца читают одну расстановку.
-export async function mixedYardCrowns() {
+export async function mixedYardCrowns(choice = 'grouped') {
   const axisPlacements = new WeakMap(), samples = new Map();
-  const update = await crownStudy('trial',{fragments:{},placements:[]},axisPlacements);
+  const update = await crownStudy(choice,{fragments:{},placements:[]},axisPlacements);
   return {
     update,
     prepare(resource,key) {
@@ -29,7 +29,7 @@ export async function mixedYardCrowns() {
 }
 
 export async function crownStudy(fixedMode,sample,axisPlacements) {
-  const yard = fixedMode === 'trial';
+  const yard = Boolean(axisPlacements);
   sample ??= await loadCrownSample('12-0');
   const base = new URL('../assets/crown-study/', import.meta.url);
   const {fragments,placements} = sample;
@@ -39,7 +39,9 @@ export async function crownStudy(fixedMode,sample,axisPlacements) {
     if (!response.ok) throw new Error('Не загрузились модели побегов');
     models = await response.json();
   }
-  const lightModels = await (await fetch(new URL('painted-light.json?v=maple-palettes',base))).json();
+  const lightModels = !yard || fixedMode === 'trial'
+    ? await (await fetch(new URL('painted-light.json?v=maple-palettes',base))).json()
+    : [];
   const buildModels = models => models.map(model => {
     const geometry = new THREE.BufferGeometry();
     for (const [attribute,key,size] of [['position','positions',3],['uv','uv',2],['normal','normal',3]])
@@ -51,7 +53,7 @@ export async function crownStudy(fixedMode,sample,axisPlacements) {
     return geometry;
   });
   const shoots = { painted:buildModels(models), light:buildModels(lightModels) };
-  if (!fixedMode) {
+  if (!fixedMode || fixedMode === 'grouped') {
     const response = await fetch(new URL('folded.json',base));
     if (!response.ok) throw new Error('Не загрузились складки побега');
     shoots.folded = buildModels(await response.json());
@@ -59,7 +61,11 @@ export async function crownStudy(fixedMode,sample,axisPlacements) {
   const byAxis = Map.groupBy(placements,placement=>placement.axis);
   const clock = { value: 0 };
   const materials = {};
-  for (const style of [...Object.keys(fragments),'painted',...(!fixedMode ? ['folded','wash-green','wash-dry','wash-green-dry'] : [])]) {
+  const styles = [...Object.keys(fragments)];
+  if (!yard || fixedMode === 'trial') styles.push('painted');
+  if (!fixedMode || fixedMode === 'grouped') styles.push('folded');
+  if (!fixedMode) styles.push('wash-green','wash-dry','wash-green-dry');
+  for (const style of styles) {
     const texture = await new THREE.TextureLoader().loadAsync(new URL(style+'.webp',base).href);
     texture.colorSpace = THREE.SRGBColorSpace;
     texture.anisotropy = 8;
@@ -181,28 +187,30 @@ export async function crownStudy(fixedMode,sample,axisPlacements) {
       }
       return textures.get(name);
     }
-    materials.trial = materials.painted.clone();
-    materials.trial.onBeforeCompile = shader => {
-      materials.painted.onBeforeCompile(shader);
-      Object.assign(shader.uniforms,{twigColor:wood, barkPaper, paperRange});
-      shader.vertexShader = 'attribute float twigSide; varying float vTwigSide; varying vec2 vBarkUv;\n' + shader.vertexShader.replace('#include <begin_vertex>', '#include <begin_vertex>\nvTwigSide = twigSide; vBarkUv = vec2(.04 * twigSide,position.y * 7.0) + instanceMatrix[3].xz;');
-      shader.fragmentShader = grainShader + '\nvarying vec2 vBarkUv; uniform vec3 twigColor; varying float vTwigSide;\n' + shader.fragmentShader.replace('#include <emissivemap_fragment>', `#include <emissivemap_fragment>
-        if (vTwigSide < 1.5) {
-          vec3 woodFace = twigColor * paperMark(vBarkUv) * mix(.62,1.12,smoothstep(-.25,.05,vTwigSide));
-          diffuseColor.rgb = woodFace;
-          totalEmissiveRadiance = emissive * diffuseColor.rgb;
-        }`);
-    };
+    if (fixedMode === 'trial' || !fixedMode) {
+      materials.trial = materials.painted.clone();
+      materials.trial.onBeforeCompile = shader => {
+        materials.painted.onBeforeCompile(shader);
+        Object.assign(shader.uniforms,{twigColor:wood, barkPaper, paperRange});
+        shader.vertexShader = 'attribute float twigSide; varying float vTwigSide; varying vec2 vBarkUv;\n' + shader.vertexShader.replace('#include <begin_vertex>', '#include <begin_vertex>\nvTwigSide = twigSide; vBarkUv = vec2(.04 * twigSide,position.y * 7.0) + instanceMatrix[3].xz;');
+        shader.fragmentShader = grainShader + '\nvarying vec2 vBarkUv; uniform vec3 twigColor; varying float vTwigSide;\n' + shader.fragmentShader.replace('#include <emissivemap_fragment>', `#include <emissivemap_fragment>
+          if (vTwigSide < 1.5) {
+            vec3 woodFace = twigColor * paperMark(vBarkUv) * mix(.62,1.12,smoothstep(-.25,.05,vTwigSide));
+            diffuseColor.rgb = woodFace;
+            totalEmissiveRadiance = emissive * diffuseColor.rgb;
+          }`);
+      };
+    }
     let request = 0;
     async function showPaint() {
       const current = ++request;
-      const mode = yard ? 'trial' : select.value;
+      const mode = fixedMode ?? select.value;
       painting = ['trial','folded','grouped'].includes(mode);
       trunkStrength.value = painting ? 1 : 0;
       const status = document.querySelector('#shoot-selection');
       if (!yard) document.querySelector('#leaf-controls').hidden = !painting;
       if (!painting) { status.textContent = select.selectedOptions[0].text; return; }
-      const palette = yard ? 'deep-fold' : leafSelect.value;
+      const palette = yard ? (mode === 'trial' ? 'deep-fold' : 'dust') : leafSelect.value;
       const source = mode === 'trial' ? 'deep-fold' : 'folded';
       const file = palette === 'deep-fold' ? source : source+'-'+palette;
       if (!yard) status.textContent = 'Загрузка цвета…';
@@ -210,6 +218,7 @@ export async function crownStudy(fixedMode,sample,axisPlacements) {
       if (current !== request) return;
       if (materials[mode].map.channel !== texture.channel) materials[mode].needsUpdate = true;
       materials[mode].map = materials[mode].emissiveMap = texture;
+      if (mode === 'grouped') groupedDepth.map = texture;
       if (!yard) status.textContent = 'Кора · Бумажные пластины';
     }
     if (!yard) {
