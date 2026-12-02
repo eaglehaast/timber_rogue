@@ -46,9 +46,34 @@
       "method": "Crouched, aimed at the previously detached branch and continued using stand.game functions."
     }
   },
-  "otherCases": "The wedge, splinter, torn hinge, fork and recut of a voxel piece are checked by direct model calls in check.stage-05-wedge.mjs. The paired wedge images are a separate scene, not screenshots of physical input.",
+  "wedgeGameStand": {
+    "scenario": "game.html?stand=fall&crowns=1&sample=30-0",
+    "inputMethod": "After clicking Взять пилу, movement, aiming, saw presses and simulation steps used stand.game functions; tools were selected with synthetic key events. The subsequent re-entry used stand.game.enter at the player's previous position. These are not physical mouse or keyboard inputs.",
+    "firstHorizontalDepthM": 0.2,
+    "secondInclinedAngleRadians": 0.5,
+    "secondDepthM": 0.26,
+    "initialCutHeightM": 0.67,
+    "loosePieces": [
+      { "volumeM3": 0.000016, "massKg": 0.012 },
+      { "volumeM3": 0.001992, "massKg": 1.494 }
+    ],
+    "pieceHandling": "The larger piece was picked up with the hands, moved away and put down. After the tree fell and the stand returned to overview, the player re-entered, selected the saw and aimed at this piece.",
+    "recutVolumeBeforeM3": 0.001992,
+    "recutVolumeAfterM3": 0,
+    "recutResult": "The game removed the remaining piece after repeated cuts; this does not demonstrate two surviving pieces."
+  },
+  "forkGameAttempt": {
+    "scenario": "The same 30-0 stand was reset and the first stem was cut at about 1.82 m using stand.game functions.",
+    "selectedBodyMask": 1,
+    "standingMaskBeforeFall": 3,
+    "firstSawPinchedDepthM": 0.232,
+    "secondSawPinchedDepthM": 0.056,
+    "result": "Both saws became pinched before the stem fell. The subsequent attempt with a different approach was stopped by the saw housing. An actual in-game tear and split of this fork were not confirmed."
+  },
+  "otherCases": "The splinter, torn hinge and fork separation are checked by direct model calls in check.stage-05-wedge.mjs. The paired wedge images are a separate scene, not screenshots of physical input.",
   "notVerified": [
     "Physical mouse and keyboard operation",
+    "Splinter, torn hinge and fork separation through game controls",
     "Wedge, splinter and fork through physical input",
     "GPU time, memory bytes, time until playable"
   ]
