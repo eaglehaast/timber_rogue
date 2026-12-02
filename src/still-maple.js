@@ -1,9 +1,8 @@
 import * as THREE from 'three';
 import { windUniforms, GUST_GLSL } from './wind.js';
 
-// Нетронутый клён издали: кора всех его веток одной сеткой и листва одной сеткой — два вызова отрисовки
-// вместо двух-трёх на каждую из десятков веток (Limb). Ветки остаются как были, их сетки только спрятаны:
-// подошёл игрок — склейку убирают и ветки снова рисуются сами (их можно пилить и ломать).
+// Нетронутая крона издали: кора дерева склеена из сеток его веток, листва — общей сеткой дальних деревьев.
+// При приближении общая листва и кора склейки убираются, а ветви снова рисуются отдельно для пиления и ломки.
 // Крона качается на сгибе ствола так же, как в stand (main.js), но в вершинном шейдере: угол — порыв в
 // основании дерева (gust), делённый на плечо arm (высота центра тяжести над сгибом). У каждой вершины
 // кроны в атрибуте pivot — сгиб её ствола (w = 1); у нижних ветвей w = 0, они стоят.
@@ -21,25 +20,77 @@ export function stillGeometry(crowns, lows) {
   return [bark, leaves];
 }
 
-export function glueMaple([bark, leaves], base, arm, materials) {
+export function glueMaple(bark, base, arm, material) {
   const sway = { swayBase: { value: new THREE.Vector2(base.x, base.z) }, swayArm: { value: arm } };
-  const barkMesh = new THREE.Mesh(bark, swaying(materials.bark, sway, false));
-  const leavesMesh = new THREE.Mesh(leaves, swaying(materials.leaf, sway, true));
+  const barkMesh = new THREE.Mesh(bark, swaying(copyMaterial(material), sway, false));
   barkMesh.castShadow = barkMesh.receiveShadow = true;
-  leavesMesh.castShadow = false;
-  leavesMesh.receiveShadow = true;
-  return [barkMesh, leavesMesh];
+  return barkMesh;
 }
 
-// Материалы склейки: копии коры веток и листвы с качанием. Делают их раз на дерево (у коры свой сдвиг узора).
-export function stillMaterials(bark, leaf) {
-  const copy = (m) => {
-    const c = m.clone();
-    c.onBeforeCompile = m.onBeforeCompile;
-    c.customProgramCacheKey = m.customProgramCacheKey;
-    return c;
-  };
-  return { bark: copy(bark), leaf: copy(leaf) };
+export function mergeStillLeaves(entries, material) {
+  if (!entries.length) throw new Error('mergeStillLeaves: нужен хотя бы один дальний клён');
+  const names = Object.keys(entries[0].geometry.attributes);
+  if (!names.includes('pivot')) throw new Error('mergeStillLeaves: у листвы нет атрибута pivot');
+  const vertices = entries.reduce((sum, entry) => sum + entry.geometry.attributes.position.count, 0);
+  const indices = entries.reduce((sum, entry) => sum + entry.geometry.index.count, 0);
+  const attributes = Object.fromEntries(names.map((name) => {
+    const first = entries[0].geometry.attributes[name];
+    return [name, { size: first.itemSize, array: new Float32Array(vertices * first.itemSize) }];
+  }));
+  const swayBase = new Float32Array(vertices * 2), swayArm = new Float32Array(vertices);
+  const index = new Uint32Array(indices);
+  let vertex = 0, indexOffset = 0;
+  for (const [tree, entry] of entries.entries()) {
+    const { geometry, base, arm } = entry;
+    for (const name of names) {
+      const source = geometry.attributes[name], target = attributes[name];
+      if (!source || source.itemSize !== target.size || source.isInterleavedBufferAttribute) {
+        throw new Error(`mergeStillLeaves: у клёна ${tree} атрибут ${name} отличается от первого`);
+      }
+      const values = source.array;
+      if (name === 'position' || name === 'pivot') {
+        const size = source.itemSize;
+        const xyz = name === 'position' ? 3 : 4;
+        for (let i = 0; i < source.count; i++) {
+          const at = i * size;
+          target.array.set(values.subarray(at, at + size), (vertex + i) * size);
+          target.array[ (vertex + i) * size] += base.x;
+          target.array[ (vertex + i) * size + 1] += base.y;
+          target.array[ (vertex + i) * size + 2] += base.z;
+          if (size !== xyz) throw new Error(`mergeStillLeaves: у атрибута ${name} неожиданный размер ${size}`);
+        }
+      } else {
+        target.array.set(values.subarray(0, source.count * source.itemSize), vertex * source.itemSize);
+      }
+    }
+    swayBase.fill(base.x, vertex * 2, (vertex + geometry.attributes.position.count) * 2);
+    for (let i = 0; i < geometry.attributes.position.count; i++) {
+      swayBase[(vertex + i) * 2 + 1] = base.z;
+      swayArm[vertex + i] = arm;
+    }
+    for (let i = 0; i < geometry.index.count; i++) index[indexOffset + i] = geometry.index.array[i] + vertex;
+    vertex += geometry.attributes.position.count;
+    indexOffset += geometry.index.count;
+  }
+  const geometry = new THREE.BufferGeometry();
+  for (const [name, attribute] of Object.entries(attributes))
+    geometry.setAttribute(name, new THREE.BufferAttribute(attribute.array, attribute.size));
+  geometry.setAttribute('swayBase', new THREE.BufferAttribute(swayBase, 2));
+  geometry.setAttribute('swayArm', new THREE.BufferAttribute(swayArm, 1));
+  geometry.setIndex(new THREE.BufferAttribute(index, 1));
+  geometry.computeBoundingSphere();
+  const leaves = new THREE.Mesh(geometry, swaying(copyMaterial(material), {}, true, true));
+  leaves.name = 'maple-far-leaves';
+  leaves.castShadow = false;
+  leaves.receiveShadow = true;
+  return leaves;
+}
+
+function copyMaterial(material) {
+  const copy = material.clone();
+  copy.onBeforeCompile = material.onBeforeCompile;
+  copy.customProgramCacheKey = material.customProgramCacheKey;
+  return copy;
 }
 
 // Сетки одного вида в одну. У коры берём только саму кору (первую группу): торцы у нетронутых веток —
@@ -82,17 +133,16 @@ function glue(list) {
 }
 
 // Поворот вокруг оси UP × направление ветра (как setFromAxisAngle в stand) по формуле Родрига.
-const SWAY_GLSL = `
+const SWAY_GLSL = (perVertex) => `
   attribute vec4 pivot;
-  uniform vec2 swayBase;
-  uniform float swayArm;
+  ${perVertex ? 'attribute vec2 swayBase;\n  attribute float swayArm;' : 'uniform vec2 swayBase;\n  uniform float swayArm;'}
   vec3 swayTurn(vec3 v) {
     float a = pivot.w * gust(swayBase) * windMax / swayArm;
     vec3 k = vec3(windDir.y, 0.0, -windDir.x);
     return v * cos(a) + cross(k, v) * sin(a) + k * dot(k, v) * (1.0 - cos(a));
   }`;
 
-function swaying(material, sway, hasGust) {
+function swaying(material, sway, hasGust, perVertex = false) {
   const before = material.onBeforeCompile;
   const key = material.customProgramCacheKey.bind(material);
   material.onBeforeCompile = (shader, renderer) => {
@@ -100,13 +150,13 @@ function swaying(material, sway, hasGust) {
     Object.assign(shader.uniforms, windUniforms, sway);
     shader.vertexShader = shader.vertexShader
       .replace('void main() {', `${hasGust ? '' : GUST_GLSL}
-        ${SWAY_GLSL}
+        ${SWAY_GLSL(perVertex)}
         void main() {`)
       .replace('#include <beginnormal_vertex>', `#include <beginnormal_vertex>
         objectNormal = swayTurn(objectNormal);`)
       .replace('#include <project_vertex>', `transformed = pivot.xyz + swayTurn(transformed - pivot.xyz);
         #include <project_vertex>`);
   };
-  material.customProgramCacheKey = () => `${key()}-still`;
+  material.customProgramCacheKey = () => `${key()}-still${perVertex ? '-merged' : ''}`;
   return material;
 }
