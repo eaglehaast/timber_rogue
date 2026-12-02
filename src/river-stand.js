@@ -3,7 +3,7 @@ import { YARD } from './fence.js';
 import { atlas, makeGround, makeTufts } from './grass.js';
 import { EYE, eyeCamera, makePlayer, turnHead } from './player.js';
 import { buildRiver, planRiver } from './river.js';
-import { watercolorWater } from './river-watercolor.js';
+import { makeRiverWaterStyles } from './river-watercolor.js';
 import { groundAt, shapeGround } from './terrain.js';
 import { blow, stepWind } from './wind.js';
 import { makeWorld, RINGS } from './world-light.js';
@@ -11,6 +11,53 @@ import { makeWorld, RINGS } from './world-light.js';
 const BANKS = 90;
 const LOOK_DRAG = 0.006;
 const ARROWS = { ArrowLeft: [-0.1, 0], ArrowRight: [0.1, 0], ArrowUp: [0, -0.1], ArrowDown: [0, 0.1] };
+
+function bindWater(controls, water) {
+  const style = controls.querySelector('#river-water-style'), settings = controls.querySelector('#river-water-settings');
+  const speed = settings.querySelector('#river-current'), darkness = settings.querySelector('#river-darkness');
+  const speedValue = settings.querySelector('output[for="river-current"]');
+  const darknessValue = settings.querySelector('output[for="river-darkness"]');
+  const styles = makeRiverWaterStyles(), game = water.material;
+  const format = new Intl.NumberFormat('ru', { maximumFractionDigits: 2 });
+  const storageKey = () => `timber-river-water-${style.value}`;
+  let active = null;
+
+  function sync(save) {
+    active.settings = { speed: speed.valueAsNumber, darkness: darkness.valueAsNumber };
+    active.material.uniforms.darkness.value = active.settings.darkness / 100;
+    speedValue.value = `${format.format(active.settings.speed)} м/с`;
+    darknessValue.value = `${active.settings.darkness}%`;
+    speed.setAttribute('aria-valuetext', speedValue.value);
+    darkness.setAttribute('aria-valuetext', darknessValue.value);
+    if (save) {
+      try { localStorage.setItem(storageKey(), JSON.stringify(active.settings)); } catch {}
+    }
+  }
+
+  function selectWater() {
+    active = styles[style.value];
+    water.material = active?.material ?? game;
+    settings.hidden = !active;
+    if (!active) return;
+    let saved;
+    try { saved = JSON.parse(localStorage.getItem(storageKey())); } catch {}
+    speed.value = Number.isFinite(saved?.speed) ? saved.speed : active.settings?.speed ?? active.speed;
+    darkness.value = Number.isFinite(saved?.darkness) ? saved.darkness : active.settings?.darkness ?? 50;
+    sync(false);
+  }
+
+  style.addEventListener('change', selectWater);
+  settings.addEventListener('input', () => sync(true));
+  settings.querySelector('#river-reset-water').addEventListener('click', () => {
+    speed.value = active.speed;
+    darkness.value = 50;
+    sync(true);
+  });
+  selectWater();
+  return dt => {
+    if (active) active.material.uniforms.flowDistance.value += dt * active.settings.speed;
+  };
+}
 
 export async function startRiverStand() {
   const canvas = document.querySelector('#scene'), controls = document.querySelector('#river-controls');
@@ -38,14 +85,7 @@ export async function startRiverStand() {
   }, { trodden: river.trodden }));
 
   const water = riverScene.getObjectByName('river-water');
-  const materials = { game: water.material, painted: watercolorWater() };
-  const waterButtons = [...controls.querySelectorAll('[data-water]')];
-  function useWater(look) {
-    water.material = materials[look];
-    for (const button of waterButtons) button.setAttribute('aria-pressed', String(button.dataset.water === look));
-  }
-  for (const button of waterButtons) button.addEventListener('click', () => useWater(button.dataset.water));
-  useWater('painted');
+  const advanceWater = bindWater(controls, water);
 
   const player = makePlayer();
   // Три места для проверки бликов, мелководья и цветовых пятен в середине русла.
@@ -106,7 +146,9 @@ export async function startRiverStand() {
   new ResizeObserver(resize).observe(canvas);
   const clock = new THREE.Clock();
   renderer.setAnimationLoop(() => {
-    stepWind(Math.min(0.05, clock.getDelta()));
+    const dt = Math.min(0.05, clock.getDelta());
+    stepWind(dt);
+    advanceWater(dt);
     eyeCamera(camera, player);
     renderer.render(scene, camera);
   });
