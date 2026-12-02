@@ -1,4 +1,5 @@
 import { makeCutGuide } from './cut-guide.js';
+import { findResumableCut } from './cut-resume.js';
 import { makeHeldSaw } from './held-saw.js';
 import { showAction } from './hud-layout.js';
 import * as THREE from 'three';
@@ -168,6 +169,7 @@ const keys = new Set();
 // free — ходим и смотрим; aim — пила приставлена, мышь крутит полотно; cut — пилим.
 let mode = 'free';
 let saw = null;
+const limbCuts = new WeakMap();
 let under = false;   // ветку пилить снизу вверх, верхней кромкой шины (U)
 const SEAT_HOLD_MS = 160; // короткое касание оставляет время выставить угол
 let cutAfter = 0;
@@ -176,6 +178,8 @@ let trigger = false; // курок пилы — левая кнопка мыши
 // Координаты пропилов, пилы в стволе и всего, что считает физика, — от основания своего дерева (round.base).
 const trees = [];
 let round = null;
+let supportRevision = 0;
+let treeFrame = 0;
 const local = (p) => p.clone().sub(round.base);
 // Глаза игрока в мире: player.pos — где он стоит на земле, player.eye — высота глаз над ней.
 const eyeOf = () => new THREE.Vector3(player.pos.x, player.pos.y + player.eye, player.pos.z);
@@ -303,7 +307,7 @@ function newRound(slot, treeSeed, resource) {
     seed: treeSeed, shedStems: 0,
     time: 0,
     stumps: [], // на какой высоте спилен ствол (по номеру ствола)
-    cuts: [],
+    cuts: [], supportRevision: 0,
   };
   // Ствол для тел — тот, что сейчас у дерева: нетронутый или кубики, когда его начали пилить.
   const tree0 = round;
@@ -333,7 +337,7 @@ function carveable(tree) {
   const t0 = performance.now();
   const voxels = new TrunkVoxels(tree.shape, ZONE_H, tree.bark);
   Object.assign(voxels, { standing: true, body: tree.body });
-  voxels.remesh();
+  // Первый видимый меш строится после первого carve в update; пустая сетка здесь сразу заменится.
   tree.plain.group.removeFromParent();
   tree.root.add(voxels.group);
   tree.upper.add(voxels.lift);
@@ -596,14 +600,7 @@ function sawCandidate(forward) {
   const touch = Math.min(acrossBar(from, forward, side, bark)?.enter ?? bark, bodyRoom({ edge: from, q }, bark));
   const origin = from.addScaledVector(forward, touch);
   const fresh = { tree: round, origin, edge: origin.clone(), q, depth: 0 };
-  const f = basis(fresh);
-  return round.cuts.find((c) => {
-    if (c.pinched) return false;
-    const { normal, along } = basis(c);
-    return normal.dot(f.normal) > SNAP_COS
-      && along.dot(f.along) > SNAP_COS
-      && Math.abs(origin.clone().sub(c.origin).dot(normal)) < SNAP_DIST;
-  }) ?? fresh;
+  return findResumableCut(round.cuts, fresh, basis, SNAP_COS, SNAP_DIST);
 }
 
 // Ищем первый поперечный рез под прицелом среди ветвей и отпилов всех деревьев.
@@ -636,8 +633,10 @@ function crosscutCandidate(eye, look, forward) {
   const reach = at.y < player.pos.y + 0.8 ? REACH + barL() / 2 : REACH;
   if (Math.hypot(at.x - player.pos.x, at.z - player.pos.z) > reach || at.y - player.pos.y > MAX_ENTRY) return null;
   const kerf = log ? LogCut.at(log, best.row, SNAP_DIST)
-    : limb.kerfs.find((k) => k.axis === axis && Math.abs(k.s - s) < SNAP_DIST) ?? new Kerf(axis, s);
-  const cut = mount({ tree, limb, log, kerf }, eye, forward);
+    : limb.kerfs.find((k) => k.axis === axis && Math.abs(k.s - s) < SNAP_DIST) ?? Kerf.preview(axis, s);
+  const fresh = mount({ tree, limb, log, kerf }, eye, forward);
+  const previous = limb ? limbCuts.get(kerf) : null;
+  const cut = previous ? findResumableCut(previous, fresh, basis, SNAP_COS, SNAP_DIST) : fresh;
   cut.aimDistance = t;
   return cut;
 }
@@ -715,7 +714,10 @@ function inWorld(cut) {
 // Цепь выпиливает полосу от from до кромки по ходу пилы, а выпиленное летит щепками.
 function bite(from) {
   const volume = (saw.kerf ?? carveable(round)).carve(basis(saw), from, 0, barL());
-  if (volume) spray(saw, volume);
+  if (volume) {
+    if (!saw.kerf) supportTreeMoved(round);
+    spray(saw, volume);
+  }
 }
 
 // Щепки вылетают там, где цепь выходит из древесины, и летят по её ходу: по режущей кромке цепь бежит
@@ -1246,7 +1248,13 @@ function stand(dt) {
   const sway = new THREE.Quaternion().setFromAxisAngle(
     UP.clone().cross(wind.dir), (g * wind.max) / (round.com.y - ZONE_H),
   );
-  round.stems.forEach((s, i) => round.standing & (1 << i) && s.bend.quaternion.copy(sway));
+  let moved = false;
+  round.stems.forEach((s, i) => {
+    if (!(round.standing & (1 << i))) return;
+    if (!s.bend.quaternion.equals(sway)) moved = true;
+    s.bend.quaternion.copy(sway);
+  });
+  if (moved) supportTreeMoved(round);
   const v = round.voxels;
   if (v.cutHigh < 0) return;
   if (round.secVersion !== v.version) {
@@ -1269,9 +1277,11 @@ function stand(dt) {
   // и сомкнутой там, где верх сел на пропил. Перерезанный насквозь верх ещё и осел на щель.
   const q = new THREE.Quaternion().setFromAxisAngle(UP.clone().cross(lean.u).normalize(), lean.tilt);
   const at = lean.u.clone().multiplyScalar(lean.p).setY(y);
+  const oldPosition = round.upper.position.clone(), oldRotation = round.upper.quaternion.clone();
   round.upper.quaternion.copy(q);
   round.upper.position.copy(at).negate().applyQuaternion(q).add(at);
   round.upper.position.y -= sec.sink;
+  if (!round.upper.position.equals(oldPosition) || !round.upper.quaternion.equals(oldRotation)) supportTreeMoved(round);
 
   if (g > 0.8) say('gust', 'Порыв ветра качнул крону');
   else if (g < 0.4) unsay('gust');
@@ -1352,6 +1362,63 @@ function slideTop(dt) {
   startFall(round.lean, false);
 }
 
+const supportBounds = new WeakMap();
+function supportCapsules(owner, bounds) {
+  const capsules = [];
+  for (const tree of trees) {
+    if (tree === owner || tree.top) continue;
+    capsules.push({ tree, voxelQuery: true, voxelSize: VOXEL });
+    for (const stem of tree.stems) {
+      if (!(tree.standing & (1 << stem.crown.stem))) continue;
+      for (const limb of [stem.crown, ...stem.lows.map(low => low.limb)]) {
+        limb.group.updateWorldMatrix(true, false);
+        let localBounds = supportBounds.get(limb.shape);
+        if (!localBounds) {
+          localBounds = new THREE.Box3();
+          for (const capsule of limb.shape) {
+            localBounds.expandByPoint(capsule.a.clone().addScalar(capsule.r));
+            localBounds.expandByPoint(capsule.a.clone().addScalar(-capsule.r));
+            localBounds.expandByPoint(capsule.b.clone().addScalar(capsule.r));
+            localBounds.expandByPoint(capsule.b.clone().addScalar(-capsule.r));
+          }
+          supportBounds.set(limb.shape, localBounds);
+        }
+        if (!bounds.intersectsBox(localBounds.clone().applyMatrix4(limb.group.matrixWorld))) continue;
+        for (const capsule of limb.shape) {
+          const a = limb.group.localToWorld(capsule.a.clone());
+          const b = limb.group.localToWorld(capsule.b.clone());
+          const box = new THREE.Box3(a.clone().min(b).addScalar(-capsule.r), a.clone().max(b).addScalar(capsule.r));
+          if (!bounds.intersectsBox(box)) continue;
+          capsules.push({ a, b, r: capsule.r, axis: capsule.axis, from: capsule.from, to: capsule.to, tree, limb });
+        }
+      }
+    }
+  }
+  return capsules;
+}
+
+function supportChanged(tree, limb, piece = null, body = null) {
+  tree.supportRevision++;
+  supportRevision++;
+  for (const other of trees) {
+    const motion = other.fall?.motion;
+    if (!motion?.waiting || motion.support.tree !== tree || motion.support.limb !== limb) continue;
+    motion.supportChanged(limb, piece);
+    if (body && motion.waiting && motion.support.limb === piece) {
+      body.onMove = () => supportChanged(tree, piece);
+    }
+  }
+}
+
+function supportTreeMoved(tree) {
+  tree.supportRevision++;
+  supportRevision++;
+  for (const other of trees) {
+    const motion = other.fall?.motion;
+    if (motion?.waiting && motion.support.tree === tree) motion.supportChanged(motion.support.limb, null);
+  }
+}
+
 // Дерево пошло туда, куда клонилось (lean.u). Недопил (если цел — hinge) рвётся: его волокна позади
 // переднего края отщепляются вверх и остаются рваным следом на пне. Дальше падение ведёт animateFall.
 function startFall(lean, hinge) {
@@ -1372,8 +1439,14 @@ function startFall(lean, hinge) {
   round.root.add(pivot);
   pivot.attach(round.upper);
   round.fall = { pivot, u: lean.u.clone(), angle: 0, len: TREE_H - h };
+  const fallingTree = round;
   round.fall.motion = animateFall(round, round.fall, {
-    floor: ground, query: fallStand?.query, effects: fallLeaves,
+    floor: ground, query: fallStand?.query, supports: bounds => supportCapsules(fallingTree, bounds), effects: fallLeaves,
+    supportVersion: () => supportRevision - fallingTree.supportRevision,
+    frame: () => treeFrame,
+    moved: () => supportTreeMoved(fallingTree),
+    held: () => fallStand?.onHold?.(),
+    released: () => fallStand?.onResume?.(),
     hit(count) { fallStand?.onImpact(count); crack(0.85); },
     park(limb) { limbBody(limb, round.world.frame(limb.group, new THREE.Matrix4()), true).park(); },
   });
@@ -1554,7 +1627,8 @@ function sever(limb, axis, s, chair) {
     Object.assign(stem, heft(stem));
     if (!round.top) weigh();
   }
-  limbBody(piece, frame, simple);
+  const pieceBody = limbBody(piece, frame, simple);
+  supportChanged(round, limb, piece, pieceBody);
   if (isHeld) regrip();
 }
 
@@ -1888,7 +1962,9 @@ function update(dt) {
         crack(0.3);
       } else bear(limb, kerf, ...pressing(limb));
     } else {
-      round.voxels.breakLoose().forEach(part => dropPiece(part));
+      const loose = round.voxels.breakLoose();
+      loose.forEach(part => dropPiece(part));
+      if (loose.length) supportTreeMoved(round);
       round.voxels.remesh();
     }
   }
@@ -1974,6 +2050,7 @@ function updateSawVisibility(target = saw) {
 
 // Все деревья продолжают падать, а куски — двигаться, когда игрок переключается в облёт.
 function updateTrees(dt) {
+  treeFrame++;
   chips.step(dt, ground);
   woodyard?.tick(dt);
   const here = round;
@@ -1985,7 +2062,7 @@ function updateTrees(dt) {
     if (!fallStand?.compareCrowns && !yardCrowns) regroup(tree);
     if (!round.top) stand(dt);
     else if (round.slide) slideTop(dt);
-    if (round.fall && !round.done) {
+    if (round.fall && !round.done && !round.fall.motion.waiting) {
       if (round.fall.motion.step(dt)) land(true);
     }
     // Уложенные анимацией сучья уже в покое. Обычные отпилы и пропилы по-прежнему
@@ -2124,6 +2201,7 @@ function fitsKerf(q) {
 // На экране — только то, от чего надо бежать, конец игры и почему пила не идёт. Остальное — в журнале (L).
 function hint() {
   if (round.slide) return 'Съезжает! Отойди!';
+  if (round.fall?.motion.waiting) return 'Клён завис на древесине';
   if (round.fall && !round.done) return 'Падает! Беги!';
   if (fly) return 'Осмотр · I — вернуться';
   if (saw?.branchStopped && saw.warningTime < 0.55) return 'Щель сужается, зажимает шину';
@@ -2271,6 +2349,14 @@ function changeCutSide() {
 function startCut() {
   cutAfter = 0;
   if (saw.pinched || saw.branchStopped) return;
+  if (saw.kerf?.isPreview) saw.kerf.materialize();
+  if (saw.limb) {
+    if (!saw.kerf) throw new Error('startCut: ветвь без пропила');
+    const cuts = limbCuts.get(saw.kerf);
+    if (cuts) {
+      if (!cuts.includes(saw)) cuts.push(saw);
+    } else limbCuts.set(saw.kerf, [saw]);
+  }
   if (saw.depth === 0 && !saw.kerf) saw.edge.y = saw.origin.y = (Math.floor(saw.origin.y / VOXEL) + .5) * VOXEL;
   mode = 'cut';
 }
@@ -2569,7 +2655,7 @@ export function attachGame({ scene: yard, camera: eyes, ground: floor, groundNor
   const spawn = () => spawnPoint ?? { x: MAPLES[1].x, z: MAPLES[1].z + 4, yaw: 0 };
   return { get active() { return playing; }, setSpawn: (p) => { spawnPoint = p; }, spawn, placeWoodyard: woodyard?.placeByGate, regrow, canStand, enter, leave, tick, look, touchWalk, cost,
     // Для сценариев на стенде (files/scenario.mjs): нажать и отпустить курок, посмотреть внутреннее состояние.
-    press: pressSaw, release: releaseSaw, probe: () => ({ round, saw, mode, player, trees, held }) };
+    press: pressSaw, release: releaseSaw, probe: () => ({ round, saw, mode, player, trees, held, woodyard }) };
 }
 
 // Что занимают клёны: байты массивов кубиков и геометрии (позиции, нормали, индексы…) под деревьями.

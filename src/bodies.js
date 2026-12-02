@@ -530,7 +530,7 @@ function against(b, c, set, contacts) {
 
 // Ближайшие точки отрезков p1–q1 и p2–q2 (c1 на первом, c2 на втором) и квадрат расстояния между ними
 // (Эриксон, «Обнаружение столкновений в реальном времени», 5.1.9).
-function closest(p1, q1, p2, q2, c1, c2) {
+export function closest(p1, q1, p2, q2, c1, c2) {
   const d1 = _j.copy(q1).sub(p1), d2 = _w.copy(q2).sub(p2), r = _v.copy(p1).sub(p2);
   const a = d1.dot(d1), e = d2.dot(d2), f = d2.dot(r);
   let s = 0, t = 0;
@@ -661,6 +661,7 @@ function load(body, capsule, r, f) {
 
 // Сдвинуть и повернуть тело на шаг h; лежащее катится всё медленнее; долго почти неподвижное засыпает.
 function settle(b, h) {
+  const position = b.onMove && b.position.clone(), quaternion = b.onMove && b.quaternion.clone();
   b.position.addScaledVector(b.velocity, h).addScaledVector(b.shove.velocity, h);
   const w = _w.copy(b.spin).add(b.shove.spin);
   _q.set(w.x, w.y, w.z, 0).multiply(b.quaternion);
@@ -672,6 +673,7 @@ function settle(b, h) {
   b.shove.spin.set(0, 0, 0);
   if (b.touching) b.spin.multiplyScalar(Math.exp(-ROLL * h));
   b.place();
+  if (b.onMove && (!b.position.equals(position) || !b.quaternion.equals(quaternion))) b.onMove();
   b.still = b.velocity.length() + b.spin.length() * b.reach < SLEEP_V ? b.still + h : 0;
   if (b.still > SLEEP_T) {
     b.asleep = true;
