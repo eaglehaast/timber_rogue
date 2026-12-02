@@ -2,6 +2,7 @@ import { disposeOwnedGeometry } from './shared-geometry.js';
 import * as THREE from 'three';
 import { barkGeometry, leafMesh, segments, section, pointAt, girth } from './maple.js';
 import { TENSILE, COMPRESSIVE, SHEAR, E, SPLIT_MIN } from './physics.js';
+import { projectedSpan } from './cut-region.js';
 
 // Ветка, которую можно отпилить: кусок скелета клёна (maple.js) — куски осей parts ({ axis, from, to,
 // cutFrom, cutTo }, родитель раньше детей) и листья cards на них. Крона ствола, нижняя ветвь, отпиленный
@@ -420,9 +421,16 @@ export class Kerf {
   // Возвращает, сколько древесины выпилено (м³).
   carve({ origin, along, side }, from, to, length) {
     const [ex, ey] = this.flat(origin), [ax, ay] = this.flat(along, true), [sx, sy] = this.flat(side, true);
+    const [ia0, ia1] = projectedSpan(ex, ey, ax, ay, from, to, -this.r, this.cell, this.N);
+    const [is0, is1] = projectedSpan(ex, ey, sx, sy, -length / 2, length / 2, -this.r, this.cell, this.N);
+    const [ja0, ja1] = projectedSpan(ey, ex, ay, ax, from, to, -this.r, this.cell, this.N);
+    const [js0, js1] = projectedSpan(ey, ex, sy, sx, -length / 2, length / 2, -this.r, this.cell, this.N);
+    const i0 = Math.max(ia0, is0), i1 = Math.min(ia1, is1);
+    const j0 = Math.max(ja0, js0), j1 = Math.min(ja1, js1);
     let changed = false, cut = 0;
-    for (let j = 0, id = 0; j < this.N; j++) {
-      for (let i = 0; i < this.N; i++, id++) {
+    for (let j = j0; j <= j1; j++) {
+      for (let i = i0; i <= i1; i++) {
+        const id = j * this.N + i;
         if (this.cut[id]) continue;
         const vx = this.x(i) - ex, vy = this.x(j) - ey, d = vx * ax + vy * ay;
         if (d < from || d > to || Math.abs(vx * sx + vy * sy) > length / 2) continue;
