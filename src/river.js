@@ -268,6 +268,7 @@ function water(river) {
   geometry.setAttribute('bank', new THREE.Float32BufferAttribute(bank, 4));
   geometry.setIndex(index);
   const mesh = new THREE.Mesh(geometry, WATER);
+  mesh.name = 'river-water';
   mesh.renderOrder = 2;
   return mesh;
 }
