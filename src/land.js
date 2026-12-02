@@ -2,7 +2,6 @@ import * as THREE from 'three';
 import { generator, smoothNoise } from './random.js';
 import { KINDS, plantFallen, makeLogs } from './birch-wood.js';
 import { height } from './terrain.js';
-import { tiles } from './surface.js';
 
 // Местность вокруг двора по плану Никиты (2026-11-08). Двор — в середине, улица — к +z, всё в метрах двора.
 // Сделано: берёзовая лесополоса за улицей (по фото Никиты из такой полосы). Полоса посажена на пологом валу;
@@ -24,58 +23,6 @@ const DITCH = { z: 45.5, half: 1.3, depth: 0.3 };           // канава у �
 // выше этой доли роста) увезли. Падают вдоль полосы, вбок — насколько пускает полоса: через улицу не ложатся.
 const FELL = { lying: 0.5, kinds: [0, 1, 2, 3, 4, 5], log: [[1, 1.2], [1.8, 2.4]], stump: [0.15, 0.45], taken: 0.6 };
 const REACH = 100;
-
-// Роща видна через дорогу. Просветы в ближнем ряду открывают два следующих;
-// разница глубин даёт сдвиг крон при ходьбе вдоль забора.
-const PAINTED_ROWS = [
-  { z: 28.5, height: 15, spacing: 22, tint: 0xf1efcf, ambient: 0x343929 },
-  { z: 35.8, height: 17, spacing: 18, tint: 0xd2dfcd, ambient: 0x525f4e },
-  { z: 42.2, height: 18, spacing: 17, tint: 0xb4c9cb, ambient: 0x67796f },
-];
-const beltMaps = tiles(['assets/textures/birch-belt-01.png', 'assets/textures/birch-belt-02.png']);
-for (const map of beltMaps) map.wrapS = map.wrapT = THREE.ClampToEdgeWrapping;
-const beltMaterials = PAINTED_ROWS.map(({ tint, ambient }) => beltMaps.map(map =>
-  new THREE.MeshLambertMaterial({ map, color: tint, emissive: ambient, alphaTest: 0.32, side: THREE.DoubleSide })));
-
-// По одной сетке для каждой иллюстрации в ряду. Нижние углы следуют рельефу,
-// а полоску травы внизу исходного рисунка отсекаем до наложения на землю.
-function plantBelt(seed) {
-  const group = new THREE.Group();
-  group.name = 'birch-belt';
-  const crop = 0.11;
-  for (const [row, layer] of PAINTED_ROWS.entries()) {
-    const rnd = generator(seed + 379 * (row + 1));
-    const batches = beltMaps.map(() => ({ positions: [], uv: [], indices: [] }));
-    for (let x = -REACH + rnd() * layer.spacing; x <= REACH; x += layer.spacing * (0.82 + rnd() * 0.36)) {
-      const batch = batches[Math.floor(rnd() * batches.length)];
-      const h = layer.height * (0.83 + rnd() * 0.32);
-      const halfWidth = h * (4 / 3) * (0.93 + 0.14 * rnd()) / 2;
-      const angle = (rnd() - 0.5) * 0.48;
-      const z = layer.z + (rnd() - 0.5) * 1.4;
-      const flip = rnd() < 0.5;
-      const first = batch.positions.length / 3;
-      for (const side of [-1, 1]) {
-        const px = x + side * halfWidth * Math.cos(angle);
-        const pz = z + side * halfWidth * Math.sin(angle);
-        const base = height(px, pz) - 0.16;
-        const u = (side > 0) !== flip ? 1 : 0;
-        batch.positions.push(px, base, pz, px, base + h * (1 - crop), pz);
-        batch.uv.push(u, crop, u, 1);
-      }
-      batch.indices.push(first, first + 1, first + 2, first + 2, first + 1, first + 3);
-    }
-    batches.forEach(({ positions, uv, indices }, variant) => {
-      if (!indices.length) return;
-      const geometry = new THREE.BufferGeometry();
-      geometry.setAttribute('position', new THREE.Float32BufferAttribute(positions, 3));
-      geometry.setAttribute('uv', new THREE.Float32BufferAttribute(uv, 2));
-      geometry.setIndex(indices);
-      geometry.computeVertexNormals();
-      group.add(new THREE.Mesh(geometry, beltMaterials[row][variant]));
-    });
-  }
-  return group;
-}
 
 const bump = (t) => (Math.abs(t) < 1 ? (1 - t * t) ** 2 : 0);
 
@@ -145,7 +92,7 @@ function bucks(h, stump, log, range) {
 }
 
 // Строить после shapeGround: берёзы встают по земле, комель чуть в ней; упавшие и брёвна лежат на ней.
-export function buildLand({ seed, fallen, cut }) {
+export function buildLand({ seed, fallen, cut }, birches) {
   const UP = new THREE.Vector3(0, 1, 0);
   // Упавшая лежит от комля к вершине по земле; комель приподнят на свою толщину.
   const lying = fallen.map(({ x, z, kind, scale, dir, spin }) => {
@@ -163,5 +110,5 @@ export function buildLand({ seed, fallen, cut }) {
       const mid = from.clone().addScaledVector(d, length / 2);
       return { at: from.setY(height(mid.x, mid.z) + (r0 + r1) / 2), dir: d, r0, r1, length };
     })]);
-  return new THREE.Group().add(plantBelt(seed), plantFallen(lying), makeLogs(logs, generator(seed + 67)));
+  return new THREE.Group().add(birches, plantFallen(lying), makeLogs(logs, generator(seed + 67)));
 }
