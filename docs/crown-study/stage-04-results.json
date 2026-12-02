@@ -1,0 +1,94 @@
+{
+  "recordedAt": "2026-12-02",
+  "sourceRevision": "347a6f9ad1644e75d44e1263baffb711879e8e0c",
+  "scope": {
+    "included": "Branch and canopy wood only. Formalize and test the existing shared representation without changing gameplay rules.",
+    "excluded": "The lower voxel trunk and later planned stages."
+  },
+  "preChangeBaseline": {
+    "file": "stage-04-baseline.json",
+    "repeatsAtSourceRevision": 2,
+    "priorThreeRepeatsAtDifferentRevision": {
+      "file": "stage-03-full-yard-results.json",
+      "revision": "624da994ed8e991d3a5606d9cc24f1b9763ce88b",
+      "combinedWithThisBaseline": false
+    }
+  },
+  "automatedChecks": [
+    {
+      "command": "node check.wood-representation.mjs",
+      "result": "passed",
+      "assertions": [
+        "The recorded cut coordinate divides the branch parts and appears as facing end-grain caps on the remaining and detached wood meshes.",
+        "Collision capsules remain on their respective sides of the cut.",
+        "Wood mass, leaf mass and total limb mass are conserved across the split.",
+        "The untouched second planted instance retains its parts, cards, weight and shared geometry."
+      ],
+      "fixture": {
+        "asset": "assets/maples/12-1.bin.gz",
+        "limbPath": "stems[1].lows[1]",
+        "partsBefore": 23,
+        "leafCardsBefore": 532,
+        "cutCoordinateM": 1.041379013
+      }
+    },
+    {
+      "command": "node check.maples.mjs",
+      "result": "passed",
+      "summary": "Existing consistency check passed for 12 library samples; it was not modified."
+    },
+    {
+      "command": "git diff --check",
+      "result": "passed"
+    }
+  ],
+  "postChangeGamePass": {
+    "revision": "347a6f9ad1644e75d44e1263baffb711879e8e0c",
+    "runtimeSourceChanged": false,
+    "scenarioUrl": "game.html?stand=fly&maples=30&seed=1&planting=library&canopy=grouped",
+    "inputMethod": "Reset, movement, aiming and saw actions used the game's exposed stand.game hooks; no physical keyboard or mouse input was used.",
+    "branch": {
+      "slot": 5,
+      "seed": 1,
+      "limbPath": "tree.stems[1].lows[1]",
+      "partsBefore": 23,
+      "partsAfter": 1,
+      "leafCardsBefore": 532,
+      "leafCardsAfter": 0,
+      "massBeforeKg": 7.294495198,
+      "remainingMassKg": 2.421444436,
+      "detachedBodyMassesKg": [
+        0.140610688,
+        4.59189739,
+        0.140542685
+      ]
+    },
+    "trunkAndFall": {
+      "trunkSawAcquired": true,
+      "firstHoldMs": 300,
+      "depthAfterFirstM": 0.06,
+      "treeDoneAfterFirst": false,
+      "secondHoldMs": 700,
+      "fallAngleAfterSecondRadians": 0.040687028,
+      "finalHoldMs": 4000,
+      "treeDoneAfterFinalHold": true,
+      "fallAngleAfterFinalHoldRadians": 1.200979125,
+      "additionalSimulationMs": 10000,
+      "bodiesAsleep": 7,
+      "totalBodies": 9
+    }
+  },
+  "unchangedLimitations": {
+    "timeToPlayableMeasured": false,
+    "physicalKeyboardOrMouseTested": false,
+    "gpuExecutionTimeMeasured": false,
+    "jsHeapBytesMeasured": false,
+    "gpuMemoryBytesMeasured": false,
+    "note": "The two bodies still awake after 10 seconds are not claimed to be fully settled. See the baseline file for the pre-change repeats and Mac GPU sampling command."
+  },
+  "behaviorAndDocumentation": {
+    "playerVisibleBehaviorChanged": false,
+    "readmeUpdated": false,
+    "readmeReason": "No gameplay behavior changed."
+  }
+}
