@@ -7,7 +7,7 @@ import { windUniforms, GUST_GLSL } from './wind.js';
 // Крона качается на сгибе ствола так же, как в stand (main.js), но в вершинном шейдере: угол — порыв в
 // основании дерева (gust), делённый на плечо arm (высота центра тяжести над сгибом). У каждой вершины
 // кроны в атрибуте pivot — сгиб её ствола (w = 1); у нижних ветвей w = 0, они стоят.
-// Тень склейки не качается: шейдер теней у неё обычный.
+// Тень склейки не качается: кора её отбрасывает, а дальняя листва только принимает.
 
 // crowns — по стволу: { pivot: Vector3 (сгиб в осях дерева), limbs }, lows — нижние ветви. Сетки веток —
 // в осях дерева (корня), как их и рисуют группы веток в покое.
@@ -23,9 +23,12 @@ export function stillGeometry(crowns, lows) {
 
 export function glueMaple([bark, leaves], base, arm, materials) {
   const sway = { swayBase: { value: new THREE.Vector2(base.x, base.z) }, swayArm: { value: arm } };
-  const meshes = [new THREE.Mesh(bark, swaying(materials.bark, sway, false)), new THREE.Mesh(leaves, swaying(materials.leaf, sway, true))];
-  for (const mesh of meshes) mesh.castShadow = mesh.receiveShadow = true;
-  return meshes;
+  const barkMesh = new THREE.Mesh(bark, swaying(materials.bark, sway, false));
+  const leavesMesh = new THREE.Mesh(leaves, swaying(materials.leaf, sway, true));
+  barkMesh.castShadow = barkMesh.receiveShadow = true;
+  leavesMesh.castShadow = false;
+  leavesMesh.receiveShadow = true;
+  return [barkMesh, leavesMesh];
 }
 
 // Материалы склейки: копии коры веток и листвы с качанием. Делают их раз на дерево (у коры свой сдвиг узора).
