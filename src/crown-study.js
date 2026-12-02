@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { windUniforms, GUST_GLSL } from './wind.js';
 
 export async function loadCrownSample(key) {
   const url = new URL('../assets/crown-study/samples/'+key+'.json.gz',import.meta.url);
@@ -26,6 +27,111 @@ export async function mixedYardCrowns(choice = 'grouped') {
       return samples.get(key);
     },
   };
+}
+
+function groupedSway(shader, flutter) {
+  Object.assign(shader.uniforms, windUniforms);
+  shader.vertexShader = `
+    attribute vec3 bendPivot, bendAxis;
+    attribute vec2 swayBase;
+    attribute float swayArm, bendWeight;
+    ${GUST_GLSL}
+    vec3 bendTurn(vec3 v, vec3 axis, float angle) {
+      return v * cos(angle) + cross(axis, v) * sin(angle) + axis * dot(axis, v) * (1.0 - cos(angle));
+    }
+  ` + shader.vertexShader
+    .replace('void main() {', `void main() {
+      float bendAngle = bendWeight * gust(swayBase) * windMax / swayArm;`)
+    .replace('#include <beginnormal_vertex>', `#include <beginnormal_vertex>
+      objectNormal = bendTurn(objectNormal, bendAxis, bendAngle);`)
+    .replace(flutter
+      ? 'transformed.x += .025 * uv.y * sin(studyTime*1.5 + position.y + position.z*.6);'
+      : '#include <begin_vertex>', flutter
+      ? `transformed.x += .025 * uv.y * sin(studyTime*1.5 + position.y + position.z*.6);
+      transformed = bendPivot + bendTurn(transformed - bendPivot, bendAxis, bendAngle);`
+      : `#include <begin_vertex>
+      transformed = bendPivot + bendTurn(transformed - bendPivot, bendAxis, bendAngle);`);
+}
+
+export function makeGroupedBatch(sources, geometry, material, depthMaterial) {
+  const count = sources.reduce((sum, source) => sum + source.mesh.count, 0);
+  if (!count) return null;
+  const models = new Uint8Array(count), pivots = new Float32Array(count * 3);
+  const axes = new Float32Array(count * 3), bases = new Float32Array(count * 2);
+  const arms = new Float32Array(count), weights = new Float32Array(count), matrices = new Float32Array(count * 16);
+  let offset = 0;
+  const local = new THREE.Matrix4(), sourceParent = new THREE.Matrix4(), neutralParent = new THREE.Matrix4();
+  const world = new THREE.Matrix4(), inverse = new THREE.Matrix4();
+  const rootInverse = new THREE.Matrix4(), bendLocal = new THREE.Matrix4(), resetPivot = new THREE.Matrix4();
+  const pivot = new THREE.Vector3(), point = new THREE.Vector3(), direction = new THREE.Vector3();
+  const axis = new THREE.Vector3(windUniforms.windDir.value.y, 0, -windUniforms.windDir.value.x);
+  const base = new THREE.Vector3();
+  for (const entry of sources) {
+    const { mesh } = entry;
+    const attribute = mesh.geometry.getAttribute('shootModel');
+    if (!attribute || attribute.count < mesh.count) {
+      throw new Error('makeGroupedBatch: у grouped-сетки нет модели для каждого побега');
+    }
+    models.set(attribute.array.subarray(0, mesh.count), offset);
+    mesh.updateWorldMatrix(true, false);
+    sourceParent.copy(mesh.matrixWorld);
+    if (entry.bend) {
+      if (!entry.root || !entry.pivot || !(entry.arm > 0)) {
+        throw new Error('makeGroupedBatch: сгибу нужны корень, ось и плечо дерева');
+      }
+      entry.root.updateWorldMatrix(true, false);
+      entry.bend.updateWorldMatrix(true, false);
+      rootInverse.copy(entry.root.matrixWorld).invert();
+      resetPivot.makeTranslation(-entry.pivot.x, -entry.pivot.y, -entry.pivot.z);
+      bendLocal.multiplyMatrices(entry.bend.matrix, resetPivot).invert();
+      neutralParent.multiplyMatrices(entry.root.matrixWorld, bendLocal).multiply(rootInverse).multiply(mesh.matrixWorld);
+      pivot.copy(entry.pivot).applyMatrix4(entry.root.matrixWorld);
+      entry.root.getWorldPosition(base);
+    } else {
+      pivot.set(0, 0, 0);
+      base.set(0, 0, 0);
+    }
+    for (let instance = 0; instance < mesh.count; instance++) {
+      local.fromArray(mesh.instanceMatrix.array, instance * 16);
+      world.multiplyMatrices(entry.bend ? neutralParent : sourceParent, local);
+      matrices.set(world.elements, (offset + instance) * 16);
+      if (entry.bend) {
+        inverse.copy(world).invert();
+        point.copy(pivot).applyMatrix4(inverse);
+        direction.copy(axis).transformDirection(inverse);
+        const vectorOffset = (offset + instance) * 3, baseOffset = (offset + instance) * 2;
+        pivots[vectorOffset] = point.x;
+        pivots[vectorOffset + 1] = point.y;
+        pivots[vectorOffset + 2] = point.z;
+        axes[vectorOffset] = direction.x;
+        axes[vectorOffset + 1] = direction.y;
+        axes[vectorOffset + 2] = direction.z;
+        bases[baseOffset] = base.x;
+        bases[baseOffset + 1] = base.z;
+        arms[offset + instance] = entry.arm;
+        weights[offset + instance] = 1;
+      } else {
+        arms[offset + instance] = 1;
+      }
+    }
+    offset += mesh.count;
+  }
+  const merged = geometry.clone();
+  merged.setAttribute('shootModel', new THREE.InstancedBufferAttribute(models, 1));
+  merged.setAttribute('bendPivot', new THREE.InstancedBufferAttribute(pivots, 3));
+  merged.setAttribute('bendAxis', new THREE.InstancedBufferAttribute(axes, 3));
+  merged.setAttribute('swayBase', new THREE.InstancedBufferAttribute(bases, 2));
+  merged.setAttribute('swayArm', new THREE.InstancedBufferAttribute(arms, 1));
+  merged.setAttribute('bendWeight', new THREE.InstancedBufferAttribute(weights, 1));
+  const batch = new THREE.InstancedMesh(merged, material, count);
+  batch.name = 'maple-far-grouped';
+  batch.customDepthMaterial = depthMaterial;
+  batch.castShadow = batch.receiveShadow = true;
+  batch.instanceMatrix.array.set(matrices);
+  batch.instanceMatrix.needsUpdate = true;
+  batch.computeBoundingSphere();
+  batch.boundingSphere.radius += 2;
+  return batch;
 }
 
 export async function crownStudy(fixedMode,sample,axisPlacements) {
@@ -100,10 +206,14 @@ export async function crownStudy(fixedMode,sample,axisPlacements) {
     materials.grouped.onBeforeCompile = shader => {
       materials.folded.onBeforeCompile(shader);
       selectModel(shader);
+      groupedSway(shader, true);
     };
     groupedDepth = new THREE.MeshDepthMaterial({depthPacking:THREE.RGBADepthPacking,
       map:materials.folded.map, alphaTest:materials.folded.alphaTest, side:THREE.DoubleSide});
-    groupedDepth.onBeforeCompile = selectModel;
+    groupedDepth.onBeforeCompile = shader => {
+      selectModel(shader);
+      groupedSway(shader, false);
+    };
     const box = new THREE.Box3();
     for (const shape of shoots.folded) {
       shape.computeBoundingBox();
@@ -232,6 +342,30 @@ export async function crownStudy(fixedMode,sample,axisPlacements) {
     await showPaint();
   }
   const live = new Map();
+  let farBatch = null, farSignature = '';
+  function updateFarGrouped(far, scene) {
+    const sources = [];
+    for (const [original, transform] of far) {
+      const art = live.get(original)?.art;
+      if (!art) continue;
+      art.visible = false;
+      for (const mesh of art.children) if (mesh.isInstancedMesh && mesh.count) sources.push({ mesh, ...transform });
+    }
+    const signature = sources.map(({ mesh }) => `${mesh.uuid}:${mesh.count}`).join('|');
+    if (signature !== farSignature) {
+      farBatch?.removeFromParent();
+      farBatch?.geometry.dispose();
+      farBatch?.dispose();
+      farBatch = null;
+      farSignature = signature;
+      if (sources.length) {
+        if (!scene) throw new Error('crownStudy: для дальней grouped-кроны нужна сцена');
+        farBatch = makeGroupedBatch(sources, shoots.folded[0], materials.grouped, groupedDepth);
+        scene.add(farBatch);
+      }
+    }
+    if (farBatch) farBatch.visible = sources.length > 0;
+  }
   function geometry(parts, style) {
     const positions=[], coords=[], indices=[];
     const byAxis = new Map(parts.map(part=>[part.axis.id,part]));
@@ -288,11 +422,15 @@ export async function crownStudy(fixedMode,sample,axisPlacements) {
     });
     else art.geometry.dispose();
   }
-  return function update(limbs,time,trunk) {
+  return function update(limbs,time,trunk,groupedContext) {
+    const mode = fixedMode ?? select.value;
+    const usesFarGrouped = yard && mode === 'grouped';
+    if (usesFarGrouped && (!groupedContext || !(groupedContext.far instanceof Map))) {
+      throw new Error('crownStudy: для дальней grouped-кроны нужна карта источников');
+    }
     if (yard && trunk) { for (const material of trunk) dressTrunk(material); }
     else if (trunk) dressTrunk(trunk);
     clock.value = time;
-    const mode = fixedMode ?? select.value;
     const seen = new Set();
     let triangles = 0;
     for (const limb of limbs) {
@@ -311,11 +449,13 @@ export async function crownStudy(fixedMode,sample,axisPlacements) {
         entry = {art,mode};
         live.set(original,entry);
       }
+      if (usesFarGrouped) entry.art.visible = !groupedContext.far.has(original);
       triangles += entry.art?.isGroup ? entry.art.children.reduce((sum,batch)=>sum+batch.count*batch.geometry.index.count/3,0) : (entry.art ?? original).geometry.index.count/3;
     }
     for (const [mesh,entry] of live) if (!seen.has(mesh)) {
       release(entry.art); live.delete(mesh);
     }
+    if (usesFarGrouped) updateFarGrouped(groupedContext.far, groupedContext.scene);
     if (!yard && status.dataset.count !== String(triangles)) {
       status.dataset.count = triangles;
       status.textContent = 'Листва · '+triangles.toLocaleString('ru')+' треугольников';

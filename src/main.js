@@ -24,9 +24,10 @@ import { wind, gust } from './wind.js';
 import { classifyLimbBody, dragBranch, haulSpeed, HOLD_DROP_LOW, PICK_RANGE } from './wood-handling.js';
 import { advanceLadderClimb, buildLadder, findLadderPlacement, LADDER_ATTACH_HEIGHT, ladderClimbPosition } from './ladder.js';
 import { createWinch, findWinchTarget } from './winch.js';
-import { glueMaple, stillMaterials } from './still-maple.js';
+import { glueMaple, mergeStillLeaves } from './still-maple.js';
 
 let woodyard = null;
+let stillLeaves = null, stillLeavesDirty = false;
 // Где игрок появляется при выборе «Игра» — задаёт house-view.js: у ворот, с внутренней стороны двора.
 let spawnPoint = null;
 
@@ -232,7 +233,7 @@ async function regrow(rnd = Math.random) {
   if (yardCrowns) await Promise.all(resources.map((resource,slot) =>
     yardCrowns.prepare(resource,mapleKey(plots[slot].r,seeds[slot]))));
   if (request !== planting) return;
-  if (yardCrowns) yardCrowns.update([],0);
+  if (yardCrowns) yardCrowns.update([],0,null,{far:new Map()});
 
   releaseSaw();
   if (grasp) letGo();
@@ -247,9 +248,10 @@ async function regrow(rnd = Math.random) {
     if (tree.still) unglue(tree);
     tree.root.removeFromParent();
     tree.root.traverse((object) => disposeOwnedGeometry(object.geometry));
-    for (const material of [...tree.bark, ...tree.skin, tree.stillLook.bark, tree.stillLook.leaf]) material.dispose();
+    for (const material of [...tree.bark, ...tree.skin]) material.dispose();
     tree.bark[0].map.dispose();
   }
+  clearStillLeaves();
   saw = null;
   mode = 'free';
   under = false;
@@ -310,10 +312,10 @@ function newRound(slot, treeSeed, resource) {
   });
   standUp((1 << tree.stems.length) - 1);
   root.traverse((o) => { if (o.isMesh) o.castShadow = o.receiveShadow = true; });
-  // Склейка нетронутого клёна (still-maple.js): какие ветки и сетки в неё вошли и докуда ветки достают в плане.
+  // Склейка нетронутого клёна (still-maple.js): кора остаётся на дереве, дальняя листва входит в общую сетку.
   const limbs = limbsOf(round);
   round.dressing = new Map(limbs.map((l) => [l, l.meshes[0]]));
-  round.stillLook = stillMaterials(tree.skin[0], limbs[0].meshes[1].material);
+  round.stillLeafSource = limbs[0].meshes[1].material;
   round.spread = Math.max(...limbs.map((l) => {
     const { center, radius } = l.meshes[1].geometry.boundingSphere ?? (l.meshes[1].geometry.computeBoundingSphere(), l.meshes[1].geometry.boundingSphere);
     return Math.hypot(center.x, center.z) + radius;
@@ -357,18 +359,18 @@ function uncarve(tree) {
 const STILL_NEAR = 4; // м
 function glue(tree) {
   const limbs = limbsOf(tree);
-  tree.still = glueMaple(tree.stillGeometry, tree.base, tree.com.y - ZONE_H, tree.stillLook);
-  tree.root.add(...tree.still);
+  tree.still = glueMaple(tree.stillGeometry[0], tree.base, tree.com.y - ZONE_H, tree.skin[0]);
+  tree.root.add(tree.still);
   for (const limb of limbs) for (const mesh of limb.meshes) mesh.visible = false;
+  stillLeavesDirty = true;
 }
 
 function unglue(tree) {
-  for (const mesh of tree.still) {
-    mesh.removeFromParent();
-    mesh.material.dispose();
-  }
+  tree.still.removeFromParent();
+  tree.still.material.dispose();
   tree.still = null;
   for (const limb of limbsOf(tree)) for (const mesh of limb.meshes) mesh.visible = true;
+  stillLeavesDirty = true;
 }
 
 // Клён таков, каким вырос: ствол не пилен, все ветки на месте, целые и без пропилов.
@@ -379,9 +381,35 @@ function untouched(tree) {
 }
 
 function regroup(tree) {
-  const near = Math.hypot(player.pos.x - tree.base.x, player.pos.z - tree.base.z) < tree.spread + STILL_NEAR;
-  if (tree.still && near) unglue(tree);
+  const near = nearTree(tree);
+  if (tree.still && (near || !untouched(tree))) unglue(tree);
   else if (!tree.still && !near && untouched(tree)) glue(tree);
+}
+
+function nearTree(tree) {
+  return Math.hypot(player.pos.x - tree.base.x, player.pos.z - tree.base.z) < tree.spread + STILL_NEAR;
+}
+
+function clearStillLeaves() {
+  stillLeaves?.removeFromParent();
+  if (stillLeaves) {
+    stillLeaves.geometry.dispose();
+    stillLeaves.material.dispose();
+  }
+  stillLeaves = null;
+  stillLeavesDirty = false;
+}
+
+function updateStillLeaves() {
+  if (!stillLeavesDirty) return;
+  clearStillLeaves();
+  const entries = trees.filter((tree) => tree.still).map((tree) => ({
+    geometry: tree.stillGeometry[1], base: tree.base, arm: tree.com.y - ZONE_H,
+  }));
+  if (entries.length) {
+    stillLeaves = mergeStillLeaves(entries, trees.find((tree) => tree.still)?.stillLeafSource);
+    scene.add(stillLeaves);
+  }
 }
 
 // Стоят стволы standing (маска по номерам): их ещё не валили, и пилить можно заново. Верх над пропилом
@@ -1969,6 +1997,7 @@ function updateTrees(dt) {
   }
   round = here;
   fallLeaves.tick(dt);
+  updateStillLeaves();
 }
 
 // Камера по ракурсу shot. Сменился ракурс, или пилу приставили, или отошли — камера не прыгает,
@@ -2453,7 +2482,21 @@ watch(() => ({
 }));
 
 function updateYardCrowns() {
-  yardCrowns.update(trees.flatMap(limbsOf),wind.time,trees.map(tree=>tree.bark[0]));
+  const limbs = [], far = new Map();
+  for (const tree of trees) {
+    const treeLimbs = limbsOf(tree);
+    limbs.push(...treeLimbs);
+    if (!nearTree(tree) && untouched(tree)) for (const limb of treeLimbs) {
+      const stem = limb.stem === undefined ? null : tree.stems[limb.stem];
+      let ancestor = limb.group;
+      while (ancestor && ancestor !== stem?.bend) ancestor = ancestor.parent;
+      const bend = ancestor === stem?.bend ? stem.bend : null;
+      far.set(limb.meshes[1], bend
+        ? { root: tree.root, bend, pivot: bend.position, arm: tree.com.y - ZONE_H }
+        : {});
+    }
+  }
+  yardCrowns.update(limbs, wind.time, trees.map(tree => tree.bark[0]), { scene, far });
 }
 
 function tick(now, dt) {
