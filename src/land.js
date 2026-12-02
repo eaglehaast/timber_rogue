@@ -1,7 +1,7 @@
 import * as THREE from 'three';
 import { generator, smoothNoise } from './random.js';
 import { KINDS, plantFallen, makeLogs } from './birch-wood.js';
-import { height } from './terrain.js';
+import { groundAt } from './terrain.js';
 
 // Местность вокруг двора по плану Никиты (2026-11-08). Двор — в середине, улица — к +z, всё в метрах двора.
 // Сделано: берёзовая лесополоса за улицей (по фото Никиты из такой полосы). Полоса посажена на пологом валу;
@@ -96,19 +96,22 @@ export function buildLand({ seed, fallen, cut }, birches) {
   const UP = new THREE.Vector3(0, 1, 0);
   // Упавшая лежит от комля к вершине по земле; комель приподнят на свою толщину.
   const lying = fallen.map(({ x, z, kind, scale, dir, spin }) => {
-    const h = KINDS[kind] * scale, y = height(x, z);
-    const along = new THREE.Vector3(dir.x * h, height(x + dir.x * h, z + dir.z * h) - y, dir.z * h).normalize();
+    const h = KINDS[kind] * scale, y = groundAt(x, z);
+    const along = new THREE.Vector3(dir.x * h, groundAt(x + dir.x * h, z + dir.z * h) - y, dir.z * h).normalize();
     const rotation = new THREE.Quaternion().setFromUnitVectors(UP, along).multiply(new THREE.Quaternion().setFromAxisAngle(UP, spin));
     return { x, y: y + 0.008 * h, z, kind, scale, rotation };
   });
   // Пень стоит; бревно лежит на земле своей серединой.
   const logs = cut.flatMap(({ x, z, h, dir, stump, logs }) => [
-    { at: new THREE.Vector3(x, height(x, z) - 0.1, z), dir: UP, r0: 0.0075 * h, r1: 0.0075 * h, length: stump + 0.1 },
+    { at: new THREE.Vector3(x, groundAt(x, z) - 0.1, z), dir: UP, r0: 0.0075 * h, r1: 0.0075 * h, length: stump + 0.1 },
     ...logs.map(({ at, side, turn, r0, r1, length }) => {
       const d = new THREE.Vector3(dir.x, 0, dir.z).applyAxisAngle(UP, turn);
       const from = new THREE.Vector3(x + dir.x * at - dir.z * side, 0, z + dir.z * at + dir.x * side);
       const mid = from.clone().addScaledVector(d, length / 2);
-      return { at: from.setY(height(mid.x, mid.z) + (r0 + r1) / 2), dir: d, r0, r1, length };
+      const end = from.clone().addScaledVector(d, length);
+      d.y = (groundAt(end.x, end.z) - groundAt(from.x, from.z)) / length;
+      d.normalize();
+      return { at: from.setY(groundAt(mid.x, mid.z) + (r0 + r1) / 2 - d.y * length / 2), dir: d, r0, r1, length };
     })]);
   return new THREE.Group().add(birches, plantFallen(lying), makeLogs(logs, generator(seed + 67)));
 }
