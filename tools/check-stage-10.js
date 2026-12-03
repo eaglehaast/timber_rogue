@@ -114,6 +114,127 @@ export function checkYard() {
   };
 }
 
+let yardSupportState = null;
+
+function lookAtTree(game, target, pitch) {
+  const { player } = game.probe();
+  const dx = target.base.x - player.pos.x, dz = target.base.z - player.pos.z;
+  const yaw = Math.atan2(-dx, -dz);
+  game.look(player.yaw - yaw, player.pitch - pitch);
+}
+
+export async function beginYardSupport() {
+  const game = window.stand.game;
+  const { blow } = await import('/src/wind.js');
+  const trees = game.probe().trees;
+  expect(!yardSupportState && !game.active && trees.length === 30,
+    'нужен новый двор с 30 клёнами в облёте');
+  const tree = trees[5], neighbor = trees[1];
+  const walkButton = document.querySelector('#walk');
+  blow(0.7, 0, 0);
+  walkButton.click();
+  expect(game.active, 'двор не вошёл в ходьбу');
+
+  game.touchWalk(-3.394584, 14.521787);
+  expect(Math.hypot(game.probe().player.pos.x - tree.base.x,
+    game.probe().player.pos.z - tree.base.z) < 0.6, 'маршрут не привёл к пятому дереву');
+  lookAtTree(game, tree, -0.35);
+  ticks(game, 1);
+  game.press();
+  expect(game.probe().saw?.tree === tree && !game.probe().saw.limb,
+    'длинная пила не наведена на пятый ствол');
+  game.press();
+  let firstCutSteps = 0;
+  for (; firstCutSteps < 400 && !game.probe().saw?.chewed && !tree.fall; firstCutSteps++) ticks(game, 1);
+  game.release();
+  expect(!tree.fall && game.probe().saw?.chewed && tree.cuts[0]?.depth > 0,
+    'не воспроизведено зажатие первой пилы');
+
+  document.querySelector('#slot-short').click();
+  expect(game.probe().held === 1, 'короткая пила не выбрана');
+  game.enter({ x: tree.base.x, z: tree.base.z - 1.08 }, Math.PI, false, false);
+  game.touchWalk(0, 0.35);
+  lookAtTree(game, tree, -0.54);
+  ticks(game, 1);
+  game.press();
+  expect(game.probe().saw?.tree === tree && !game.probe().saw.limb,
+    'короткая пила не наведена на пятый ствол');
+  game.press();
+  let stepsToFall = 0;
+  for (; stepsToFall < 100 && !tree.fall; stepsToFall++) ticks(game, 1);
+  game.release();
+  expect(tree.fall, 'короткая пила не начала валку');
+  let stepsToSupport = 0;
+  for (; stepsToSupport < 1500 && !tree.fall.motion.waiting && !tree.done; stepsToSupport++) ticks(game, 1);
+  const fall = tree.fall, motion = fall.motion, support = motion.support;
+  expect(motion.waiting && support.tree === neighbor && support.limb,
+    'клён не завис на ветви соседнего дерева');
+
+  yardSupportState = {
+    game, tree, neighbor, walkButton, fall, motion, support, firstCutSteps, stepsToFall, stepsToSupport,
+  };
+  return {
+    firstCutDepth: tree.cuts[0].depth, firstCutSteps, stepsToFall, stepsToSupport,
+    supportTree: neighbor.slot, supportAxis: support.axis.id,
+  };
+}
+
+export function transitionAndReleaseYardSupport() {
+  const state = yardSupportState;
+  expect(state, 'сначала запусти beginYardSupport() на свежем дворе');
+  const { game, tree, neighbor, walkButton, fall, motion, support } = state;
+  const angle = fall.angle, position = tree.upper.position.clone(), rotation = tree.upper.quaternion.clone();
+  const replans = fall.replans;
+  walkButton.click();
+  expect(!game.active && game.probe().trees[5] === tree && motion.support === support,
+    'облёт не сохранил обычный двор и его опору');
+  walkButton.click();
+  expect(game.active && game.probe().trees[5] === tree && motion.waiting && motion.support === support
+    && support.tree === neighbor && fall.angle === angle
+    && tree.upper.position.equals(position) && tree.upper.quaternion.equals(rotation),
+  'ходьба не восстановила опору или позу');
+  ticks(game, 250);
+  expect(motion.waiting && motion.support === support && fall.angle === angle && fall.replans === replans,
+    'опора перестала удерживать после перехода');
+
+  game.enter({ x: neighbor.base.x + 1.1, z: neighbor.base.z }, Math.PI / 2, false, false);
+  lookAtTree(game, neighbor, -0.35);
+  game.touchWalk(0, 0.35);
+  ticks(game, 1);
+  game.press();
+  expect(game.probe().saw?.tree === neighbor && !game.probe().saw.limb,
+    'короткая пила не наведена на дерево-опору');
+  game.press();
+  let releaseSteps = 0;
+  for (; releaseSteps < 200 && motion.waiting && motion.support === support; releaseSteps++) ticks(game, 1);
+  const releaseAngle = fall.angle, releaseCutDepth = neighbor.cuts.at(-1)?.depth;
+  game.release();
+  expect((!motion.waiting || motion.support !== support) && releaseAngle > angle && releaseCutDepth > 0,
+    'пропил дерева-опоры не освободил падающий клён');
+  state.replans = replans;
+  state.releaseSteps = releaseSteps;
+  state.releaseAngle = releaseAngle;
+  state.releaseCutDepth = releaseCutDepth;
+  return { releaseSteps, releaseCutDepth, releaseAngle, supportTree: neighbor.slot, supportAxis: support.axis.id };
+}
+
+export function finishYardSupportRelease() {
+  const state = yardSupportState;
+  expect(state?.releaseAngle !== undefined, 'сначала выполни переход и пропил дерева-опоры');
+  const { game, tree, neighbor, fall, motion, support, releaseAngle } = state;
+  let stepsAfterRelease = 0;
+  for (; stepsAfterRelease < 200 && !tree.done && !motion.waiting; stepsAfterRelease++) ticks(game, 1);
+  expect(fall.angle > releaseAngle && motion.waiting && motion.support !== support,
+    'после освобождения клён не продолжил падение и не нашёл новую опору');
+  const result = {
+    supportTree: neighbor.slot, originalAxis: support.axis.id, replans: state.replans,
+    releaseCutDepth: state.releaseCutDepth, releaseSteps: state.releaseSteps, releaseAngle,
+    angleAfterRelease: fall.angle, replacementAxis: motion.support.axis.id, stepsAfterRelease,
+  };
+  yardSupportState = null;
+  return result;
+}
+
 export function checkSupport() {
   const game = window.stand.game;
   const [tree, neighbor] = game.probe().trees;
