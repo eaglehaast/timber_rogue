@@ -10,8 +10,8 @@
     { "imports": {
       "three": "./vendor/three.module.min.js",
       "./src/grass.js": "./src/grass.js?v=river-stand",
-      "./src/river-watercolor.js": "./src/river-watercolor.js?v=river-natural-2",
-      "./src/river.js": "./src/river.js?v=river-stand"
+      "./src/river-watercolor.js": "./src/river-watercolor.js?v=river-sky",
+      "./src/river.js": "./src/river.js?v=river-sky"
     } }
   </script>
 </head>
@@ -23,22 +23,22 @@
       <div id="river-water-options">
         <label for="river-water-style">Вид воды</label>
         <select id="river-water-style">
-          <option value="painted" selected>Акварель</option>
+          <option value="painted">Акварель</option>
           <option value="shallows">Тёплая отмель</option>
           <option value="ink">Тушь и бумага</option>
-          <option value="sky">Отражённое небо</option>
-          <option value="game">Игровая вода</option>
+          <option value="sky" selected>Отражённое небо</option>
+          <option value="previous">Прежняя вода</option>
         </select>
         <div id="river-water-settings">
           <div class="river-setting">
             <label for="river-current">Скорость течения</label>
             <output for="river-current" aria-hidden="true"></output>
-            <input id="river-current" type="range" min="0" max="1.5" step="0.01" value="0.34">
+            <input id="river-current" type="range" min="0" max="1.5" step="0.01" value="1.5">
           </div>
           <div class="river-setting">
             <label for="river-darkness">Темнота воды</label>
             <output for="river-darkness" aria-hidden="true"></output>
-            <input id="river-darkness" type="range" min="0" max="100" step="1" value="50">
+            <input id="river-darkness" type="range" min="0" max="100" step="1" value="49">
           </div>
           <button type="button" id="river-reset-water">Сбросить параметры</button>
         </div>
@@ -57,7 +57,7 @@
   <script type="module">
     const loading = document.querySelector('#loading');
     try {
-      const { startRiverStand } = await import('./src/river-stand.js?v=river-looks');
+      const { startRiverStand } = await import('./src/river-stand.js?v=river-sky');
       await startRiverStand();
       loading.hidden = true;
     } catch (error) {

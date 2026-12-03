@@ -17,7 +17,7 @@ function bindWater(controls, water) {
   const speed = settings.querySelector('#river-current'), darkness = settings.querySelector('#river-darkness');
   const speedValue = settings.querySelector('output[for="river-current"]');
   const darknessValue = settings.querySelector('output[for="river-darkness"]');
-  const styles = makeRiverWaterStyles(), game = water.material;
+  const styles = makeRiverWaterStyles(), previous = water.material;
   const format = new Intl.NumberFormat('ru', { maximumFractionDigits: 2 });
   const storageKey = () => `timber-river-water-${style.value}`;
   let active = null;
@@ -36,13 +36,13 @@ function bindWater(controls, water) {
 
   function selectWater() {
     active = styles[style.value];
-    water.material = active?.material ?? game;
+    water.material = active?.material ?? previous;
     settings.hidden = !active;
     if (!active) return;
     let saved;
     try { saved = JSON.parse(localStorage.getItem(storageKey())); } catch {}
     speed.value = Number.isFinite(saved?.speed) ? saved.speed : active.settings?.speed ?? active.speed;
-    darkness.value = Number.isFinite(saved?.darkness) ? saved.darkness : active.settings?.darkness ?? 50;
+    darkness.value = Number.isFinite(saved?.darkness) ? saved.darkness : active.settings?.darkness ?? active.darkness ?? 50;
     sync(false);
   }
 
@@ -50,7 +50,7 @@ function bindWater(controls, water) {
   settings.addEventListener('input', () => sync(true));
   settings.querySelector('#river-reset-water').addEventListener('click', () => {
     speed.value = active.speed;
-    darkness.value = 50;
+    darkness.value = active.darkness ?? 50;
     sync(true);
   });
   selectWater();
@@ -73,7 +73,7 @@ export async function startRiverStand() {
   const river = planRiver({ seed, back: -YARD.d / 2 });
   shapeGround(seed, [], YARD.w, YARD.d, { dug: river.dug, calm: river.calm, rows: river.rows });
   scene.add(makeGround(2 * RINGS.far[1]));
-  const riverScene = buildRiver(river, BANKS);
+  const riverScene = buildRiver(river, BANKS, { previousWater: true });
   scene.add(riverScene);
   const [world, bankGrass] = await Promise.all([
     makeWorld(renderer, scene, [RINGS.far], { raysEnabled: false }), atlas('grass-tufts'),

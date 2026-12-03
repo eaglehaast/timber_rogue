@@ -1,4 +1,7 @@
 import * as THREE from 'three';
+import { windUniforms } from './wind.js';
+
+const GAME_RIVER = { speed: 1.5, darkness: 49 };
 
 // Та же сетка воды: depth — метры до дна, flow — координаты вдоль русла и поперёк него.
 const VERTEX = `
@@ -18,7 +21,7 @@ const VERTEX = `
 `;
 
 const FRAGMENT = `
-  uniform float flowDistance, darkness;
+  uniform float flowDistance, flowSpeed, windTime, darkness;
   varying float vDepth;
   varying vec2 vFlow;
   varying vec3 vEye;
@@ -51,7 +54,10 @@ function surface(palette, painting) {
     transparent: true,
     depthWrite: false,
     toneMapped: false,
-    uniforms: { flowDistance: { value: 0 }, darkness: { value: 0.5 }, ...colors },
+    uniforms: {
+      flowDistance: { value: 0 }, flowSpeed: { value: 0 }, windTime: windUniforms.windTime,
+      darkness: { value: 0.5 }, ...colors,
+    },
     vertexShader: VERTEX,
     fragmentShader: `
       uniform vec3 ${Object.keys(palette).join(', ')};
@@ -64,7 +70,8 @@ function surface(palette, painting) {
         vec3 up = normalize(mat3(viewMatrix) * vec3(0.0, 1.0, 0.0));
         float reflection = pow(1.0 - min(1.0, abs(dot(eye, up))), 3.0);
         vec3 reflectedRay = transpose(mat3(viewMatrix)) * reflect(-eye, up);
-        vec4 sampleWater = paint(vFlow - vec2(flowDistance, 0.0), reflection, reflectedRay);
+        float traveled = flowDistance + windTime * flowSpeed;
+        vec4 sampleWater = paint(vFlow - vec2(traveled, 0.0), reflection, reflectedRay);
         sampleWater.rgb *= exp2(2.0 * (0.5 - darkness));
         sampleWater.a *= smoothstep(0.0, 0.035, vDepth);
         gl_FragColor = sampleWater;
@@ -173,11 +180,18 @@ function reflectedSky() {
   `);
 }
 
+export function makeGameRiverWater() {
+  const material = reflectedSky();
+  material.uniforms.flowSpeed.value = GAME_RIVER.speed;
+  material.uniforms.darkness.value = GAME_RIVER.darkness / 100;
+  return material;
+}
+
 export function makeRiverWaterStyles() {
   return {
     painted: { material: watercolor(), speed: 0.34 },
     shallows: { material: warmShallows(), speed: 0.27 },
     ink: { material: inkWash(), speed: 0.49 },
-    sky: { material: reflectedSky(), speed: 0.16 },
+    sky: { material: reflectedSky(), ...GAME_RIVER },
   };
 }
