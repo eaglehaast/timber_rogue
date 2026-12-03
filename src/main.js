@@ -26,9 +26,11 @@ import { classifyLimbBody, dragBranch, haulSpeed, HOLD_DROP_LOW, PICK_RANGE } fr
 import { advanceLadderClimb, buildLadder, findLadderPlacement, LADDER_ATTACH_HEIGHT, ladderClimbPosition } from './ladder.js';
 import { createWinch, findWinchTarget } from './winch.js';
 import { glueMaple, mergeStillLeaves } from './still-maple.js';
+import { captureFellingAttempt, failedAttemptMatches, restoreFellingAttempt } from './felling-rollback.js';
 
 let woodyard = null;
 let stillLeaves = null, stillLeavesDirty = false;
+let fellingAttempt = null;
 // Где игрок появляется при выборе «Игра» — задаёт house-view.js: у ворот, с внутренней стороны двора.
 let spawnPoint = null;
 
@@ -237,6 +239,7 @@ async function regrow(rnd = Math.random) {
   if (yardCrowns) await Promise.all(resources.map((resource,slot) =>
     yardCrowns.prepare(resource,mapleKey(plots[slot].r,seeds[slot]))));
   if (request !== planting) return;
+  fellingAttempt = null;
   if (yardCrowns) yardCrowns.update([],0,null,{far:new Map()});
 
   releaseSaw();
@@ -739,6 +742,26 @@ function spray(cut, volume) {
 // Зажатую пилу бросаем в стволе: там остаётся её копия, а руки свободны. Когда дерево легло,
 // пропил разжимается и пилу можно забрать из пня (land).
 function leaveSaw() {
+  if (failedAttemptMatches(fellingAttempt, round, saw, kit, held)) {
+    const checkpoint = fellingAttempt;
+    fellingAttempt = null;
+    saw = restoreFellingAttempt(checkpoint, uncarve);
+    round = checkpoint.tree;
+    held = checkpoint.held;
+    under = checkpoint.under;
+    mode = 'aim';
+    cutAfter = 0;
+    trigger = false;
+    supportTreeMoved(round);
+    unsay('warn');
+    unsay('chew');
+    unsay('pinch');
+    unsay('narrow');
+    unsay('rollback');
+    say('rollback', 'Неудачный пропил отменён — попробуй другое действие');
+    return true;
+  }
+  fellingAttempt = null;
   const left = sawModel.clone();
   runChain(left, false, true, 0);
   left.traverse((part) => part.layers.set(0));
@@ -752,6 +775,7 @@ function leaveSaw() {
   unsay('narrow');
   // Обе пилы зажаты — пилить нечем: раунд проигран. Разожмёт их только само дерево, если упадёт.
   if (sawless()) showResult('ПИЛЫ ЗАСТРЯЛИ', ['Обе пилы зажаты в пропилах — раунд проигран']);
+  return false;
 }
 
 const sawless = () => kit.every((item) => !item.bar || item.stuck);
@@ -1344,6 +1368,7 @@ function separate(h, tongue = new Set(), split = 0) {
 
 // Верх перерезан по косой круче, чем держит трение, — он съезжает по срезу.
 function startSlide(s) {
+  fellingAttempt = null;
   separate(round.voxels.middle * VOXEL);
   round.slide = { ...s, s: 0, v: 0 };
   dropSaw();
@@ -1422,6 +1447,7 @@ function supportTreeMoved(tree) {
 // Дерево пошло туда, куда клонилось (lean.u). Недопил (если цел — hinge) рвётся: его волокна позади
 // переднего края отщепляются вверх и остаются рваным следом на пне. Дальше падение ведёт animateFall.
 function startFall(lean, hinge) {
+  fellingAttempt = null;
   const began = fallStand && performance.now();
   const { sec } = round;
   const h = round.voxels.middle * VOXEL;
@@ -2335,7 +2361,7 @@ function changeCutSide() {
   if (saw?.kerf) {
     if (saw.pinched) {
       const spare = kit.findIndex(item => item.bar && !item.left && item !== kit[held]);
-      leaveSaw();
+      if (leaveSaw()) return;
       if (spare < 0) { dropSaw(); return; }
       arm(spare);
     }
@@ -2349,6 +2375,11 @@ function changeCutSide() {
 function startCut() {
   cutAfter = 0;
   if (saw.pinched || saw.branchStopped) return;
+  fellingAttempt = null;
+  const stuck = kit.filter((item) => item.bar && item.stuck);
+  if (round.standing && !round.top && !round.fall && !saw.limb && !saw.log && stuck.length === 1) {
+    fellingAttempt = captureFellingAttempt(round, saw, held, under);
+  }
   if (saw.kerf?.isPreview) saw.kerf.materialize();
   if (saw.limb) {
     if (!saw.kerf) throw new Error('startCut: ветвь без пропила');

@@ -363,6 +363,62 @@ export class TrunkVoxels extends TrunkGrid {
     }
   }
 
+  snapshot() {
+    return {
+      source: this,
+      data: this.data.slice(),
+      top: this.top.slice(),
+      sums: this.sums.slice(),
+      gap: this.gap.slice(),
+      gapLow: this.gapLow.slice(),
+      gapHigh: this.gapHigh.slice(),
+      normals: this.normals.slice(),
+      version: this.version,
+      cutLow: this.cutLow,
+      cutHigh: this.cutHigh,
+      removed: this.removed.slice(),
+      floods: this.floods,
+      stamp: this.stamp?.slice() ?? null,
+      carved: this.carved,
+      body: this.body,
+      standing: this.standing,
+      band: this.band,
+      parted: this.parted,
+      chunks: this.chunks.map(({ state }) => state),
+    };
+  }
+
+  restore(snapshot) {
+    if (snapshot.source !== this) throw new Error('TrunkVoxels.restore: снимок принадлежит другой сетке');
+    for (const key of ['data', 'top', 'sums', 'gap', 'gapLow', 'gapHigh', 'normals']) {
+      if (snapshot[key].length !== this[key].length) {
+        throw new Error(`TrunkVoxels.restore: размер ${key} изменился (${snapshot[key].length} → ${this[key].length})`);
+      }
+      this[key].set(snapshot[key]);
+    }
+    Object.assign(this, {
+      version: snapshot.version,
+      cutLow: snapshot.cutLow,
+      cutHigh: snapshot.cutHigh,
+      removed: snapshot.removed.slice(),
+      floods: snapshot.floods,
+      stamp: snapshot.stamp?.slice() ?? undefined,
+      carved: snapshot.carved,
+      body: snapshot.body,
+      standing: snapshot.standing,
+      band: snapshot.band,
+      parted: snapshot.parted,
+    });
+    if (snapshot.chunks.length !== this.chunks.length) {
+      throw new Error(`TrunkVoxels.restore: число чанков изменилось (${snapshot.chunks.length} → ${this.chunks.length})`);
+    }
+    this.chunks.forEach((chunk, i) => {
+      chunk.state = snapshot.chunks[i];
+      chunk.dirty = true;
+    });
+    this.remesh();
+  }
+
   // Кубик слоя j появился или пропал: перестроить его кусок сетки и соседний, если слой на краю, —
   // грань между слоями рисует тот кусок, где лежит оставшийся кубик.
   touch(j) {
