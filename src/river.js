@@ -2,6 +2,7 @@ import * as THREE from 'three';
 import { generator, smoothNoise } from './random.js';
 import { tiles, soften } from './surface.js';
 import { groundPatch, height } from './terrain.js';
+import { makeGameRiverWater } from './river-watercolor.js';
 import { windUniforms } from './wind.js';
 import { atlas, makeTufts } from './grass.js';
 import { NO_GRASS } from './device.js';
@@ -42,7 +43,7 @@ const STONE = { flat: 5, size: [[0.12, 0.25], [0.08, 0.12]], tall: [0.3, 0.55], 
 const stoneMaterial = new THREE.MeshLambertMaterial({ map: tiles(['assets/textures/river-stones.webp'])[0], alphaTest: 0.5 });
 // Осока по урезу (tools/tufts.py): куртинами, от воды на ладонь глубиной до пары десятков сантиметров над ней.
 const SEDGE = await atlas('river-sedge-tufts'), SEDGE_PER = 12000;   // попыток на 1000 м² квадрата травы
-const WATER = flowingWater();
+const WATER = makeGameRiverWater();
 
 // back — z задней границы двора: от неё луг спускается к реке.
 export function planRiver({ seed, back }) {
@@ -164,7 +165,7 @@ export function planRiver({ seed, back }) {
 }
 
 // Строить после makeMeadow: дно и берег лежат на куске той же сетки земли. size — сторона квадрата травы.
-export function buildRiver(river, size) {
+export function buildRiver(river, size, { previousWater = false } = {}) {
   const group = new THREE.Group();
   // Дно и голый берег: покрытие на сетке земли, к траве тает.
   const patch = groundPatch((x, z) => river.bare(x, z) > 0);
@@ -195,7 +196,7 @@ export function buildRiver(river, size) {
   floor.receiveShadow = true;
   floor.renderOrder = 1;
   if (!NO_GRASS) group.add(makeTufts(SEDGE, Math.round((SEDGE_PER * size * size) / 1000), size, river.sedge, { trodden: river.trodden }));
-  group.add(floor, water(river), stones(river));
+  group.add(floor, water(river, previousWater ? flowingWater() : WATER), stones(river));
   return group;
 }
 
@@ -238,7 +239,7 @@ function stones(river) {
 // вместе с травой. Берег для этого — стенка посередине его подъёма.
 // Шаг ленты вдоль и поперёк (ACROSS — сколько полос поперёк самого широкого места), запас за урез.
 const STEP = 0.5, MARGIN = 0.8, ACROSS = Math.ceil((WIDTH[1] + 2 * MARGIN) / STEP);
-function water(river) {
+function water(river, material) {
   const pos = [], depth = [], flow = [], along = [], bank = [], index = [];
   let path = 0;
   for (let x = -REACH, i = 0; x <= REACH; x += STEP, i++) {
@@ -267,7 +268,8 @@ function water(river) {
   geometry.setAttribute('along', new THREE.Float32BufferAttribute(along, 2));
   geometry.setAttribute('bank', new THREE.Float32BufferAttribute(bank, 4));
   geometry.setIndex(index);
-  const mesh = new THREE.Mesh(geometry, WATER);
+  const mesh = new THREE.Mesh(geometry, material);
+  mesh.name = 'river-water';
   mesh.renderOrder = 2;
   return mesh;
 }

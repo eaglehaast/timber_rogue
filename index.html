@@ -22,6 +22,7 @@
       <h2 id="stands-title" tabindex="-1">Стенды</h2>
       <nav id="stand-links" aria-label="Стенды">
         <a href="game.html?stand=fly">Летающая камера <span aria-hidden="true">→</span></a>
+        <a href="river.html">Река <span aria-hidden="true">→</span></a>
         <a href="game.html?stand=hud">Редактор HUD <span aria-hidden="true">→</span></a>
         <a href="saw-stand.html">Примерка пилы <span aria-hidden="true">→</span></a>
         <a href="game.html?stand=fly&amp;maples=30&amp;seed=1&amp;planting=library&amp;canopy=paper">Двор · 30 художественных клёнов <span aria-hidden="true">→</span></a>
@@ -38,7 +39,7 @@
     document.querySelector('#stand-links').hidden = PHONE;
     document.querySelector('#desktop-note').hidden = !PHONE;
     const seed = new URLSearchParams(location.search).get('seed');
-    if (seed) for (const link of document.querySelectorAll('a[href^="game.html"]')) {
+    if (seed) for (const link of document.querySelectorAll('a[href^="game.html"], a[href="river.html"]')) {
       const url = new URL(link.href);
       url.searchParams.set('seed', seed);
       link.href = url;
