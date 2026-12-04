@@ -89,7 +89,17 @@ const SWAY_GLSL = `
     return v * cos(a) + cross(k, v) * sin(a) + k * dot(k, v) * (1.0 - cos(a));
   }`;
 
+const swayingMaterials = new WeakMap();
 function swaying(material, sway, hasGust) {
+  // После возврата от отдельных веток к склейке используется тот же материал дерева.
+  // Обновляем общие параметры, не оборачивая его шейдер повторно.
+  const existing = swayingMaterials.get(material);
+  if (existing) {
+    existing.swayBase.value.copy(sway.swayBase.value);
+    existing.swayArm.value = sway.swayArm.value;
+    return material;
+  }
+  swayingMaterials.set(material, sway);
   const before = material.onBeforeCompile;
   const key = material.customProgramCacheKey.bind(material);
   material.onBeforeCompile = (shader, renderer) => {
