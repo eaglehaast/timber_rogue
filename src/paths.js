@@ -154,7 +154,7 @@ function border(paths, junction, pad, pavingOutline, forecourt, shedApron, seed)
 }
 
 // Строить после shapeGround: единый ствол от ворот расходится к дому, бане и хозплощадке.
-export function planPaths({ seed, gate, porch, porchApproach, porchWidth, pad, padApproach, pavingOrigin = pad, pavingOutline, bath, bathApproach, bathWidth, house, pier, pierApproach, pierWidth, pierEntrySurface, utilityPierStart, forecourt, outhouse, outhouseApproach, outhouseStart, outhouseWidth, shed, shedApproach, shedWidth, shedApron, greenhouseDoor }) {
+export function planPaths({ seed, gate, porch, porchApproach, porchWidth, pad, padApproach, pavingOrigin = pad, pavingOutline, bath, bathApproach, bathWidth, house, pier, pierApproach, pierWidth, pierEntrySurface, utilityPierStart, forecourt, outhouse, outhouseApproach, outhouseStart, outhouseWidth, shed, shedApproach, shedWidth, shedApron, greenhouseDoor, garageDoor }) {
   if (pier && (!pierApproach || !utilityPierStart || !Number.isFinite(pierWidth) || !Number.isFinite(pierEntrySurface))) {
     throw new TypeError('Для тропы к причалу нужны подход, начало, ширина и высота стыка');
   }
@@ -166,11 +166,11 @@ export function planPaths({ seed, gate, porch, porchApproach, porchWidth, pad, p
   if (shed && (!shedApproach || !Number.isFinite(shedWidth) || !shedApron?.edges)) {
     throw new TypeError('Для тропы к сараю нужны направление подхода, ширина устья и площадка перед фасадом');
   }
-  const network = planPathNetwork({ gate, porch, porchApproach, pad, padApproach, bath, bathApproach, house, pier, pierApproach, utilityPierStart, outhouse, outhouseApproach, outhouseStart, shed, shedApproach, greenhouseDoor });
+  const network = planPathNetwork({ gate, porch, porchApproach, pad, padApproach, bath, bathApproach, house, pier, pierApproach, utilityPierStart, outhouse, outhouseApproach, outhouseStart, shed, shedApproach, greenhouseDoor, garageDoor });
   const entryHalf = {
     gate: 0.78, house: porchWidth / 2, utility: PAVING_ENTRY_HALF, bath: bathWidth / 2,
     pier: pierWidth / 2, 'pier-link': PATH.half, outhouse: outhouseWidth / 2,
-    shed: shedWidth / 2, greenhouse: greenhouseDoor?.width / 2,
+    shed: shedWidth / 2, greenhouse: greenhouseDoor?.width / 2, garage: garageDoor?.width / 2,
   };
   const paths = network.routes.map(route => ({ ...route, terminalHalf: entryHalf[route.destination] }));
   const footprints = paths.flatMap(path => {

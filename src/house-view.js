@@ -16,7 +16,7 @@ import { planBanya, buildBanya } from './banya.js';
 import { planOuthouse, buildOuthouse, outhouseBlocks } from './outhouse.js';
 import { greenhouseSite, greenhouseBlocks, buildGreenhouse } from './greenhouse.js';
 import { planShed, buildShed, onShedFloor, shedBlocks, shedDeck } from './shed.js';
-import { planGarage, buildGarage, garageBlocks, garageCorners, garageIntersects, GARAGE_COLORS, GARAGE_VARIANTS, GAME_GARAGE } from './garage.js';
+import { planGarage, garageEntrance, buildGarage, garageBlocks, garageCorners, garageIntersects, GARAGE_COLORS, GARAGE_VARIANTS, GAME_GARAGE } from './garage.js';
 import { buildGaragePower } from './garage-power.js';
 import { planField, buildField } from './field.js';
 import { shapeGround, height, normal } from './terrain.js';
@@ -138,6 +138,7 @@ async function rebuild(seed) {
       outhouse: outhouse.approach, outhouseApproach: outhouse.approachGuide, outhouseWidth: outhouse.approachWidth,
       outhouseStart: { x: woodPad.x, z: woodPad.z - PAVING_HALF.x + 1.2 },
       greenhouseDoor: greenhouseSite.door,
+      garageDoor: mode === 'game' ? garageEntrance(garageSite) : undefined,
       shed: shed.approach, shedApproach: shed.approachGuide, shedWidth: shed.approachWidth, shedApron: shed.apron,
     });
   };

@@ -45,7 +45,7 @@ export function curvedRoute(anchors, spacing = ROUTE_SPACING) {
   return curve.getSpacedPoints(count).map(({ x, z }) => ({ x, z }));
 }
 
-export function planPathNetwork({ gate, porch, porchApproach, pad, padApproach, bath, bathApproach, house, pier, pierApproach, utilityPierStart, outhouse, outhouseApproach, outhouseStart, shed, shedApproach, greenhouseDoor }) {
+export function planPathNetwork({ gate, porch, porchApproach, pad, padApproach, bath, bathApproach, house, pier, pierApproach, utilityPierStart, outhouse, outhouseApproach, outhouseStart, shed, shedApproach, greenhouseDoor, garageDoor }) {
   const lerp = (a, b, t) => a + (b - a) * t;
   const targetX = (porch.x + pad.x + bath.x) / 3;
   const junction = { x: lerp(gate.x, targetX, 0.26), z: gate.z - 4.4 };
@@ -72,6 +72,17 @@ export function planPathNetwork({ gate, porch, porchApproach, pad, padApproach, 
     { destination: 'utility', points: curvedRoute([junction, midpoint(junction, pad, houseSide * 0.9), approach.pad, pad]) },
     { destination: 'bath', points: curvedRoute([junction, bathSide, bathBack, approach.bath, bath]) },
   ];
+  if (garageDoor) {
+    // Ответвление с дорожки бани обходит задний угол дома, затем выходит на ось ворот.
+    const bathRoute = routes.find(({ destination }) => destination === 'bath');
+    const fork = bathRoute.points.reduce((best, point) =>
+      Math.hypot(point.x - bathBack.x, point.z - bathBack.z)
+        < Math.hypot(best.x - bathBack.x, best.z - bathBack.z) ? point : best);
+    const corner = { x: garageDoor.guide.x, z: bathBack.z };
+    routes.push({ destination: 'garage', points: curvedRoute([
+      fork, midpoint(fork, corner, 0), corner, garageDoor.guide, garageDoor,
+    ]) });
+  }
   if (pier) {
     const pierPoints = curvedRoute([utilityPierStart, midpoint(utilityPierStart, pierApproach, 0.25), pierApproach, pier]);
     routes.push(
