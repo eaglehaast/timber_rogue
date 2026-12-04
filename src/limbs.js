@@ -2,6 +2,7 @@ import { disposeOwnedGeometry } from './shared-geometry.js';
 import * as THREE from 'three';
 import { barkGeometry, leafMesh, segments, section, pointAt, girth } from './maple.js';
 import { TENSILE, COMPRESSIVE, SHEAR, E, SPLIT_MIN } from './physics.js';
+import { projectedSpan } from './cut-region.js';
 
 // Ветка, которую можно отпилить: кусок скелета клёна (maple.js) — куски осей parts ({ axis, from, to,
 // cutFrom, cutTo }, родитель раньше детей) и листья cards на них. Крона ствола, нижняя ветвь, отпиленный
@@ -309,9 +310,16 @@ const SIDES = 48;
 const CELL = 0.006; // м — клетка сечения, не крупнее этого (но не меньше 8 и не больше 64 клеток поперёк)
 const SLIT = 0.01;  // м — ширина щели от цепи
 const slit = new THREE.MeshBasicMaterial({ color: 0x1b130c, side: THREE.DoubleSide });
+let hoveredKerf = null;
 
 export class Kerf {
-  constructor(axis, s) {
+  static preview(axis, s) {
+    if (hoveredKerf?.axis === axis && hoveredKerf.s === s && hoveredKerf.isPreview) return hoveredKerf;
+    hoveredKerf = new Kerf(axis, s, true);
+    return hoveredKerf;
+  }
+
+  constructor(axis, s, isPreview = false) {
     this.axis = axis;
     this.s = s;
     const q = pointAt(axis, s);
@@ -325,6 +333,12 @@ export class Kerf {
     this.outline = Array.from(this.radii, (r, j) => [r * Math.cos((j / SIDES) * 2 * Math.PI), r * Math.sin((j / SIDES) * 2 * Math.PI)]);
     this.N = THREE.MathUtils.clamp(Math.ceil((2 * this.r) / CELL), 8, 64);
     this.cell = (2 * this.r) / this.N;
+    this.isPreview = true;
+    if (!isPreview) this.materialize();
+  }
+
+  materialize() {
+    if (!this.isPreview) throw new Error(`Kerf.materialize: уже создано повреждение для оси на ${this.s} м`);
     this.wood = new Uint8Array(this.N * this.N);
     this.cut = new Uint8Array(this.N * this.N);
     this.closed = [];
@@ -339,6 +353,8 @@ export class Kerf {
     this.mark = new THREE.Mesh(new THREE.BufferGeometry(), slit);
     this.mark.frustumCulled = false;
     this.slit();
+    this.isPreview = false;
+    if (hoveredKerf === this) hoveredKerf = null;
   }
 
   get through() {
@@ -419,10 +435,18 @@ export class Kerf {
   // Выпилить клетки, чьи середины от from до to по ходу пилы от origin и в пределах длины шины.
   // Возвращает, сколько древесины выпилено (м³).
   carve({ origin, along, side }, from, to, length) {
+    if (this.isPreview) throw new Error(`Kerf.carve: повреждение для оси на ${this.s} м ещё не создано`);
     const [ex, ey] = this.flat(origin), [ax, ay] = this.flat(along, true), [sx, sy] = this.flat(side, true);
+    const [ia0, ia1] = projectedSpan(ex, ey, ax, ay, from, to, -this.r, this.cell, this.N);
+    const [is0, is1] = projectedSpan(ex, ey, sx, sy, -length / 2, length / 2, -this.r, this.cell, this.N);
+    const [ja0, ja1] = projectedSpan(ey, ex, ay, ax, from, to, -this.r, this.cell, this.N);
+    const [js0, js1] = projectedSpan(ey, ex, sy, sx, -length / 2, length / 2, -this.r, this.cell, this.N);
+    const i0 = Math.max(ia0, is0), i1 = Math.min(ia1, is1);
+    const j0 = Math.max(ja0, js0), j1 = Math.min(ja1, js1);
     let changed = false, cut = 0;
-    for (let j = 0, id = 0; j < this.N; j++) {
-      for (let i = 0; i < this.N; i++, id++) {
+    for (let j = j0; j <= j1; j++) {
+      for (let i = i0; i <= i1; i++) {
+        const id = j * this.N + i;
         if (this.cut[id]) continue;
         const vx = this.x(i) - ex, vy = this.x(j) - ey, d = vx * ax + vy * ay;
         if (d < from || d > to || Math.abs(vx * sx + vy * sy) > length / 2) continue;

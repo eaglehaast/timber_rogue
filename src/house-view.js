@@ -25,7 +25,7 @@ import { driftClouds } from './sky.js';
 import { blow, stepWind } from './wind.js';
 import { EYE, forwardOf } from './player.js';
 import { PHONE, mode, NO_GRASS } from './device.js';
-import { attachGame, MAPLES } from './main.js';
+import { attachGame, MAPLES, mapleYard } from './main.js';
 import { createWoodyard, PAVING_HALF, yardPavingContains, yardPavingOutline } from './campfire.js';
 import { fitPavingCenter, fitTreePlots } from './route.js';
 import { planPaths } from './paths.js';
@@ -330,8 +330,12 @@ function walkable(x, z) {
     || greenhouseBlocks(x, z, 0.35) || garageBlocks(layout.garage, x, z, 0.35)) return false;
   return pier.deck(x, z) > -Infinity || banya.deck(x, z) > -Infinity || (z >= river.shore(x) && height(x, z) >= river.level(x));
 }
-const crownTrial = new URLSearchParams(location.search).get('canopy') === 'paper';
-const crowns = crownTrial ? await (await import('./crown-study.js')).mixedYardCrowns() : null;
+const canopy = mapleYard.canopy;
+if (canopy !== null && !['stock', 'paper', 'grouped'].includes(canopy))
+  throw new Error(`Неизвестный вариант кроны: ${canopy}`);
+const crowns = canopy === 'paper' || canopy === 'grouped'
+  ? await (await import('./crown-study.js')).mixedYardCrowns(canopy === 'paper' ? 'trial' : 'grouped')
+  : null;
 const game = attachGame({ crowns, scene, camera, ground, groundNormal, walkable, createWoodyard, treePlots });
 // Точка появления — у фактических ворот забора; её задаёт rebuild() после каждого нового участка.
 let spawnPoint = null;

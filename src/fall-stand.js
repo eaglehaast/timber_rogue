@@ -73,6 +73,7 @@ export async function startFallStand() {
     houseBounds = new THREE.Box3().setFromObject(house).expandByScalar(.3);
   } else clearing(scene);
   const query = new URLSearchParams(location.search);
+  const supportFixture = query.has('support');
   let drawCrowns, sample;
   let radius = .12, seed = Number(query.get('seed') ?? 27) >>> 0;
   if (compareCrowns) {
@@ -87,7 +88,7 @@ export async function startFallStand() {
     seed = 27 - (27 % variantsPerRadius) + variant;
     const {loadCrownSample,crownStudy} = await import('./crown-study.js');
     sample = await loadCrownSample(picker.value);
-    const choices = ['crown-choice','twig-palette','leaf-palette','crown-view'];
+    const choices = ['crown-choice','leaf-palette','crown-view'];
     for (const id of choices) {
       const control = $(id);
       if ([...control.options].some(option => option.value === query.get(id))) control.value = query.get(id);
@@ -111,7 +112,7 @@ export async function startFallStand() {
     };
   }
   const view = { yaw: 0.12, pitch: 0.12, dist: 22.2, focus: new THREE.Vector3(0, 4.35, 0) };
-  const target = view.focus.clone(), direction = new THREE.Vector3(1, 0, 0);
+  const target = view.focus.clone(), direction = new THREE.Vector3(1, 0, 0), fixtureDirection = new THREE.Vector3();
   let stage = 'ready', afterHit = -1, follow = 0, samples = null, maxBodies = 0, seeFall = false, broken = 0;
   const shootFocus = new THREE.Vector3().fromArray(sample?.focus ?? [0,0,0]);
   const trunkFocus = new THREE.Vector3(0,1.15,0);
@@ -141,6 +142,12 @@ export async function startFallStand() {
       afterHit = 0; broken = count;
       label.textContent = count === null ? 'Удар · ветви оседают' : 'Удар · разлетается листва';
     },
+    onHold() {
+      label.textContent = 'Клён завис на древесине соседа';
+    },
+    onResume() {
+      label.textContent = 'Опора потеряна · клён продолжает падать';
+    },
     onLand() {
       stage = 'down';
       action.disabled = false; action.textContent = 'Повторить падение';
@@ -148,7 +155,8 @@ export async function startFallStand() {
     },
   };
   const game = attachGame({ scene, camera, ground: floor, groundNormal: (x, z, out) => out.set(0, 1, 0),
-    walkable: (x, z) => Math.hypot(x, z) < 25 && !(houseBounds && x >= houseBounds.min.x && x <= houseBounds.max.x && z >= houseBounds.min.z && z <= houseBounds.max.z), treePlots: [{ x: 0, z: 0, r: radius }], study });
+    walkable: (x, z) => Math.hypot(x, z) < 25 && !(houseBounds && x >= houseBounds.min.x && x <= houseBounds.max.x && z >= houseBounds.min.z && z <= houseBounds.max.z),
+    treePlots: supportFixture ? [{ x: 0, z: 0, r: radius }, { x: 4.4, z: 10.7, r: 0.2 }] : [{ x: 0, z: 0, r: radius }], study });
   function observe() {
     if (game.active) game.leave();
     manual.textContent = 'Взять пилу';
@@ -161,7 +169,13 @@ export async function startFallStand() {
     stage = 'ready'; samples = null; afterHit = -1; seeFall = false; broken = 0; follow = 0;
     blow(0.3, compareCrowns ? 0.1 : 0, 0.8);
     wind.time = 0;
-    await game.regrow(() => seed / 2 ** 32);
+    await game.regrow(() => (supportFixture ? 0 : seed / 2 ** 32));
+    if (supportFixture) {
+      const [falling, neighbor] = game.probe().trees;
+      fixtureDirection.copy(falling.com).setY(0).normalize();
+      neighbor.root.rotation.y = -Math.atan2(fixtureDirection.z, fixtureDirection.x);
+      neighbor.root.updateMatrixWorld(true);
+    }
     renderer.shadowMap.needsUpdate = true;
     if (compareCrowns && $('crown-view').value==='shoot') view.focus.copy(shootFocus);
     else if (compareCrowns && $('crown-view').value==='trunk') view.focus.copy(trunkFocus);
@@ -173,7 +187,8 @@ export async function startFallStand() {
   async function start() {
     if (stage === 'falling') return;
     if (stage === 'down') await reset();
-    direction.set(Number($('fall-direction').value), 0, 0);
+    if (supportFixture) direction.copy(fixtureDirection).multiplyScalar(Number($('fall-direction').value));
+    else direction.set(Number($('fall-direction').value), 0, 0);
     study.fell(direction.clone());
   }
   if (compareCrowns) $('crown-cut').onclick = () => {

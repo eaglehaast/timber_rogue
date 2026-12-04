@@ -1,0 +1,100 @@
+{
+  "baselineRevision": "8e579b3723d756362427cbccbfa66787c92286e7",
+  "testedRevision": "324db0516809dab6dc28aa6055ee04797f617a01",
+  "scenario": "game.html?stand=fly&maples=30&seed=1&planting=library&canopy=grouped",
+  "inputMethod": "Movement, aiming, saw presses and simulation steps used stand.game functions. The second saw was selected with synthetic Digit2 key events. These are not physical mouse or keyboard inputs.",
+  "environment": "Browser canvas on the same Mac. No GPU timer, memory bytes or time to interactive measured.",
+  "pinchComparison": {
+    "method": "Fresh identical yards, no branch removed; player at x=-3.1682784, z=-2.23772743, aimed at tree slot 5 and resumed after the chain stopped. Simulation advanced through game.tick in 0.02-second steps.",
+    "baselineAndCurrent": {
+      "leanFront": true,
+      "chainStoppedDepthM": 0.1,
+      "pinchedDepthM": 0.108,
+      "pinchedGapMm": 0.9523809523809512,
+      "loadAtPinch": 0.8571428571428572
+    },
+    "conclusion": "The pinch is the documented existing behavior of a cut on the leaning side, not a difference caused by this change."
+  },
+  "completeFunctionPass": {
+    "treeSlot": 5,
+    "branch": {
+      "limbPath": "tree.stems[1].lows[1]",
+      "partsBefore": 23,
+      "firstDepthM": 0.001,
+      "repeatDepthM": 0.005,
+      "remainingSectionCellsAfterFirst": 80,
+      "remainingSectionCellsAfterRepeat": 76,
+      "partsAfterSeparation": 1,
+      "remainingEndFaceSeenOnScreen": true
+    },
+    "trunk": {
+      "firstDepthM": 0.024,
+      "chainStoppedDepthM": 0.1,
+      "firstSawPinchedDepthM": 0.108,
+      "secondSaw": "Selected with synthetic Digit2, carried around the tree and positioned from the other side at approximately the same height.",
+      "fallStarted": true,
+      "landed": true,
+      "fallAngleRadians": 1.0916829940452812,
+      "stumpHeightsM": [0.92, 0.92],
+      "cuts": 2
+    },
+    "detachedBranchRecut": {
+      "partsBefore": 19,
+      "partsAfter": 1,
+      "bodiesBefore": 9,
+      "bodiesAfter": 10,
+      "method": "Crouched, aimed at the previously detached branch and continued using stand.game functions."
+    }
+  },
+  "wedgeGameStand": {
+    "scenario": "game.html?stand=fall&crowns=1&sample=30-0",
+    "inputMethod": "After clicking Взять пилу, movement, aiming, saw presses and simulation steps used stand.game functions; tools were selected with synthetic key events. The subsequent re-entry used stand.game.enter at the player's previous position. These are not physical mouse or keyboard inputs.",
+    "firstHorizontalDepthM": 0.2,
+    "secondInclinedAngleRadians": 0.5,
+    "secondDepthM": 0.26,
+    "initialCutHeightM": 0.67,
+    "loosePieces": [
+      { "volumeM3": 0.000016, "massKg": 0.012 },
+      { "volumeM3": 0.001992, "massKg": 1.494 }
+    ],
+    "pieceHandling": "The larger piece was picked up with the hands, moved away and put down. After the tree fell and the stand returned to overview, the player re-entered, selected the saw and aimed at this piece.",
+    "recutVolumeBeforeM3": 0.001992,
+    "recutVolumeAfterM3": 0,
+    "recutResult": "The game removed the remaining piece after repeated cuts; this does not demonstrate two surviving pieces."
+  },
+  "forkGameAttempt": {
+    "scenario": "The same 30-0 stand was reset and the first stem was cut at about 1.82 m using stand.game functions.",
+    "selectedBodyMask": 1,
+    "standingMaskBeforeFall": 3,
+    "firstSawPinchedDepthM": 0.232,
+    "secondSawPinchedDepthM": 0.056,
+    "result": "Both saws became pinched before the stem fell. A subsequent approach to the other stem was stopped by the saw housing."
+  },
+  "forkGamePass": {
+    "scenario": "The 30-0 stand was reset. The first stem was cut from the opposite side using stand.game functions and 0.02-second simulation steps.",
+    "playerXZ": [-0.7404111559698692, -0.6880160931706846],
+    "sawOrigin": [-0.41289625721749973, 1.8152470053862104, 0.09635243698285612],
+    "selectedBodyMask": 1,
+    "standingMaskAtFall": 3,
+    "leanFront": false,
+    "loadAtFall": 1.0023419203747073,
+    "intactFibresBeforeSeparation": 91,
+    "tearFibres": 86,
+    "splitM": 0.15,
+    "tearMeasurement": "torn was called again on the game's section and lean immediately after startFall; the game calls the same calculation and applies splinter and separation itself.",
+    "untouchedSecondStemVoxelsChecked": 30833,
+    "untouchedSecondStemVoxelsChanged": 0,
+    "standingMaskAfterLanding": 2,
+    "cutStemStumpHeightM": 1.8,
+    "stumpWoodTriangles": 1068,
+    "fallenWoodTriangles": 1684,
+    "triangleMeasurement": "Counts of end-grain material groups, not screenshots or visual comparison."
+  },
+  "otherCases": "The splinter, torn hinge and fork separation are also checked by direct model calls in check.stage-05-wedge.mjs. The paired wedge images are a separate scene, not screenshots of physical input.",
+  "notVerified": [
+    "Physical mouse and keyboard operation",
+    "Visual comparison of the detached fork's torn surfaces",
+    "Wedge, splinter and fork through physical input",
+    "GPU time, memory bytes, time until playable"
+  ]
+}

@@ -1,0 +1,88 @@
+{
+  "schema": 1,
+  "stage": 2,
+  "source": "in-app browser canvas; manual WebGL scene timing",
+  "scenario": {
+    "trees": 30,
+    "seed": 1,
+    "planting": "library",
+    "cameraRoute": {
+      "distance": 9,
+      "pitch": 0.15,
+      "targetX": [-14, 14],
+      "targetY": 4,
+      "targetZ": -5,
+      "yaw": "0.55 * sin(phase * 2 * pi)",
+      "warmupFrames": 40,
+      "measuredFrames": 120
+    },
+    "viewportCssPixels": [499, 728],
+    "devicePixelRatio": 2,
+    "canvasPixels": [998, 1456],
+    "gpuTimerAvailable": false,
+    "jsHeapMeasurementAvailable": false,
+    "passesPerMode": 1
+  },
+  "results": [
+    {
+      "mode": "stock",
+      "meanFrameMs": 42.333,
+      "p95FrameMs": 51,
+      "maxFrameMs": 149,
+      "pausesAtLeast100ms": 1,
+      "meanDrawCalls": 1871,
+      "geometries": 847,
+      "textures": 169,
+      "rawFrameSamplesMs": [
+        38, 37, 38, 35, 36, 32, 35, 32, 39, 41, 40, 32, 26, 30, 31, 34, 36, 38, 35, 41,
+        41, 36, 43, 45, 44, 41, 42, 42, 42, 35, 39, 41, 41, 42, 40, 37, 41, 39, 41, 44,
+        43, 42, 43, 40, 39, 38, 48, 95, 149, 75, 59, 59, 53, 39, 45, 41, 38, 37, 42, 40,
+        40, 38, 36, 41, 41, 37, 40, 41, 41, 42, 38, 42, 37, 36, 38, 38, 39, 34, 37, 43,
+        42, 44, 43, 39, 45, 42, 41, 42, 38, 43, 38, 43, 38, 40, 42, 40, 43, 40, 41, 39,
+        41, 45, 42, 44, 48, 46, 41, 43, 51, 44, 43, 47, 43, 48, 44, 42, 45, 44, 50, 40
+      ]
+    },
+    {
+      "mode": "paper",
+      "meanFrameMs": 60.625,
+      "p95FrameMs": 92,
+      "maxFrameMs": 221,
+      "pausesAtLeast100ms": 4,
+      "meanDrawCalls": 5338,
+      "geometries": 767,
+      "textures": 170,
+      "rawFrameSamplesMs": [
+        48, 47, 51, 61, 54, 50, 55, 47, 56, 63, 57, 53, 49, 53, 48, 46, 53, 54, 49, 57,
+        59, 63, 79, 87, 73, 65, 69, 68, 82, 92, 121, 110, 86, 97, 78, 93, 74, 221, 168, 87,
+        87, 81, 84, 80, 74, 77, 68, 69, 62, 60, 54, 54, 61, 52, 55, 63, 62, 56, 54, 49,
+        53, 54, 54, 58, 55, 55, 50, 57, 47, 51, 47, 50, 50, 48, 48, 49, 49, 52, 58, 47,
+        50, 55, 51, 50, 49, 54, 50, 51, 51, 48, 48, 51, 52, 48, 49, 49, 45, 55, 55, 47,
+        51, 53, 72, 61, 60, 51, 47, 53, 46, 54, 45, 47, 46, 47, 47, 45, 45, 47, 48, 45
+      ]
+    },
+    {
+      "mode": "grouped",
+      "meanFrameMs": 53.767,
+      "p95FrameMs": 72,
+      "maxFrameMs": 189,
+      "pausesAtLeast100ms": 2,
+      "meanDrawCalls": 3553,
+      "geometries": 1252,
+      "textures": 170,
+      "rawFrameSamplesMs": [
+        38, 37, 35, 33, 34, 34, 34, 34, 34, 35, 39, 42, 36, 37, 37, 41, 42, 51, 46, 55,
+        62, 50, 59, 67, 66, 57, 76, 64, 53, 72, 56, 61, 64, 62, 65, 65, 64, 67, 61, 50,
+        52, 50, 56, 63, 67, 57, 65, 75, 68, 70, 57, 58, 59, 50, 50, 48, 52, 63, 53, 55,
+        57, 59, 50, 48, 48, 46, 189, 167, 72, 63, 60, 56, 50, 46, 51, 55, 57, 63, 76, 53,
+        46, 53, 49, 62, 60, 54, 58, 53, 61, 63, 53, 49, 49, 50, 44, 45, 43, 42, 50, 42,
+        52, 49, 55, 46, 42, 42, 45, 42, 41, 42, 38, 40, 40, 45, 46, 50, 42, 41, 39, 40
+      ]
+    }
+  ],
+  "limitations": [
+    "One measurement pass per mode is not enough to establish a stable performance difference; observed slow frames are retained rather than averaged away.",
+    "The browser canvas runtime differs from the 800x460 local Playwright benchmark setup.",
+    "Frame intervals and draw-call counts are browser-side observations, not GPU timings.",
+    "The local nine-pass benchmark command is documented in stage-02.md but could not be run here because Playwright is not installed."
+  ]
+}

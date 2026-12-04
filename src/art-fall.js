@@ -1,7 +1,9 @@
 import * as THREE from 'three';
-import { Limb } from './limbs.js';
+import { Limb, THIN } from './limbs.js';
 import { pointAt } from './maple.js';
 import { generator } from './random.js';
+import { closest } from './bodies.js';
+import { bearingContact, bearingSearch, closestBox, voxelSupports } from './fall-contact.js';
 
 const UP = new THREE.Vector3(0, 1, 0);
 const smooth = THREE.MathUtils.smoothstep;
@@ -122,6 +124,63 @@ function trunkChains(tree, fall) {
   return chains;
 }
 
+function fallingCapsules(tree, fall, origin) {
+  const capsules = [];
+  for (const chain of trunkChains(tree, fall)) for (let i = 1; i < chain.length; i++) {
+    capsules.push({ a: chain[i - 1].p.clone().sub(origin), b: chain[i].p.clone().sub(origin), r: Math.max(chain[i - 1].r, chain[i].r), kind: 'trunk' });
+  }
+  tree.upper.updateWorldMatrix(true, true);
+  tree.upper.traverse(object => {
+    const limb = object.userData.limb;
+    if (!limb) return;
+    for (const capsule of limb.shape) {
+      if (capsule.axis.level !== 1 || capsule.r < THIN) continue;
+      capsules.push({
+        a: limb.group.localToWorld(capsule.a.clone()).sub(origin),
+        b: limb.group.localToWorld(capsule.b.clone()).sub(origin),
+        r: capsule.r,
+        kind: 'branch',
+      });
+    }
+  });
+  return capsules;
+}
+
+function contactStillHeld(plan, moving, support) {
+  const position = new THREE.Vector3(), rotation = new THREE.Quaternion();
+  plan.pose(plan.heldAngle, position, rotation);
+  const a = moving.a.clone().applyQuaternion(rotation).add(position);
+  const b = moving.b.clone().applyQuaternion(rotation).add(position);
+  plan.pose(plan.heldAngle + 0.00001, position, rotation);
+  const nextA = moving.a.clone().applyQuaternion(rotation).add(position);
+  const nextB = moving.b.clone().applyQuaternion(rotation).add(position);
+  const first = new THREE.Vector3(), second = new THREE.Vector3();
+  const heldBy = shape => {
+    if (shape.box) closestBox(a, b, shape.box, first, second);
+    else closest(a, b, shape.a, shape.b, first, second);
+    const axis = b.clone().sub(a), length2 = axis.lengthSq();
+    const k = length2 ? THREE.MathUtils.clamp(first.clone().sub(a).dot(axis) / length2, 0, 1) : 0;
+    const motion = nextA.clone().sub(a).lerp(nextB.clone().sub(b), k);
+    return bearingContact({ a, b, r: moving.r + 0.0001 }, shape, motion);
+  };
+  if (support.box) {
+    const r = moving.r + 0.0001;
+    const low = a.clone().min(b).addScalar(-r), high = a.clone().max(b).addScalar(r);
+    for (const voxel of voxelSupports(support.tree, low, high, support.voxelSize)) {
+      if (heldBy(voxel)) return true;
+    }
+    return false;
+  }
+  support.limb.group.updateWorldMatrix(true, false);
+  for (const capsule of support.limb.shape) {
+    if (capsule.axis !== support.axis || support.s < capsule.from || support.s > capsule.to) continue;
+    const c = support.limb.group.localToWorld(capsule.a.clone());
+    const d = support.limb.group.localToWorld(capsule.b.clone());
+    if (heldBy({ ...capsule, a: c, b: d })) return true;
+  }
+  return false;
+}
+
 // Сук вращается вокруг середины своей древесины. Его конечную позу с опорой на землю
 // вычисляем один раз. Между ударом и покоем только короткая дуга, без физического тела.
 function throwBranch(limb, tree, direction, index, floor, rnd) {
@@ -158,14 +217,27 @@ function throwBranch(limb, tree, direction, index, floor, rnd) {
   };
 }
 
-export function animateFall(tree, fall, { floor, query, hit, effects, park }) {
+export function animateFall(tree, fall, { floor, query, supports, supportVersion, frame, moved, held, released, hit, effects, park }) {
   const pivot = fall.pivot, origin = pivot.getWorldPosition(new THREE.Vector3()), direction = fall.u;
   const plan = planFall(origin, direction, tree.voxels.radius, trunkChains(tree, fall), floor, query, tree.root);
   const rnd = generator(tree.seed ^ 1871);
   const at = new THREE.Vector3(), rotation = new THREE.Quaternion();
-  const duration = 0.45 + 1.65 * Math.sqrt(plan.angle / (Math.PI / 2));
+  const moving = fallingCapsules(tree, fall, origin);
+  const reach = Math.max(...moving.flatMap(c => [c.a.length(), c.b.length()]));
   const thrown = [];
-  let age = 0, struck = false;
+  let age = 0, struck = false, start = 0, target = plan.angle, duration, bearing = null, waiting = false, pending = null, search, searchBounds, version;
+  fall.replans = 0;
+  function prepare(angle) {
+    start = angle;
+    search = null;
+    searchBounds = null;
+    bearing = null;
+    target = plan.angle;
+    duration = 0.45 + 1.65 * Math.sqrt((target - start) / (Math.PI / 2));
+    age = 0;
+    fall.replans++;
+  }
+  prepare(0);
   function impact() {
     struck = true;
     const candidates = tree.stems.flatMap(s => s.lows.filter(l => l.crownBranch && (tree.body & (1 << s.crown.stem)))
@@ -188,12 +260,66 @@ export function animateFall(tree, fall, { floor, query, hit, effects, park }) {
     plan.pose(angle, at, rotation);
     pivot.position.copy(at).sub(tree.base);
     pivot.quaternion.copy(rotation);
+    moved();
   }
   return {
+    get waiting() { return waiting; },
+    get support() { return bearing?.support ?? null; },
+    get contact() { return bearing?.moving ?? null; },
+    supportChanged(oldLimb, piece) {
+      if (!waiting || bearing.support.limb !== oldLimb) return;
+      if (piece?.parts.some(part => part.axis === bearing.support.axis && bearing.s >= part.from && bearing.s <= part.to)) {
+        bearing.support.limb = piece;
+      }
+      bearing.support.s = bearing.s;
+      plan.heldAngle = fall.angle;
+      if (contactStillHeld(plan, bearing.moving, bearing.support)) return;
+      waiting = false;
+      pending = frame();
+      released();
+    },
     step(dt) {
+      if (pending !== null) {
+        if (pending === frame()) return false;
+        pending = null;
+        prepare(fall.angle);
+      }
       age += dt;
       const t = Math.min(1, age / duration);
-      place(plan.angle * (0.09 * t + 0.91 * t ** 2.35));
+      const angle = THREE.MathUtils.lerp(start, target, 0.09 * t + 0.91 * t ** 2.35);
+      if (!struck && angle > fall.angle) {
+        const bounds = new THREE.Box3();
+        const point = new THREE.Vector3();
+        for (const a of [fall.angle, angle]) {
+          plan.pose(a, at, rotation);
+          for (const capsule of moving) {
+            for (const endpoint of [capsule.a, capsule.b]) {
+              point.copy(endpoint).applyQuaternion(rotation).add(at);
+              bounds.expandByPoint(point.clone().addScalar(capsule.r));
+              bounds.expandByPoint(point.clone().addScalar(-capsule.r));
+            }
+          }
+        }
+        const margin = reach * (angle - fall.angle);
+        bounds.min.x -= margin; bounds.min.z -= margin;
+        bounds.max.x += margin; bounds.max.z += margin;
+        bounds.min.y = -Infinity; bounds.max.y = Infinity;
+        if (!search || version !== supportVersion() || !searchBounds.containsBox(bounds)) {
+          searchBounds = bounds.clone().expandByVector(new THREE.Vector3(0.5, 0, 0.5));
+          search = bearingSearch(supports(searchBounds));
+          version = supportVersion();
+        }
+        bearing = search(plan.pose, moving, fall.angle, angle);
+        fall.replans++;
+        if (bearing) {
+          place(bearing.angle);
+          waiting = true;
+          bearing.support.s = bearing.s;
+          held();
+          return false;
+        }
+      }
+      place(angle);
       if (t < 1) return false;
       if (!struck) impact();
       const elapsed = age - duration;
