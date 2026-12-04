@@ -2,7 +2,7 @@ import * as THREE from 'three';
 import { generator } from './random.js';
 import { tiles, soften } from './surface.js';
 import { groundPatch, height } from './terrain.js';
-import { atlas, makeTufts, noise } from './grass.js';
+import { atlas, makeTufts, makeTuftsInSteps, noise } from './grass.js';
 import { windUniforms, GUST_GLSL } from './wind.js';
 import { NO_GRASS } from './device.js';
 
@@ -118,17 +118,26 @@ export function planField(seed, river) {
 }
 
 // Строить после makeMeadow: земля поля — кусок её сетки, масса и пучки встают по рельефу.
-export function buildField(field) {
+export function buildField(field, progress) {
   if (NO_GRASS) return new THREE.Group().add(floor(field), mass(field));
   const s = THREE.MathUtils.smoothstep, size = 2 * REACH;
   const free = (x) => field.tracks.every((c) => Math.abs(x - c) > TRAM.half);
   const far = (x, z, near) => Math.min(1, (near / Math.hypot(x, z)) ** 2);
-  const tufts = (per, density, top) => makeTufts(WHEAT, Math.round((per * size * size) / 1000), size,
-    (x, z) => (free(x) ? density(field.into(x, z), x, z) : 0), { top });
+  const tuftArgs = (per, density, top) => [WHEAT, Math.round((per * size * size) / 1000), size,
+    (x, z) => (free(x) ? density(field.into(x, z), x, z) : 0), { top }];
   const fray = (d, x, z) => field.cover(x, z) * field.grows(x, z) * THREE.MathUtils.lerp(0.3 + 0.7 * s(noise(x / 2 + 70, z / 2), 0.35, 0.65), 1, s(d, -GAP, 0));
+  const band = () => tuftArgs(PER.band, (d, x, z) => (d < BAND ? fray(d, x, z) * far(x, z, FRONT) : 0));
+  const ears = () => tuftArgs(PER.ears, (d, x, z) => (d > INSET - 0.3 && d < 20 ? far(x, z, NEAR) : 0), EAR);
+  if (progress) return (async () => {
+    const group = new THREE.Group().add(floor(field), mass(field), farEdge(field));
+    await progress(0);
+    group.add(await makeTuftsInSteps(band(), part => progress(part * PER.band / (PER.band + PER.ears))));
+    group.add(await makeTuftsInSteps(ears(), part => progress((PER.band + part * PER.ears) / (PER.band + PER.ears))));
+    await progress(1);
+    return group;
+  })();
   return new THREE.Group().add(floor(field), mass(field), farEdge(field),
-    tufts(PER.band, (d, x, z) => (d < BAND ? fray(d, x, z) * far(x, z, FRONT) : 0)),
-    tufts(PER.ears, (d, x, z) => (d > INSET - 0.3 && d < 20 ? far(x, z, NEAR) : 0), EAR));
+    makeTufts(...band()), makeTufts(...ears()));
 }
 
 // Земля поля — кусок сетки земли от уреза до стенки массы (под массой землю не видно); голую глину откоса кладёт
