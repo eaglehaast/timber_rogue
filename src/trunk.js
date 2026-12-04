@@ -314,15 +314,33 @@ export class TrunkVoxels extends TrunkGrid {
     this.carved = -1; // последний выпиленный кубик
     for (let j = 0, id = 0; filled && j < this.ny; j++) {
       const y = (floor + j + 0.5) * VOXEL;
-      for (let k = 0, col = 0; k < this.m; k++) {
-        for (let i = 0; i < this.n; i++, id++, col++) {
+      let lowX = Infinity, highX = -Infinity, lowZ = Infinity, highZ = -Infinity;
+      for (const stem of shape.stems) {
+        const center = stem.center(y);
+        lowX = Math.min(lowX, center.x - stem.extent);
+        highX = Math.max(highX, center.x + stem.extent);
+        lowZ = Math.min(lowZ, center.z - stem.extent);
+        highZ = Math.max(highZ, center.z + stem.extent);
+      }
+      const i0 = Math.max(0, Math.floor((lowX - this.x0) / VOXEL) - 1);
+      const i1 = Math.min(this.n - 1, Math.ceil((highX - this.x0) / VOXEL));
+      const k0 = Math.max(0, Math.floor((lowZ - this.z0) / VOXEL) - 1);
+      const k1 = Math.min(this.m - 1, Math.ceil((highZ - this.z0) / VOXEL));
+      for (let k = 0; k < k0; k++) id += this.n;
+      for (let k = k0; k <= k1; k++) {
+        id += i0;
+        for (let i = i0; i <= i1; i++, id++) {
+          const col = k * this.n + i;
+          const x = this.x(i), z = this.z(k);
           if (this.owner) {
-            this.owner[id] = shape.inside(this.x(i), y, this.z(k));
-            this.data[id] = this.owner[id] && !shape.seam(this.x(i), y, this.z(k)) ? 1 : 0;
-          } else this.data[id] = this.wood(i, j, k) ? 1 : 0;
+            this.owner[id] = shape.inside(x, y, z);
+            this.data[id] = this.owner[id] && !shape.seam(x, y, z) ? 1 : 0;
+          } else this.data[id] = shape.contains(x, y, z) ? 1 : 0;
           if (this.data[id]) this.top[col] = j;
         }
+        id += this.n - i1 - 1;
       }
+      id += (this.m - k1 - 1) * this.n;
     }
     // Сколько древесины в каждом слое и её центр — по маскам стволов: так вес того, что над пропилом,
     // считается без обхода всей сетки. Ведётся при каждом убранном и перенесённом кубике (tally).
