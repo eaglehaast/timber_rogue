@@ -1,0 +1,90 @@
+{
+  "schema": 1,
+  "stage": 2,
+  "source": {
+    "commit": "1cf7444898b228b770d530923737ad5c08f8a7f0",
+    "branch": "codex/maple-wash-studies",
+    "scenario": "game.html?maples=30&seed=1"
+  },
+  "target": {
+    "yardTrees": 30,
+    "slot": 5,
+    "treeSeed": 2261697747,
+    "route": {
+      "walkForwardSeconds": 4.2,
+      "walkLeftSeconds": 0.95,
+      "finalDistanceToTrunkMeters": "about 1"
+    }
+  },
+  "gpuTimerAvailable": false,
+  "runs": [
+    {
+      "action": "firstFrame",
+      "measure": "seconds until first game frame",
+      "values": [9.019, 8.412, 12.812, 12.5]
+    },
+    {
+      "action": "approach",
+      "measure": "route duration seconds",
+      "values": [5.167, 5.158],
+      "worstFrameMs": [59, 57],
+      "pausesAtLeast100ms": [0, 0]
+    },
+    {
+      "action": "firstCut",
+      "measure": "worst frame milliseconds",
+      "values": [284, 222, 211],
+      "cpuTimeInPeakFrameMsApprox": [19, 24]
+    },
+    {
+      "action": "repeatCut",
+      "measure": "cut duration milliseconds, approximate",
+      "values": [714, 714],
+      "worstFrameMs": [44, 41],
+      "pausesAtLeast100ms": [0, 0]
+    },
+    {
+      "action": "detachBranch",
+      "measure": "worst frame milliseconds",
+      "values": [94],
+      "leafPlacementsOnBranchBefore": 464,
+      "leafPlacementsOnDetachedBranchAfter": 464,
+      "leafPlacementsOnRemainingBranchAfter": 0
+    },
+    {
+      "action": "fellTree",
+      "result": "not verified in the baseline playthrough"
+    }
+  ],
+  "stage02RuntimeValidation": {
+    "yard": {
+      "url": "game.html?stand=fly&maples=30&seed=1&planting=library&canopy=grouped",
+      "treeCount": 30,
+      "uniqueForms": 12,
+      "treesWithLeaves": 30,
+      "leafPlacements": 93862,
+      "sameFormSlots": [5, 17],
+      "placementsOnEachSameFormTreeBeforeCut": 3812,
+      "cutSlot": 5,
+      "placementsOnDetachedLimbBeforeCut": 194,
+      "detachedWoodBodies": 5,
+      "leafPlacementsOnDetachedWoodBodies": [14, 14, 4, 132, 30],
+      "placementsLeftOnDetachedSourceLimb": 0,
+      "placementsOnUncutSameFormTreeAfterCut": 3812
+    },
+    "fallStand": {
+      "url": "game.html?stand=fall&crowns=1&sample=12-0&crown-choice=grouped&leaf-palette=dust&crown-view=4",
+      "sample": "12 cm, form 1",
+      "branchSeparation": "passed",
+      "treeFall": "trunk on ground",
+      "brokenBranches": 3,
+      "scope": "Dedicated fall stand; full fall in the 30-tree gameplay yard remains unverified."
+    }
+  },
+  "notes": [
+    "The player route and cut times are browser observations, not GPU timings.",
+    "CPU values are the browser's reported CPU-side frame measurements.",
+    "The baseline branch separation was completed in the game; the detached wood retained all 464 leaf placements.",
+    "Stage 02 runtime validation is separate from the baseline scenario and did not verify a full fall in the 30-tree gameplay yard."
+  ]
+}

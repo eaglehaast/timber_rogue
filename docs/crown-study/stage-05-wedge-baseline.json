@@ -1,0 +1,42 @@
+{
+  "revision": "8e579b3723d756362427cbccbfa66787c92286e7",
+  "sample": "assets/maples/12-1.bin.gz",
+  "scenario": "Same wedge fixture later recorded in check.stage-05-wedge.mjs; the check itself did not exist in this revision.",
+  "method": "Direct calls to TrunkVoxels; not the player interface or a measurement of a rendered frame.",
+  "initialVolumeM3": 0.091096,
+  "cuts": [
+    {
+      "action": "first horizontal",
+      "removedVoxels": 50,
+      "detachedPieces": 0,
+      "sectionFibres": { "all": 65, "intact": 15, "affected": 50 },
+      "remainingDataSha256": "b1ea2a760962df7655599b23fcc30b643db20441a25e9232504cd71242673851",
+      "carveMs": 3.184292,
+      "breakLooseMs": 0.491375,
+      "remeshMs": 59.316542
+    },
+    {
+      "action": "second inclined, incomplete",
+      "removedVoxels": 14,
+      "detachedPieces": 0,
+      "sectionFibres": { "all": 65, "intact": 15, "affected": 50 },
+      "remainingDataSha256": "faa142ee74d96d857e6621cca1a689846a7ae9a5d960df2a20b9d8e6025230a2",
+      "carveMs": 2.142541,
+      "breakLooseMs": 0.081042,
+      "remeshMs": 18.721375
+    },
+    {
+      "action": "second inclined, completed",
+      "removedVoxels": 50,
+      "detachedPieces": 1,
+      "detachedVoxels": 29,
+      "sectionFibres": { "all": 65, "intact": 15, "affected": 50 },
+      "remainingDataSha256": "6a319ba6246586087bcf38efe401bf6796b419d0df35b4524abf30fa47f04742",
+      "detachedDataSha256": "02e97d1ad14b81e0afd7e56d99b5d2aac21d34811062a5a4d27277392fc91033",
+      "carveMs": 0.297292,
+      "breakLooseMs": 15.495791,
+      "remeshMs": 0.024875
+    }
+  ],
+  "measurementLimits": "One Node.js 24.21.0 run on this Mac, including JIT effects. Durations are CPU-side wall time for individual calls, not frame pauses or GPU time. The final breakLoose call builds both meshes internally."
+}
