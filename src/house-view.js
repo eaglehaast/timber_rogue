@@ -16,6 +16,8 @@ import { planBanya, buildBanya } from './banya.js';
 import { planOuthouse, buildOuthouse, outhouseBlocks } from './outhouse.js';
 import { greenhouseSite, greenhouseBlocks, buildGreenhouse } from './greenhouse.js';
 import { planShed, buildShed, onShedFloor, shedBlocks, shedDeck } from './shed.js';
+import { planGarage, buildGarage, garageBlocks, garageCorners, garageIntersects, GARAGE_COLORS, GARAGE_VARIANTS, GAME_GARAGE } from './garage.js';
+import { buildGaragePower } from './garage-power.js';
 import { planField, buildField } from './field.js';
 import { shapeGround, height, normal } from './terrain.js';
 import { makeWorld, makeMeadow, RINGS } from './world.js';
@@ -49,6 +51,16 @@ const PALISADE = [1.5, 2.5], ASIDE = 5;
 const MEADOW = YARD.w; // ширина участка с вертикальными пучками
 const GROUND = 2 * RINGS.far[1]; // плоская земля до кольца панорамы во всех направлениях
 let house = null, yard = null, layout = null;
+let garage = null, garageColor = GAME_GARAGE.color, garageVariant = GAME_GARAGE.variant;
+let garageSeed = 1;
+if (mode === 'fly') {
+  try {
+    const saved = localStorage.getItem('garage-finish');
+    if (saved === 'original' || Object.hasOwn(GARAGE_COLORS, saved)) garageColor = saved;
+    const variant = localStorage.getItem('garage-variant');
+    if (Object.hasOwn(GARAGE_VARIANTS, variant)) garageVariant = variant;
+  } catch {}
+}
 const treePlots = MAPLES.map((tree) => ({ ...tree }));
 const animated = [];
 const label = document.getElementById('seed');
@@ -59,6 +71,7 @@ async function rebuild(seed) {
   if (current !== revision) return;
   if (game.active && mode === 'fly') toggleWalk();
   if (house) {
+    garage?.dispose();
     scene.remove(house, yard);
     for (const part of [house, yard]) part.traverse((o) => o.geometry?.dispose());
   }
@@ -80,6 +93,17 @@ async function rebuild(seed) {
   const banyaSite = planBanya(seed, river, -door);
   const outhouse = planOuthouse({ seed, yardWidth: YARD.w, street: fence, river });
   const shed = planShed(YARD.w);
+  const garageHome = planGarage(YARD.w, { ...at, w: plan.w + 2 * R, d: plan.d + 2 * R });
+  const garageSite = { ...garageHome };
+  if (mode === 'fly') {
+    try {
+      const saved = JSON.parse(localStorage.getItem(`garage-placement-v2-${seed}`));
+      if (saved && ['x', 'z', 'angle'].every(key => Number.isFinite(saved[key]))) {
+        const candidate = { ...garageSite, x: saved.x, z: saved.z, angle: saved.angle };
+        if (!garagePlacementProblem(candidate, { pad, woodPad, banya: banyaSite, river, outhouse, shed })) Object.assign(garageSite, candidate);
+      }
+    } catch {}
+  }
   const shape = (trees) => shapeGround(seed, [pad, woodPad, banyaSite.pad, outhouse.pad, shed, greenhouseSite, ...trees], YARD.w, YARD.d,
     { dug: (x, z) => road.dug(x, z) + land.dug(x, z) + river.dug(x, z), calm: river.calm, rows: [...road.rows, ...river.rows] });
   perf.measure('terrain', () => shape(MAPLES));
@@ -119,12 +143,13 @@ async function rebuild(seed) {
   };
   let pier = planPier(river, seed), paths = makePaths(pier);
   const inside = (x, z, c, w, d) => Math.abs(x - c.x) < w / 2 && Math.abs(z - c.z) < d / 2;
-  const fitted = fitTreePlots(MAPLES, (x, z, r) => paths.blocks(x, z, r) || greenhouseBlocks(x, z, r), (x, z, r) =>
+  const fitted = fitTreePlots(MAPLES, (x, z, r) => paths.blocks(x, z, r) || greenhouseBlocks(x, z, r)
+    || garageBlocks(garageSite, x, z, r + 1.2), (x, z, r) =>
     Math.abs(x) + r >= YARD.w / 2 || z + r >= fence || z - r <= river.brow(x) + 0.5
     || inside(x, z, pad, pad.w + 2 * r, pad.d + 2 * r)
     || inside(x, z, woodPad, woodPad.w + 2 * r, woodPad.d + 2 * r)
     || inside(x, z, banyaSite.pad, banyaSite.pad.w + 2 * r + 3.3, banyaSite.pad.d + 2 * r + 3.3)
-    || outhouseBlocks(outhouse, x, z, r) || onShedFloor(shed, x, z, r));
+    || outhouseBlocks(outhouse, x, z, r) || onShedFloor(shed, x, z, r) || garageBlocks(garageSite, x, z, r + 1.2));
   treePlots.splice(0, treePlots.length, ...fitted);
   if (fitted.some((tree, i) => tree.x !== MAPLES[i].x || tree.z !== MAPLES[i].z)) {
     perf.measure('terrain', () => shape(treePlots));
@@ -150,6 +175,9 @@ async function rebuild(seed) {
     { trodden: (x, z) => Math.max(road.trodden(x, z), river.trodden(x, z), paths.trodden(x, z)), lush: land.lush,
       exclude: (x, z, radius) => paths.blocks(x, z, radius) || outhouseBlocks(outhouse, x, z, radius)
         || onShedFloor(shed, x, z, radius + 0.1) || greenhouseBlocks(x, z, radius + 0.1) }));
+  garage = buildGarage(garageSite, garageVariant);
+  garage.setColor(garageColor);
+  const garagePower = buildGaragePower(power, garage);
   yard = perf.measure('yard', () => new THREE.Group().add(meadow,
     perf.measure('fence', () => makeFence({ open: river.shore })),
     ...perf.measure('utilities', () => [buildGas(gas), buildPower(power)]),
@@ -157,9 +185,11 @@ async function rebuild(seed) {
     perf.measure('land', () => buildLand(land, plantBirches(GROVE_SETTINGS.depth, GROVE_SETTINGS.treeDensity)).add(
       prepareGroveFloor(seed, meadow.children[0])(NO_GRASS ? { ...GROVE_SETTINGS, grassDensity: 0 } : GROVE_SETTINGS))),
     ...perf.measure('river', () => [buildRiver(river, MEADOW), buildPier(pier)]),
-    banya.group, banya.dock, banya.powerLine, buildOuthouse(outhouse), buildShed(shed, seed), buildGreenhouse(seed),
+    banya.group, banya.dock, banya.powerLine, buildOuthouse(outhouse), buildShed(shed, seed), buildGreenhouse(seed), garage.group, garagePower,
     perf.measure('field', () => buildField(field)), perf.measure('paths', () => paths.build())));
-  layout = { at, gas, power, road, pier, pad, river, paths, banya, treePlots, forecourt, outhouse, shed, greenhouse: greenhouseSite };
+  layout = { at, gas, power, road, pier, pad, woodPad, river, paths, banya, banyaSite, treePlots, forecourt, outhouse, shed, greenhouse: greenhouseSite, garage: garageSite, garageHome, garagePower };
+  garageSeed = seed;
+  showGaragePlacement();
   scene.add(house, yard);
   animated.length = 0;
   for (const group of [house, yard]) group.traverse(part => { if (part.tick) animated.push(part); });
@@ -177,6 +207,116 @@ async function rebuild(seed) {
 
 // Камера на сфере вокруг точки над серединой дома: yaw — вокруг, pitch — вверх, dist — расстояние.
 const view = { yaw: 0.7, pitch: 0.24, dist: 21, target: new THREE.Vector3() };
+const garageControls = document.querySelector('#garage-controls'), garageSelect = document.querySelector('#garage-color');
+function updateGaragePower() {
+  yard.remove(layout.garagePower);
+  layout.garagePower.traverse(part => part.geometry?.dispose());
+  layout.garagePower = buildGaragePower(layout.power, garage);
+  yard.add(layout.garagePower);
+}
+const garageVariants = document.querySelector('#garage-variant'), garageDescription = document.querySelector('#garage-description');
+for (const [name, { label }] of Object.entries(GARAGE_VARIANTS)) garageVariants.add(new Option(label, name));
+garageVariants.value = garageVariant;
+garageDescription.textContent = GARAGE_VARIANTS[garageVariant].description;
+garageVariants.addEventListener('change', () => {
+  garageVariant = garageVariants.value;
+  const previous = garage;
+  garage = buildGarage(layout.garage, garageVariant);
+  garage.setColor(garageColor);
+  yard.remove(previous.group);
+  yard.add(garage.group);
+  previous.dispose();
+  updateGaragePower();
+  garageDescription.textContent = GARAGE_VARIANTS[garageVariant].description;
+  try { localStorage.setItem('garage-variant', garageVariant); } catch {}
+});
+garageSelect.add(new Option('Цвет варианта', 'original'));
+for (const [name, { label }] of Object.entries(GARAGE_COLORS)) garageSelect.add(new Option(label, name));
+garageSelect.value = garageColor;
+garageSelect.addEventListener('change', () => {
+  garageColor = garageSelect.value;
+  garage.setColor(garageColor);
+  try { localStorage.setItem('garage-finish', garageColor); } catch {}
+});
+const garageView = document.querySelector('#garage-view');
+const garagePlacement = document.querySelector('#garage-position-panel');
+garagePlacement.hidden = mode !== 'fly';
+const garageLeft = document.querySelector('#garage-left'), garageStreet = document.querySelector('#garage-street');
+const garageAngle = document.querySelector('#garage-angle'), garageStatus = document.querySelector('#garage-position-status');
+const placementInputs = [garageLeft, garageStreet, garageAngle];
+function showGaragePlacement() {
+  const site = layout.garage;
+  garageLeft.value = (site.x + YARD.w / 2).toFixed(1);
+  garageStreet.value = (YARD.d / 2 - site.z).toFixed(1);
+  garageAngle.value = THREE.MathUtils.radToDeg(site.angle).toFixed(0);
+  garageStatus.textContent = '';
+  showPlacementValues();
+}
+function showPlacementValues() {
+  for (const input of placementInputs) {
+    const value = new Intl.NumberFormat('ru-RU', { maximumFractionDigits: 1 }).format(input.valueAsNumber);
+    document.querySelector(`output[for="${input.id}"]`).value = value + (input === garageAngle ? '°' : ' м');
+  }
+}
+function garagePlacementProblem(site, context) {
+  const corners = garageCorners(site, 0.18);
+  if (corners.some(point => Math.abs(point.x) > YARD.w / 2 - 0.1 || point.z > YARD.d / 2 - 0.1)) return 'Гараж выходит за забор';
+  if (corners.some(point => point.z < context.river.brow(point.x) + 0.6)) return 'Здесь начинается берег реки';
+  const buildings = [[context.pad, 'дом'], [context.woodPad, 'площадка с дровами'],
+    [context.banya.pad, 'баня'], [context.outhouse.pad, 'туалет'], [context.shed, 'сарай'], [greenhouseSite, 'теплица']];
+  for (const [building, name] of buildings) {
+    if (garageIntersects(site, building, 0.25)) return `Мешает ${name}`;
+  }
+  if (context.treePlots?.some(tree => garageBlocks(site, tree.x, tree.z, 2 * tree.r + 0.65))) return 'На этом месте растёт дерево';
+  if (context.paths) {
+    for (let across = 0; across <= 1; across += 0.1) {
+      for (let depth = 0; depth <= 1; depth += 0.1) {
+        const localX = (across - 0.5) * site.w, localZ = (depth - 0.5) * site.d;
+        const x = site.x + Math.cos(site.angle) * localX + Math.sin(site.angle) * localZ;
+        const z = site.z - Math.sin(site.angle) * localX + Math.cos(site.angle) * localZ;
+        if (context.paths.blocks(x, z, 0.1)) return 'На этом месте проходит дорожка';
+      }
+    }
+  }
+  return '';
+}
+function moveGarage(site = { ...layout.garage, x: garageLeft.valueAsNumber - YARD.w / 2,
+  z: YARD.d / 2 - garageStreet.valueAsNumber, angle: THREE.MathUtils.degToRad(garageAngle.valueAsNumber) }) {
+  showPlacementValues();
+  if (game.active) {
+    garageStatus.textContent = 'Для расстановки переключись в облёт';
+    return;
+  }
+  const problem = garagePlacementProblem(site, { ...layout, banya: layout.banyaSite });
+  if (problem) {
+    garageStatus.textContent = problem;
+    return;
+  }
+  Object.assign(layout.garage, site);
+  garage.place(site);
+  updateGaragePower();
+  try {
+    localStorage.setItem(`garage-placement-v2-${garageSeed}`, JSON.stringify({ x: site.x, z: site.z, angle: site.angle }));
+    garageStatus.textContent = 'Положение сохранено';
+  } catch {
+    garageStatus.textContent = 'Положение изменено. Браузер не разрешил сохранить его';
+  }
+}
+for (const input of placementInputs) input.addEventListener('input', () => moveGarage());
+document.querySelector('#garage-align').addEventListener('click', () => {
+  moveGarage(layout.garageHome);
+  const message = garageStatus.textContent;
+  showGaragePlacement();
+  garageStatus.textContent = message;
+});
+garageView.hidden = mode !== 'fly';
+garageView.addEventListener('click', () => {
+  if (game.active) toggleWalk();
+  const site = layout.garage;
+  view.target.set(site.x, height(site.x, site.z) + 1.3, site.z);
+  Object.assign(view, { yaw: site.angle + 0.38, pitch: 0.26, dist: 11 });
+  garageView.blur();
+});
 // Земля или настил мостков. Пешком за боковой и передний заборы не выйти, в реку тоже.
 const deck = (x, z) => Math.max(layout.pier.deck(x, z), layout.banya.deck(x, z), shedDeck(layout.shed, x, z));
 const ground = (x, z) => Math.max(height(x, z), deck(x, z));
@@ -185,7 +325,8 @@ function walkable(x, z) {
   const { pad, pier, river, banya, outhouse } = layout;
   if (Math.abs(x) > YARD.w / 2 - 0.4 || z > YARD.d / 2 - 0.4) return false;
   if (Math.abs(x - pad.x) < pad.w / 2 + 0.35 && Math.abs(z - pad.z) < pad.d / 2 + 0.35) return false;
-  if (banya.blocks(x, z) || outhouseBlocks(outhouse, x, z, 0.35) || shedBlocks(layout.shed, x, z, 0.35) || greenhouseBlocks(x, z, 0.35)) return false;
+  if (banya.blocks(x, z) || outhouseBlocks(outhouse, x, z, 0.35) || shedBlocks(layout.shed, x, z, 0.35)
+    || greenhouseBlocks(x, z, 0.35) || garageBlocks(layout.garage, x, z, 0.35)) return false;
   return pier.deck(x, z) > -Infinity || banya.deck(x, z) > -Infinity || (z >= river.shore(x) && height(x, z) >= river.level(x));
 }
 const crownTrial = new URLSearchParams(location.search).get('canopy') === 'paper';
@@ -244,6 +385,7 @@ if (mode === 'fly') {
   document.querySelector('#another').addEventListener('click', another);
   walkButton.addEventListener('click', () => { toggleWalk(); walkButton.blur(); });
   addEventListener('keydown', e => {
+    if (e.target instanceof HTMLElement && e.target.closest('input, select, textarea')) return;
     if (walkButton.disabled) return;
     if (e.code === 'KeyF' && !e.repeat) toggleWalk();
     else if (!game.active) {
@@ -345,6 +487,7 @@ export async function startYard() {
   await perf.measureAsync('compile', () => renderer.compileAsync(scene, camera));
   perf.measure('first', () => frame(performance.now()));
   walkButton.disabled = false;
+  garageControls.hidden = mode !== 'fly';
   renderer.setAnimationLoop(frame);
   window.stand = { view, rebuild, renderer, scene, game, get layout() { return layout; } };
 }

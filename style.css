@@ -73,6 +73,20 @@ body.touch .desktop-only, body:not(.touch) .touch-only { display: none; }
 #flight a { color: #efe7d3; text-underline-offset: 3px; }
 #flight button { margin-top: 5px; }
 #flight.walking :is(a,#seed,#keys,#another) { display: none; }
+#garage-controls { position: absolute; z-index: 3; top: 8px; left: 8px; max-width: calc(100% - 16px); font-size: 13px; }
+#garage-controls summary { width: auto; height: auto; padding: 6px 11px; background: #243229ed; }
+body[data-mode="game"] #garage-controls, body:has(#flight.walking) #garage-controls { left: auto; right: 8px; top: 42px; }
+.garage-options { display: grid; gap: 7px; width: min(260px, calc(100cqw - 16px)); max-height: calc(100cqh - 85px); overflow: auto; margin-top: 4px; padding: 12px; background: #243229f5; border: 1px solid var(--line); border-radius: 4px; }
+#garage-placement { display: grid; grid-template-columns: 1fr auto; gap: 5px; padding: 8px 0 0; margin: 5px 0 0; border: 0; border-top: 1px solid var(--line); }
+#garage-placement legend, #garage-placement p, #garage-placement input, #garage-align, #garage-position-status { grid-column: 1 / -1; }
+#garage-description { margin: 0 0 3px; font-size: 12px; line-height: 1.4; color: #d4cebc; }
+#garage-position-panel > summary { padding: 6px 0; background: transparent; }
+#garage-placement legend { padding: 6px 0 0; }
+#garage-placement p { margin: 0 0 5px; font-size: 11px; color: #ccc5b1; }
+#garage-placement input { width: 100%; margin: 0 0 6px; accent-color: #d2bd8f; }
+#garage-placement output { font-variant-numeric: tabular-nums; }
+#garage-position-status { font-size: 12px; color: #e2d4af; }
+.garage-options select { width: 100%; padding: 6px; color: var(--paper); background: #1e2b23; border: 1px solid var(--line); border-radius: 4px; }
 #loading { inset: 0; display: grid; align-content: center; justify-items: center; gap: 12px; background: #243228; }
 #loading a { color: var(--paper); text-underline-offset: 3px; }
 #performance { position: absolute; z-index: 4; top: 5px; right: 5px; max-width: min(360px, 85%); color: #fff3dc; font: 11px/1.35 system-ui, sans-serif; background: #19251fec; border: 1px solid #bfc3ad70; border-radius: 4px; }

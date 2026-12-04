@@ -24,6 +24,37 @@
 
 Между левым клёном и баней, вдоль бокового забора, стоит низкий дощатый сарай. Со двора видны двустворчатые ворота и открытый навес со штабелем досок. Под навес можно зайти. От тропы к бане ответвляется дорожка из плитняка: у сарая она расширяется и переходит в мощёную площадку вдоль всего фасада, перед воротами и навесом.
 
+Слева от дома стоит железный гараж 3,8 × 6 м. Зазор от стены гаража до левого забора равен зазору до стены дома. Ближняя к улице стена гаража выровнена по стене дома; свесы крыш в эти расстояния не входят. Выбранная посадка общая для всех вариантов и при переключении не меняется.
+
+Выбранный основной гараж — «Старый арочный», цвет «Выцветшая охра». В меню «Гараж» остаются три самостоятельные модели для сравнения:
+
+- «Низкий сварной»: пологая двускатная крыша, широкие ворота со срезанными верхними углами и выцветшая суриковая краска.
+- «Гараж-мастерская»: односкатная крыша, оцинкованное железо, асимметричные створки, встроенная калитка и небольшое боковое окно.
+- «Старый арочный»: округлая крыша, тёплая выцветшая эмаль, сборные листы с редкими болтами и небольшая ремонтная вставка.
+
+Листы слегка поведены, ворота утоплены в проём, торцы загнуты и дают тонкий блик. Загиб кровли с возвратом к стене закрывает просвет под крышей; над воротами лист и внутренний притвор перекрывают щель. У железа мягкий блеск и акварельная фактура, ржавчина только в небольших сколах и потёках. Вентиляционные прорези, наружные рёбра вдоль низа и бетонный фундамент отсутствуют. Общие детали: отдельные кирпичные опоры, приварные цилиндрические петли, гнутые круглые ручки и навесной замок. Фурнитура почти чёрная, с фактурой многократно нанесённой тёмной охры. У замка две отдельные проушины с настоящими отверстиями, через оба проходит дужка; общей планки нет. Ворота и калитка закрыты.
+
+От существующего электрического ввода дома к гаражу протянут чёрный кабель с небольшим провисом. На гараже — короткий боковой кронштейн, коричневый изолятор и капельная петля перед вводом под свесом. Кабель и крепления перестраиваются при смене модели, перемещении и повороте гаража; исходное положение и рельеф двора остаются прежними.
+
+В обычной игре закреплены «Старый арочный», «Выцветшая охра» и выравнивание по дому. Внутрь закрытого гаража пройти нельзя, проходы снаружи остаются свободными. Настройки стенда и старые сохранения расстановки не меняют игровой гараж.
+
+В облёте выбор модели и цвета сохраняется на этом устройстве. «Цвет варианта» показывает авторскую отделку; четыре дополнительных цвета позволяют перекрасить любую модель. «К гаражу» даёт общий ракурс со стороны огорода, не изнутри дома. Положение убрано в сворачиваемый раздел: два расстояния до середины гаража и поворот. Оно сохраняется отдельно для каждого двора. «Выровнять по дому» восстанавливает равные зазоры и общий отступ от улицы. При перемещении кирпичные опоры подстраиваются под землю; сообщение показывает, если мешает забор, постройка, дерево, дорожка или берег.
+
+<details>
+<summary>Референсы и рисунок железа</summary>
+
+Фотографии: [гладкий сварной гараж](https://garmet.pp.ua/img/f_garazh_metallicheskij_1.JPG), [старый гаражный ряд](https://novate.ru/files/u17117/sovetskiy-garazh.jpg), [каталог реальных сборных гаражей](https://krasnypress.ru/photogallery/garazhi-sbornye-metallicheskie/garazhi-3-6/). Арочная версия — художественный вариант в том же материале, а не копия конкретного здания с фотографии.
+
+Замок: [две угловые проушины](https://keytomsk.ru/product/petli-zakalennye-stal-nye-pointlock-6746-uglovye), [навесные замки Apecs](https://apecs.com/catalog/navesnye-zamki-obshchego-naznacheniya/). В игре использована простая приварная конструкция без крепёжных винтов и общей поперечной планки.
+
+Картинка [garage-finishes.png](assets/textures/garage-finishes.png) создана встроенным ImageGen: три отделки в одном листе. Для игры подготовлена уменьшенная копия в каталоге half. Геометрия и материал гаража используют только выбранную отделку; остальные модели не строятся одновременно.
+
+Задание генератору
+
+> Use case: stylized-concept. Asset type: production material texture atlas for a watercolor Russian village game, NOT a concept drawing. A square image split into exactly THREE EQUAL VERTICAL COLUMNS, no gutters or outlines between columns. Each column is a completely flat front-facing painted sheet steel surface filling that column from top to bottom. Left column: aged faded oxblood / red oxide enamel, dusty pink-red brush washes with subtle desaturated mauve steel undertones. Middle column: old galvanized zinc, pearl silver and muted blue-grey, soft broad irregular hand brushed crystalline washes with pale sky reflections baked only very gently, still diffuse and evenly lit. Right column: faded warm straw / sage enamel, soft muted yellow ochre green-grey watercolor washes. All three are unmistakably solid old painted METAL with rich restrained large watercolor pigment variation, faint short scratches, tiny chips concentrated at sparse pinpoints and delicate rusty runoff trails, rust below THREE PERCENT coverage; 95 percent intact paint. Gentle rubbed highlights, soft grimy sediment near the very bottom of each column. No big rust islands, no patchy camouflage, no torn paper, no paper background, no peeling sheets, no geometric ribs, no corrugation, no rivets, no doors, no seams, no frames, no objects, no labels, no text. Do not draw three garages, only their surface materials in three equally wide rectangles. Each column seamlessly repeats horizontally and vertically within itself. Beautiful original hand-painted watercolor game art, medium scale readable brushwork rather than photographic noise, subtle fine surface grain. 1536 by 1536.
+
+</details>
+
 В глубине двора, между средним клёном и тропой к причалу, стоит старая стеклянная теплица. Её дверь обращена к тропе на причал. С этой тропы короткое ответвление из плитняка ведёт прямо к порогу. Теплицу можно обойти и заглянуть с торца или сбоку. За дверью видны кирпичная дорожка между грядками и эмалированная кружка на полке. Под выпавшим стеклом на дальней грядке выросла крапива. Вход для игрока закрыт.
 
 В меню «Стенды» на компьютере есть «Примерка пилы». Выбери шину 30 или 70 см и удерживай кнопку газа или пробел. Палец утапливает жёлтый курок, цепь идёт по шине. Отпусти газ, и цепь за полсекунды остановится. «Крупно» показывает хват и звенья вблизи, «Во дворе» — пилу в игровом масштабе на рисунке двора.
