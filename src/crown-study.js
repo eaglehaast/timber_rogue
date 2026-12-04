@@ -53,6 +53,27 @@ function groupedSway(shader, flutter) {
       transformed = bendPivot + bendTurn(transformed - bendPivot, bendAxis, bendAngle);`);
 }
 
+export function makeGroupedMaterials(folded, selectModel) {
+  const make = far => {
+    const material = folded.clone();
+    material.onBeforeCompile = shader => {
+      folded.onBeforeCompile(shader);
+      selectModel(shader);
+      if (far) groupedSway(shader, true);
+    };
+    material.customProgramCacheKey = () => folded.customProgramCacheKey() + (far ? '-grouped-far' : '-grouped-near');
+    const depth = new THREE.MeshDepthMaterial({depthPacking:THREE.RGBADepthPacking,
+      map:folded.map, alphaTest:folded.alphaTest, side:THREE.DoubleSide});
+    depth.onBeforeCompile = shader => {
+      selectModel(shader);
+      if (far) groupedSway(shader, false);
+    };
+    depth.customProgramCacheKey = () => far ? 'grouped-depth-far' : 'grouped-depth-near';
+    return { material, depth };
+  };
+  return { near: make(false), far: make(true) };
+}
+
 export function makeGroupedBatch(sources, geometry, material, depthMaterial) {
   const count = sources.reduce((sum, source) => sum + source.mesh.count, 0);
   if (!count) return null;
@@ -184,7 +205,7 @@ export async function crownStudy(fixedMode,sample,axisPlacements) {
     };
     materials[style] = material;
   }
-  let groupedDepth, groupedBounds;
+  let groupedDepth, farGrouped, groupedBounds;
   if (shoots.folded) {
     // Все формы имеют одинаковые индексы. Номер побега выбирает его вершины и рисунок.
     const corners = shoots.folded[0].attributes.position.count;
@@ -202,18 +223,10 @@ export async function crownStudy(fixedMode,sample,axisPlacements) {
       shader.vertexShader = declarations + shader.vertexShader.replace('void main() {',
         `void main() {\nint corner = int(shootModel)*${corners} + gl_VertexID;\n${lookup}`);
     }
-    materials.grouped = materials.folded.clone();
-    materials.grouped.onBeforeCompile = shader => {
-      materials.folded.onBeforeCompile(shader);
-      selectModel(shader);
-      groupedSway(shader, true);
-    };
-    groupedDepth = new THREE.MeshDepthMaterial({depthPacking:THREE.RGBADepthPacking,
-      map:materials.folded.map, alphaTest:materials.folded.alphaTest, side:THREE.DoubleSide});
-    groupedDepth.onBeforeCompile = shader => {
-      selectModel(shader);
-      groupedSway(shader, false);
-    };
+    const grouped = makeGroupedMaterials(materials.folded, selectModel);
+    materials.grouped = grouped.near.material;
+    groupedDepth = grouped.near.depth;
+    farGrouped = grouped.far;
     const box = new THREE.Box3();
     for (const shape of shoots.folded) {
       shape.computeBoundingBox();
@@ -327,8 +340,12 @@ export async function crownStudy(fixedMode,sample,axisPlacements) {
       const texture = await leafTexture(file);
       if (current !== request) return;
       if (materials[mode].map.channel !== texture.channel) materials[mode].needsUpdate = true;
+      if (mode === 'grouped' && farGrouped.material.map.channel !== texture.channel) farGrouped.material.needsUpdate = true;
       materials[mode].map = materials[mode].emissiveMap = texture;
-      if (mode === 'grouped') groupedDepth.map = texture;
+      if (mode === 'grouped') {
+        groupedDepth.map = farGrouped.depth.map = texture;
+        farGrouped.material.map = farGrouped.material.emissiveMap = texture;
+      }
       if (!yard) status.textContent = 'Кора · Бумажные пластины';
     }
     if (!yard) {
@@ -360,7 +377,7 @@ export async function crownStudy(fixedMode,sample,axisPlacements) {
       farSignature = signature;
       if (sources.length) {
         if (!scene) throw new Error('crownStudy: для дальней grouped-кроны нужна сцена');
-        farBatch = makeGroupedBatch(sources, shoots.folded[0], materials.grouped, groupedDepth);
+        farBatch = makeGroupedBatch(sources, shoots.folded[0], farGrouped.material, farGrouped.depth);
         scene.add(farBatch);
       }
     }
