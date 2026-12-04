@@ -2,7 +2,7 @@ import * as THREE from 'three';
 import { weathered } from './attic.js';
 import { merge, tiles } from './surface.js';
 import { height } from './terrain.js';
-import { nettleTufts } from './grass.js';
+import { nettleTufts } from './meadow-plants.js';
 import { generator } from './random.js';
 
 // В модели дверь на +z. Во дворе этот торец повёрнут на +x, к тропе на причал.

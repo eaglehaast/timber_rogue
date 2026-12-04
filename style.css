@@ -12,7 +12,7 @@ button:hover, .file-button:hover, #utility a:hover, summary:hover { border-color
 #desk { width: 100%; height: 100%; height: 100dvh; display: grid; padding: env(safe-area-inset-top) env(safe-area-inset-right) env(safe-area-inset-bottom) env(safe-area-inset-left); }
 #room { min-width: 0; min-height: 0; display: grid; place-items: center; container-type: size; }
 #stage { position: relative; isolation: isolate; overflow: hidden; width: min(800px, 100cqw, calc(100cqh * 800 / 460)); aspect-ratio: 800 / 460; background: #222f28; box-shadow: 0 12px 64px #0006; user-select: none; }
-body[data-mode="fly"] #stage { width: 100%; height: 100%; aspect-ratio: auto; }
+body:is([data-mode="fly"], [data-mode="river"]) #stage { width: 100%; height: 100%; aspect-ratio: auto; }
 #scene { display: block; width: 100%; height: 100%; touch-action: none; }
 #hud { position: absolute; width: 800px; height: 460px; left: 50%; top: 50%; transform: translate(-50%, -50%) scale(var(--hud-scale, 1)); pointer-events: none; }
 .hud-object { position: absolute; margin: 0; color: #fff8e8; touch-action: none; transform-origin: center; }
@@ -186,4 +186,30 @@ body[data-mode="fall"] :is(#back,#regrow) { display: none; }
   .fall-dock { bottom: 6px; padding: 6px 8px; }
   .fall-keys { display: none; }
   .fall-report { top: 8px; }
+}
+
+body[data-mode="river"] #scene { cursor: grab; }
+body[data-mode="river"] #scene:active { cursor: grabbing; }
+body[data-mode="river"] #scene:focus-visible { outline-offset: -3px; }
+#river-controls { position: absolute; inset: 14px; z-index: 2; pointer-events: none; font-size: 13px; }
+#river-controls > a, #river-water-options, .river-view-options { position: absolute; }
+#river-controls > a, .river-options button { min-height: 36px; padding: 7px 11px; border-radius: 5px; pointer-events: auto; }
+#river-controls > a { top: 0; left: 0; display: grid; place-items: center; color: var(--paper); border: 1px solid var(--line); background: #202e25f0; text-decoration: none; }
+#river-controls > a:hover { border-color: #dbdcc8; }
+.river-options { display: flex; gap: 4px; padding: 4px; border: 1px solid var(--line); border-radius: 7px; background: #202e25f0; }
+.river-options button { border-color: transparent; background: transparent; white-space: nowrap; }
+.river-options button:hover { border-color: #c9ccb5; }
+.river-options button[aria-pressed="true"] { background: #e6dbb9; border-color: #e6dbb9; color: #202e25; }
+#river-water-options { top: 0; right: 0; width: min(246px, 100% - 96px); padding: 10px; border: 1px solid var(--line); border-radius: 7px; background: #202e25f5; pointer-events: auto; }
+#river-water-style { display: block; width: 100%; min-height: 36px; margin-top: 4px; padding: 5px 7px; border: 1px solid var(--line); border-radius: 4px; background: #2c3b30; color: var(--paper); }
+#river-water-settings { display: grid; gap: 6px; margin-top: 10px; padding-top: 8px; border-top: 1px solid var(--line); }
+.river-setting { display: grid; grid-template-columns: 1fr auto; gap: 1px 7px; align-items: center; }
+.river-setting output { color: #e0d5b9; font-variant-numeric: tabular-nums; }
+.river-setting input { grid-column: 1 / -1; width: 100%; height: 23px; margin: 0; accent-color: #dbc995; cursor: pointer; }
+#river-reset-water { justify-self: start; padding: 4px 8px; }
+.river-view-options { bottom: 0; left: 0; }
+#river-keys { margin: 5px 0 0; padding: 4px 7px; width: fit-content; color: var(--paper); border-radius: 4px; background: #202e25e8; }
+@media (max-width: 360px) {
+  #river-controls { inset: 8px; }
+  #river-controls > a, .river-options button { padding-inline: 7px; }
 }
