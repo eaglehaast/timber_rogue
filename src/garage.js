@@ -36,6 +36,14 @@ export function planGarage(yardWidth, house) {
   };
 }
 
+// Вход и прямой подход к нему поворачиваются вместе с воротами.
+export function garageEntrance(site, variantName = GAME_GARAGE.variant) {
+  const front = distance => ({ x: site.x + Math.sin(site.angle) * distance,
+    z: site.z + Math.cos(site.angle) * distance });
+  return { ...front(DEPTH / 2), guide: front(DEPTH / 2 + 1.6),
+    width: GARAGE_VARIANTS[variantName].doorWidth };
+}
+
 export function garageBlocks(site, x, z, margin = 0) {
   const cosine = Math.cos(site.angle), sine = Math.sin(site.angle);
   const localX = cosine * (x - site.x) - sine * (z - site.z);
