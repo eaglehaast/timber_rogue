@@ -7,7 +7,7 @@ export function fitTreePlots(plots, pathBlocked, siteBlocked) {
   const result = plots.map((plot) => ({ ...plot }));
   for (let i = 0; i < result.length; i++) {
     const original = plots[i], radius = 2 * original.r + 0.5;
-    if (!pathBlocked(original.x, original.z, radius)) continue;
+    if (!pathBlocked(original.x, original.z, radius) && !siteBlocked(original.x, original.z, radius)) continue;
     let found = null;
     for (let distance = 0.25; distance <= 40 && !found; distance += 0.25) {
       const count = Math.ceil(2 * Math.PI * distance / 0.25);
@@ -20,7 +20,7 @@ export function fitTreePlots(plots, pathBlocked, siteBlocked) {
         break;
       }
     }
-    if (!found) throw new Error('Не удалось разместить дерево вдали от тропы');
+    if (!found) throw new Error('Не удалось разместить дерево вне троп и занятых площадок');
     result[i] = found;
   }
   return result;

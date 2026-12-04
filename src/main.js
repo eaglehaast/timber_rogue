@@ -27,6 +27,7 @@ import { advanceLadderClimb, buildLadder, findLadderPlacement, LADDER_ATTACH_HEI
 import { createWinch, findWinchTarget } from './winch.js';
 import { glueMaple, mergeStillLeaves } from './still-maple.js';
 import { captureFellingAttempt, failedAttemptMatches, restoreFellingAttempt } from './felling-rollback.js';
+import { mapleYardOptions } from './maple-yard-options.js';
 
 let woodyard = null;
 let stillLeaves = null, stillLeavesDirty = false;
@@ -34,10 +35,10 @@ let fellingAttempt = null;
 // Где игрок появляется при выборе «Игра» — задаёт house-view.js: у ворот, с внутренней стороны двора.
 let spawnPoint = null;
 
-// Три клёна за домом. r — радиус ствола выше корневых наплывов.
-// ?maples=N — N клёнов рядами за домом (для замеров участка, где их 30–40): первые три — те же.
-const mixedPlanting = new URLSearchParams(location.search).get('planting') === 'library';
-export const MAPLES = maplePlots(new URLSearchParams(location.search).get('maples'));
+// r — радиус ствола выше корневых наплывов. Параметры стендов и явных опытов сохраняют прежние значения.
+export const mapleYard = mapleYardOptions(location.search, screenMode);
+const mixedPlanting = mapleYard.planting === 'library';
+export const MAPLES = maplePlots(mapleYard.maples);
 function maplePlots(count) {
   const three = [{ r: 0.1, x: -15, z: -3 }, { r: 0.3, x: 0, z: -3 }, { r: 0.2, x: 15, z: -3 }];
   if (count === null) return three;
