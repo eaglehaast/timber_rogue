@@ -5,13 +5,14 @@
   <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
   <meta name="theme-color" content="#18231f">
   <title>Река · Timber Rogue</title>
-  <link rel="stylesheet" href="style.css?v=river-looks">
+  <link rel="stylesheet" href="style.css?v=river-bed-study">
   <script type="importmap">
     { "imports": {
       "three": "./vendor/three.module.min.js",
       "./src/grass.js": "./src/grass.js?v=river-stand",
       "./src/river-watercolor.js": "./src/river-watercolor.js?v=river-sky",
-      "./src/river.js": "./src/river.js?v=river-sky"
+      "./src/river.js": "./src/river.js?v=river-sand-and-pebbles",
+      "./src/river-bed-material.js": "./src/river-bed-material.js?v=river-sand-and-pebbles"
     } }
   </script>
 </head>
@@ -42,12 +43,22 @@
           </div>
           <button type="button" id="river-reset-water">Сбросить параметры</button>
         </div>
+        <div id="river-bed-options">
+          <label for="river-bed-style">Дно и берег</label>
+          <select id="river-bed-style">
+            <option value="pebbles">Мелкая галька</option>
+            <option value="cobbles">Каменистая отмель</option>
+            <option value="sand" selected>Песок и галечные россыпи</option>
+            <option value="original">Прежнее покрытие</option>
+          </select>
+        </div>
       </div>
       <div class="river-view-options">
         <div class="river-options" role="group" aria-label="Ракурс">
           <button type="button" data-river-view="bank" aria-pressed="true">С берега</button>
           <button type="button" data-river-view="current" aria-pressed="false">Вдоль течения</button>
           <button type="button" data-river-view="high" aria-pressed="false">Сверху</button>
+          <button type="button" data-river-view="pier" aria-pressed="false">С мостков</button>
         </div>
         <p id="river-keys">Зажми и веди мышь, чтобы осмотреться.</p>
       </div>
@@ -57,7 +68,7 @@
   <script type="module">
     const loading = document.querySelector('#loading');
     try {
-      const { startRiverStand } = await import('./src/river-stand.js?v=river-sky');
+      const { startRiverStand } = await import('./src/river-stand.js?v=river-sand-and-pebbles');
       await startRiverStand();
       loading.hidden = true;
     } catch (error) {

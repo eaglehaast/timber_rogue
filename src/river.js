@@ -1,7 +1,8 @@
 import * as THREE from 'three';
 import { generator, smoothNoise } from './random.js';
-import { tiles, soften } from './surface.js';
+import { tiles } from './surface.js';
 import { groundPatch, height } from './terrain.js';
+import { RIVER_BED_MATERIALS } from './river-bed-material.js';
 import { makeGameRiverWater } from './river-watercolor.js';
 import { windUniforms } from './wind.js';
 import { atlas, makeTufts } from './grass.js';
@@ -28,13 +29,8 @@ const GRAZE = 0.8;                                              // на наше
 const REACH = 140;                                              // м: русло в обе стороны от середины двора
 const BAND = { margin: 1, step: 0.1 };                          // м: частая сетка земли у берегов — запас за урез и отмель, шаг рядов
 
-// Дно и голый берег — плитки ChatGPT по 1 × 1 м (tools/river.py): у отмели галька, в русле глина с илом,
-// на подмытом откосе — глина откоса. Ступени blend (surface.js): 0 — галька, 1 — глина дна, 2 — глина откоса.
+// Дно и голый берег — плитки ChatGPT по 1 × 1 м (tools/river.py).
 const BED_TILE = 1, ARC = 0.1;   // м: плитка 1 × 1 м; шаг, которым меряют путь поперёк берега
-const [bankMap, bedMap] = tiles(['assets/textures/river-bank.jpg', 'assets/textures/river-bed.jpg']);
-const bed = soften(new THREE.MeshLambertMaterial({ map: bankMap, vertexColors: true, transparent: true, depthWrite: false, polygonOffset: true, polygonOffsetFactor: -1 }),
-  { contrast: 0.9, saturation: 0.8, scales: [0.13, 0.5], low: [0.92, 0.92, 0.9], high: [1.02, 1.02, 1], cells: [5, 1],
-    blend: { map: bedMap, cells: [5, 2], groups: [5, 5], scale: [1, 1] } });
 // Камни сверху на прозрачном (tools/river.py): плитняк 12–25 см — на отмели и в воде у уреза, окатыши 8–12 см.
 // Камень — выпуклая шапка по овалу картинки, чуть утопленная в дно; край камня вырезает прозрачность картинки.
 const STONES = await (await fetch('assets/textures/river-stones.json')).json();
@@ -192,21 +188,22 @@ export function buildRiver(river, size, { previousWater = false } = {}) {
   patch.setAttribute('uv', new THREE.Float32BufferAttribute(uv, 2));
   patch.setAttribute('color', new THREE.Float32BufferAttribute(color, 4));
   patch.setAttribute('blend', new THREE.Float32BufferAttribute(blend, 1));
-  const floor = new THREE.Mesh(patch, bed);
+  const floor = new THREE.Mesh(patch, RIVER_BED_MATERIALS.sand);
+  floor.name = 'river-bed';
   floor.receiveShadow = true;
   floor.renderOrder = 1;
   if (!NO_GRASS) group.add(makeTufts(SEDGE, Math.round((SEDGE_PER * size * size) / 1000), size, river.sedge, { trodden: river.trodden }));
-  group.add(floor, water(river, previousWater ? flowingWater() : WATER), stones(river));
+  group.add(floor, water(river, previousWater ? flowingWater() : WATER), makeRiverStones(river.stones));
   return group;
 }
 
 // Камни одной геометрией: у каждого шапка из колец вокруг макушки, высота над краем — как у половинки эллипсоида.
-function stones(river) {
+export function makeRiverStones(placements, heightAt = height) {
   const { grid: [cols, rows], aspect } = STONES, { ring } = STONE;
   const pos = [], uv = [], index = [];
-  for (const { x, z, kind, size, turn } of river.stones) {
-    const shape = kind < STONE.flat ? 0 : 1, [lo, hi] = STONE.size[shape], length = lo + size * (hi - lo);   // 0 — плитняк, 1 — окатыш
-    const half = [length / 2, length / 2 / aspect[kind]], tall = length * STONE.tall[shape], y = height(x, z) - STONE.sink * tall;
+  for (const { x, z, kind, size, turn, scale = 1 } of placements) {
+    const shape = kind < STONE.flat ? 0 : 1, [lo, hi] = STONE.size[shape], length = scale * (lo + size * (hi - lo));   // 0 — плитняк, 1 — окатыш
+    const half = [length / 2, length / 2 / aspect[kind]], tall = length * STONE.tall[shape], y = heightAt(x, z) - STONE.sink * tall;
     const cos = Math.cos(turn), sin = Math.sin(turn), u0 = (kind % cols) / cols, v0 = 1 - (Math.floor(kind / cols) + 1) / rows;
     const k = pos.length / 3, at = (i, j) => (i ? k + 1 + (i - 1) * ring + (j % ring) : k);
     for (let i = 0; i <= STONE.rows; i++) {
