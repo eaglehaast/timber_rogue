@@ -1,7 +1,7 @@
 import * as THREE from 'three';
 import { NO_GRASS } from './device.js';
 import { YARD } from './fence.js';
-import { makeGround, makeTufts, noise } from './grass.js';
+import { makeGround, makeTufts, makeTuftsInSteps, noise } from './grass.js';
 import { grassTufts, mugwortTufts, nettleTufts, tansyTufts, dandelionTufts, cloverTufts, yarrowTufts } from './meadow-plants.js';
 
 export { makeWorld, RINGS } from './world-light.js';
@@ -32,4 +32,20 @@ export function makeMeadow(grass, size, ground = 200, { trodden = () => 0, lush 
   return meadow.add(...PLANTS.map(([atlas, perThousand, kind, tall, rich]) => makeTufts(atlas,
     Math.round(perThousand * size * size / 1000), size,
     (x, z) => grass(x, z) * kind(x, z) * (1 + rich * lush(x, z)) * (tall ? 1 - trodden(x, z) : 1), { trodden, lush, exclude })));
+}
+
+export async function makeMeadowInSteps(grass, size, ground, { trodden, lush, exclude }, progress) {
+  const meadow = new THREE.Group().add(makeGround(ground));
+  if (NO_GRASS) return meadow;
+  const counts = PLANTS.map(([, perThousand]) => Math.round(perThousand * size * size / 1000));
+  const total = counts.reduce((sum, count) => sum + count, 0);
+  let done = 0;
+  for (const [i, [atlas, , kind, tall, rich]] of PLANTS.entries()) {
+    const density = (x, z) => grass(x, z) * kind(x, z) * (1 + rich * lush(x, z)) * (tall ? 1 - trodden(x, z) : 1);
+    meadow.add(await makeTuftsInSteps([atlas, counts[i], size, density, { trodden, lush, exclude }],
+      part => progress((done + counts[i] * part) / total)));
+    done += counts[i];
+    await progress(done / total);
+  }
+  return meadow;
 }

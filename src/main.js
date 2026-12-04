@@ -233,7 +233,7 @@ const fallen = (tree, i) => !(tree.standing & (1 << i)) || (tree.done && Boolean
 
 // Новый набор клёнов. Зерно двора задаёт первый набор, R при игре — следующий.
 let planting = 0;
-async function regrow(rnd = Math.random) {
+async function regrow(rnd = Math.random, progress) {
   const request = ++planting;
   const seeds = plots.map((_,slot) => mixedPlanting ? Math.floor(slot/mapleRadii.length)%variantsPerRadius : (rnd() * 2 ** 32) >>> 0);
   const resources = await Promise.all(plots.map((plot, slot) => loadMaple(plot.r, seeds[slot])));
@@ -271,7 +271,10 @@ async function regrow(rnd = Math.random) {
   if (woodyard) {
     woodyard.reset();
   }
-  plots.forEach((_, slot) => newRound(slot, seeds[slot], resources[slot]));
+  for (let slot = 0; slot < plots.length; slot++) {
+    newRound(slot, seeds[slot], resources[slot]);
+    if (progress) await progress(slot + 1, plots.length);
+  }
   if (yardCrowns) updateYardCrowns();
   round = nearest();
   arm(0);
