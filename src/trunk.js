@@ -1,5 +1,6 @@
 import * as THREE from 'three';
 import { BARK_TILE } from './bark.js';
+import { cutSpan } from './cut-region.js';
 
 // Низ ствола — сетка кубиков-вокселей: древесина есть или выпилена.
 // Пила вырезает из неё настоящую щель, по оставшимся кубикам считается, держит ли недопил.
@@ -313,15 +314,33 @@ export class TrunkVoxels extends TrunkGrid {
     this.carved = -1; // последний выпиленный кубик
     for (let j = 0, id = 0; filled && j < this.ny; j++) {
       const y = (floor + j + 0.5) * VOXEL;
-      for (let k = 0, col = 0; k < this.m; k++) {
-        for (let i = 0; i < this.n; i++, id++, col++) {
+      let lowX = Infinity, highX = -Infinity, lowZ = Infinity, highZ = -Infinity;
+      for (const stem of shape.stems) {
+        const center = stem.center(y);
+        lowX = Math.min(lowX, center.x - stem.extent);
+        highX = Math.max(highX, center.x + stem.extent);
+        lowZ = Math.min(lowZ, center.z - stem.extent);
+        highZ = Math.max(highZ, center.z + stem.extent);
+      }
+      const i0 = Math.max(0, Math.floor((lowX - this.x0) / VOXEL) - 1);
+      const i1 = Math.min(this.n - 1, Math.ceil((highX - this.x0) / VOXEL));
+      const k0 = Math.max(0, Math.floor((lowZ - this.z0) / VOXEL) - 1);
+      const k1 = Math.min(this.m - 1, Math.ceil((highZ - this.z0) / VOXEL));
+      for (let k = 0; k < k0; k++) id += this.n;
+      for (let k = k0; k <= k1; k++) {
+        id += i0;
+        for (let i = i0; i <= i1; i++, id++) {
+          const col = k * this.n + i;
+          const x = this.x(i), z = this.z(k);
           if (this.owner) {
-            this.owner[id] = shape.inside(this.x(i), y, this.z(k));
-            this.data[id] = this.owner[id] && !shape.seam(this.x(i), y, this.z(k)) ? 1 : 0;
-          } else this.data[id] = this.wood(i, j, k) ? 1 : 0;
+            this.owner[id] = shape.inside(x, y, z);
+            this.data[id] = this.owner[id] && !shape.seam(x, y, z) ? 1 : 0;
+          } else this.data[id] = shape.contains(x, y, z) ? 1 : 0;
           if (this.data[id]) this.top[col] = j;
         }
+        id += this.n - i1 - 1;
       }
+      id += (this.m - k1 - 1) * this.n;
     }
     // Сколько древесины в каждом слое и её центр — по маскам стволов: так вес того, что над пропилом,
     // считается без обхода всей сетки. Ведётся при каждом убранном и перенесённом кубике (tally).
@@ -360,6 +379,62 @@ export class TrunkVoxels extends TrunkGrid {
       this.lift.add(chunk.top);
       this.chunks.push(chunk);
     }
+  }
+
+  snapshot() {
+    return {
+      source: this,
+      data: this.data.slice(),
+      top: this.top.slice(),
+      sums: this.sums.slice(),
+      gap: this.gap.slice(),
+      gapLow: this.gapLow.slice(),
+      gapHigh: this.gapHigh.slice(),
+      normals: this.normals.slice(),
+      version: this.version,
+      cutLow: this.cutLow,
+      cutHigh: this.cutHigh,
+      removed: this.removed.slice(),
+      floods: this.floods,
+      stamp: this.stamp?.slice() ?? null,
+      carved: this.carved,
+      body: this.body,
+      standing: this.standing,
+      band: this.band,
+      parted: this.parted,
+      chunks: this.chunks.map(({ state }) => state),
+    };
+  }
+
+  restore(snapshot) {
+    if (snapshot.source !== this) throw new Error('TrunkVoxels.restore: снимок принадлежит другой сетке');
+    for (const key of ['data', 'top', 'sums', 'gap', 'gapLow', 'gapHigh', 'normals']) {
+      if (snapshot[key].length !== this[key].length) {
+        throw new Error(`TrunkVoxels.restore: размер ${key} изменился (${snapshot[key].length} → ${this[key].length})`);
+      }
+      this[key].set(snapshot[key]);
+    }
+    Object.assign(this, {
+      version: snapshot.version,
+      cutLow: snapshot.cutLow,
+      cutHigh: snapshot.cutHigh,
+      removed: snapshot.removed.slice(),
+      floods: snapshot.floods,
+      stamp: snapshot.stamp?.slice() ?? undefined,
+      carved: snapshot.carved,
+      body: snapshot.body,
+      standing: snapshot.standing,
+      band: snapshot.band,
+      parted: snapshot.parted,
+    });
+    if (snapshot.chunks.length !== this.chunks.length) {
+      throw new Error(`TrunkVoxels.restore: число чанков изменилось (${snapshot.chunks.length} → ${this.chunks.length})`);
+    }
+    this.chunks.forEach((chunk, i) => {
+      chunk.state = snapshot.chunks[i];
+      chunk.dirty = true;
+    });
+    this.remesh();
   }
 
   // Кубик слоя j появился или пропал: перестроить его кусок сетки и соседний, если слой на краю, —
@@ -542,9 +617,12 @@ export class TrunkVoxels extends TrunkGrid {
     const nx = normal.x * up, ny = normal.y * up, nz = normal.z * up;
     const layers = (2 * halfT) / (ny * VOXEL);
     const { n, m } = this;
+    const halfBar = barLength / 2;
+    const [i0, i1] = cutSpan(origin.x, along.x, side.x, normal.x, from, to, halfBar, halfT, this.x0, VOXEL, n);
+    const [k0, k1] = cutSpan(origin.z, along.z, side.z, normal.z, from, to, halfBar, halfT, this.z0, VOXEL, m);
     let cut = 0;
-    for (let k = 0; k < m; k++) {
-      for (let i = 0; i < n; i++) {
+    for (let k = k0; k <= k1; k++) {
+      for (let i = i0; i <= i1; i++) {
         const dx = this.x(i) - origin.x;
         const dz = this.z(k) - origin.z;
         const t = (origin.y - (halfT + dx * nx + dz * nz) / ny) / VOXEL - 0.5;
@@ -752,7 +830,9 @@ export class TrunkVoxels extends TrunkGrid {
     // загруженными вершинами, а в новом объёме сразу оставить место для настоящих кубиков.
     if (reuse) jLow -= jLow % CHUNK;
     const available = reuse && this.chunks.map(c => !c.dirty);
-    const part = new TrunkVoxels(this.shape, (jHigh - jLow + 1) * VOXEL, this.skin, this.floor + jLow, !reuse);
+    // У основания сросшихся стволов нужна маска принадлежности даже для пустой сетки куска.
+    const needsOwners = !reuse && this.floor + jLow === 0 && this.shape.stems.length > 1;
+    const part = new TrunkVoxels(this.shape, (jHigh - jLow + 1) * VOXEL, this.skin, this.floor + jLow, needsOwners);
     part.freeEnds = true;
     part.data.fill(0);
     part.sums.fill(0);

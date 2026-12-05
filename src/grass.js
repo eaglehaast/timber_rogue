@@ -102,9 +102,10 @@ export const noise = smoothNoise(Math.random);
 // Где траву топчут (между колеями), trodden близко к 1: куртин высокой там нет, растёт низкая.
 // Где трава сочная (lush близко к 1), она сплошная и ровная: куртин почти нет, пучок зеленее.
 // top — какую долю роста пучка оставить сверху: верхушки торчат из сплошной массы (колосья над полем), низ не рисуем.
-export function makeTufts({ material, cols, rows, aspect, heights, rank, turning }, count, size, density, { trodden = () => 0, lush = () => 0, top = 1, exclude = () => false } = {}) {
+function* growTufts({ material, cols, rows, aspect, heights, rank, turning }, count, size, density, { trodden = () => 0, lush = () => 0, top = 1, exclude = () => false } = {}) {
   const pos = [], uv = [], index = [], side = [], lift = [], green = [];
   for (let n = 0; n < count; n++) {
+    if (n && n % 4000 === 0) yield n / count;
     const x = (Math.random() - 0.5) * size, z = (Math.random() - 0.5) * size;
     const wild = THREE.MathUtils.smoothstep(noise(x / 5, z / 5), 0.3, 0.7) * (1 - trodden(x, z)) * (1 - 0.7 * lush(x, z));
     if (Math.random() > density(x, z) * (0.5 + 0.5 * wild)) continue;
@@ -138,4 +139,21 @@ export function makeTufts({ material, cols, rows, aspect, heights, rank, turning
   const tufts = new THREE.Mesh(geometry, material);
   tufts.receiveShadow = true;
   return tufts;
+}
+
+export function makeTufts(...args) {
+  const work = growTufts(...args);
+  let step = work.next();
+  while (!step.done) step = work.next();
+  return step.value;
+}
+
+export async function makeTuftsInSteps(args, progress) {
+  const work = growTufts(...args);
+  let step = work.next();
+  while (!step.done) {
+    await progress(step.value);
+    step = work.next();
+  }
+  return step.value;
 }

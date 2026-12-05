@@ -1,6 +1,7 @@
 import { mode, PHONE } from './device.js';
 import { addBenchArt } from './hud-bench-art.js';
 import { performanceMonitor as perf, showPerformancePanel } from './performance.js';
+import { loadingProgress, finishLoading } from './loading-progress.js';
 
 if (PHONE && mode !== 'game') {
   location.replace('./#stands');
@@ -9,6 +10,10 @@ if (PHONE && mode !== 'game') {
   document.body.classList.toggle('touch', PHONE);
   document.querySelector('#orientation').hidden = !PHONE;
   const loading = document.querySelector('#loading');
+  if (mode === 'game') {
+    loading.querySelector('.loading-progress').hidden = false;
+    await loadingProgress('Готовим игру…', 0);
+  }
   const performancePanel = mode === 'game' || mode === 'fly' ? showPerformancePanel() : null;
   try {
     const hud = await perf.measureAsync('hud', async () => {
@@ -16,6 +21,7 @@ if (PHONE && mode !== 'game') {
       return setupHud();
     });
     addBenchArt(hud.base);
+    if (mode === 'game') await loadingProgress('Собираем двор…', 1);
     if (mode === 'hud') {
       document.title = 'Редактор HUD · Timber Rogue';
       const { startEditor } = await import('./hud-editor.js');
@@ -46,11 +52,11 @@ if (PHONE && mode !== 'game') {
       images.onStart = () => { loaded = new Promise(resolve => { images.onLoad = resolve; }); };
       images.onError = url => { failed = url; };
       images.onProgress = (_, done, total) => {
-        loading.firstElementChild.textContent = `Загружаем двор · ${done} / ${total}`;
+        if (mode !== 'game') loading.firstElementChild.textContent = `Загружаем двор · ${done} / ${total}`;
         if (done === total) images.onLoad?.();
       };
       const { startYard } = await perf.measureAsync('modules', () => import('./house-view.js'));
-      perf.textureWaitTimedOut = await perf.measureAsync('textures', () => new Promise(resolve => {
+      perf.textureWaitTimedOut = await perf.measureAsync('textures', () => mode === 'game' ? loaded.then(() => false) : new Promise(resolve => {
         const timer = setTimeout(() => resolve(true), 5000);
         loaded.then(() => { clearTimeout(timer); resolve(false); });
       }));
@@ -58,8 +64,13 @@ if (PHONE && mode !== 'game') {
       if (failed) throw new Error(`Не загрузился рисунок ${failed}`);
       await perf.measureAsync('images', () => Promise.all([...document.querySelectorAll('.hud-art img')].map(img => img.decode())));
       loading.firstElementChild.textContent = 'Готовим первый кадр…';
+      if (mode === 'game') await loadingProgress('Готовим первый кадр…', 83);
       await startYard();
       performancePanel.ready();
+      if (mode === 'game') {
+        await loadingProgress('Двор готов', 100);
+        finishLoading();
+      }
     }
     loading.hidden = true;
   } catch (error) {

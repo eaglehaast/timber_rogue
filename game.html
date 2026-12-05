@@ -9,18 +9,18 @@
   <script type="importmap">
     { "imports": {
       "three": "./vendor/three.module.min.js",
-      "./src/house-view.js": "./src/house-view.js?v=neighbor-yards-occupied",
+      "./src/house-view.js": "./src/house-view.js?v=neighbor-yards-stand",
       "./src/neighbor-yards.js": "./src/neighbor-yards.js?v=neighbor-garden-rows",
       "./src/banya.js": "./src/banya.js?v=neighbor-yards-footpaths",
       "./src/porch.js": "./src/porch.js?v=neighbor-yards-footpaths",
       "./src/fence.js": "./src/fence.js?v=neighbor-yards-full",
       "./src/outhouse.js": "./src/outhouse.js?v=neighbor-yards-footpaths-2",
-      "./src/shed.js": "./src/shed.js?v=neighbor-yards-occupied",
+      "./src/shed.js": "./src/shed.js?v=neighbor-yards-stand",
       "./src/house.js": "./src/house.js?v=neighbor-yards",
       "./src/garage.js": "./src/garage.js?v=garage-path",
       "./src/paths.js": "./src/paths.js?v=garage-path",
       "./src/route.js": "./src/route.js?v=garage-path",
-      "./src/still-maple.js": "./src/still-maple.js?v=garage-game",
+      "./src/still-maple.js": "./src/still-maple.js?v=grouped-maple",
       "./src/land.js": "./src/land.js?v=birch-selected-landscape",
       "./src/birch-tree-study.js": "./src/birch-tree-study.js?v=painted-birch-yard",
       "./src/world.js": "./src/world.js?v=river-stand",
@@ -30,9 +30,9 @@
       "./src/river-bed-material.js": "./src/river-bed-material.js?v=river-sand-and-pebbles",
       "./src/river-watercolor.js": "./src/river-watercolor.js?v=river-sky",
       "./src/maple-library.js": "./src/maple-library.js?v=mixed-yard",
-      "./src/main.js": "./src/main.js?v=mixed-yard",
-      "./src/fall-stand.js": "./src/fall-stand.js?v=crown-library",
-      "./src/crown-study.js": "./src/crown-study.js?v=mixed-yard"
+      "./src/main.js": "./src/main.js?v=thirty-maples",
+      "./src/fall-stand.js": "./src/fall-stand.js?v=maple-support",
+      "./src/crown-study.js": "./src/crown-study.js?v=grouped-yard"
     } }
   </script>
 </head>
@@ -122,24 +122,24 @@
         </details>
         <div id="crown-controls" hidden>
           <label>Образец <select id="crown-sample"></select></label>
-          <label>Крона <select id="crown-choice"><option value="trial" selected>Эталонная ветвь</option><option value="painted">Г · Объёмные побеги</option><option value="light">Г · Облегчённые побеги</option><option value="detail">А · Отдельные листья</option><option value="branch">Б · Облиственные ветви</option><option value="wash">В · Акварельные пятна</option></select></label>
-          <div id="applique-palettes">
-            <label>Ветки <select id="twig-palette">
-              <option value="base">Пепельно-серые · образец</option>
-              <option value="wet">Акварельная кора</option>
-              <option value="dry">Сухая кисть</option>
-              <option value="facets" selected>Бумажные пластины</option>
-            </select></label>
-            <label>Листья <select id="leaf-palette">
-              <option value="green">Зелень с охрой · образец</option>
-              <option value="ochre-tip">Охра на кончиках</option>
-              <option value="deep-fold" selected>Тень у черешка</option>
-              <option value="straw-edge">Льняной край</option>
-            </select></label>
-            <button type="button" id="original-applique">Сравнить с образцом</button>
-          </div>
+          <label id="leaf-controls">Цвет листьев <select id="leaf-palette">
+            <option value="deep-fold">Исходный · Тень у черешка</option>
+            <option value="june">Молодая июньская зелень</option>
+            <option value="summer">Летний травяной</option>
+            <option value="silver">Сизая изнанка</option>
+            <option value="sunlit">Лист на просвет</option>
+            <option value="dust" selected>Припылённый позднелетний</option>
+          </select></label>
+          <details><summary>Сравнение моделей</summary><label>Модель <select id="crown-choice">
+            <option value="trial">Объёмный образец</option><option value="folded">Побег на двух плоскостях</option>
+            <option value="grouped" selected>Выбранная ветвь</option><option value="painted">Г · Объёмные побеги</option>
+            <option value="light">Г · Облегчённые побеги</option><option value="detail">А · Отдельные листья</option>
+            <option value="branch">Б · Облиственные ветви</option><option value="wash">В · Акварельные пятна (исходные)</option>
+            <option value="wash-green">Пятна · зелень с охрой</option><option value="wash-dry">Пятна · чёткий край</option>
+            <option value="wash-green-dry">Пятна · зелень и чёткий край</option>
+          </select></label></details>
           <output id="shoot-selection" aria-live="polite"></output>
-          <label>Ракурс <select id="crown-view"><option value="trunk" selected>Ствол крупно</option><option value="shoot">Ветвь крупно</option><option value="20">20 м</option><option value="10">10 м</option><option value="4">4 м</option><option value="1">Внутри</option><option value="under">Снизу</option></select></label>
+          <label>Ракурс <select id="crown-view"><option value="trunk">Ствол крупно</option><option value="shoot">Ветвь крупно</option><option value="20">20 м</option><option value="10">10 м</option><option value="4" selected>4 м</option><option value="1">Внутри</option><option value="under">Снизу</option></select></label>
           <button id="crown-cut" type="button">Отпилить ветвь</button>
           <small id="crown-count"></small>
         </div>
@@ -154,7 +154,7 @@
           <span class="fall-keys">Мышь — облететь · колесо — приблизить</span>
         </div>
       </section>
-      <div id="loading" role="status"><span>Загрузка…</span><a href="./">В меню</a></div>
+      <div id="loading" role="status"><span>Загрузка…</span><div class="loading-progress" hidden><progress max="100" value="0" aria-label="Загрузка игры"></progress><output>0%</output></div><a href="./">В меню</a></div>
       <details id="performance" hidden><summary>Диагностика · загрузка</summary><pre></pre></details>
     </div></div>
     <p id="orientation" hidden>Для большего игрового поля поверни телефон.</p>

@@ -1,0 +1,131 @@
+{
+  "recordedAt": "2026-12-02",
+  "testedRevision": "347a6f9ad1644e75d44e1263baffb711879e8e0c",
+  "revisionContext": "Head of PR #163 when tested; #163 was subsequently merged into the open #162 by merge commit b3180b578119b66cf4d7f5f7ec39d4ea59187bbd. This is the pre-change baseline for stage 04.",
+  "scenario": {
+    "url": "game.html?stand=fly&maples=30&seed=1&planting=library&canopy=grouped",
+    "treeCount": 30,
+    "yardSeed": 1,
+    "selectedSlot": 5,
+    "treeSeed": 1,
+    "inputMethod": "Entered walk mode through the UI. Movement, aiming and saw presses used the exposed stand.game hooks; no physical keyboard or mouse input was used.",
+    "approach": {
+      "startXZ": [0, 11.8],
+      "touchWalk": [-3.394584, 14.521787],
+      "arriveXZ": [-3.168278, -2.237727],
+      "branchDetourMoves": [[1, 0], [0, 1.2], [-0.6, 0]],
+      "branchPositionXZ": [-2.768278, -3.437727],
+      "trunkTargetXYZ": [-3.394584, 0.296587, -2.721787]
+    },
+    "branchTarget": {
+      "limbPath": "tree.stems[1].lows[1]",
+      "partsBefore": 23,
+      "leafCardsBefore": 532,
+      "massBeforeKg": 7.294495198,
+      "axisCoordinateM": 1.041379013,
+      "nearestAxisSampleM": 1.037645788
+    }
+  },
+  "environment": {
+    "browser": "Safari 26.0",
+    "webgl": "WebGL 2",
+    "viewport": [1280, 720],
+    "devicePixelRatio": 2,
+    "gpuTimerExtensions": [],
+    "performanceMemoryAvailable": false
+  },
+  "repeats": [
+    {
+      "repeat": 1,
+      "complete": true,
+      "branch": {
+        "requestedHoldMs": 1000,
+        "partsAfter": 1,
+        "leafCardsAfter": 0,
+        "sourceMassAfterKg": 2.421444436,
+        "sourceWoodMeshAfter": {
+          "vertices": 231,
+          "triangles": 360
+        },
+        "detachedBodyMassesKg": [
+          0.140610688,
+          4.59189739,
+          0.140542685
+        ],
+        "massConservedWithinReportedPrecision": true
+      },
+      "trunk": {
+        "firstRequestedHoldMs": 300,
+        "depthAfterFirstM": 0.06,
+        "secondRequestedHoldMs": 700,
+        "stateAfterSecond": "Saw released; tree began falling.",
+        "finalRequestedHoldMs": 4000,
+        "fallAngleAfterFinalHoldRadians": 1.20673
+      },
+      "outcome": {
+        "treeFell": true,
+        "bodiesAsleep": 9,
+        "totalBodies": 9
+      },
+      "timing": {
+        "gameSimulationStepsUsed": true,
+        "realWallClockActionDurationsMeasured": false,
+        "startupDiagnosticSeconds": 41.8,
+        "startupDiagnosticMeaning": "Module and yard work only; not time-to-playable."
+      }
+    },
+    {
+      "repeat": 2,
+      "complete": true,
+      "branch": {
+        "requestedHoldMs": 1000,
+        "partsAfter": 1,
+        "leafCardsAfter": 0,
+        "sourceMassAfterKg": 2.421444436,
+        "detachedBodyMassesKg": [
+          0.140610688,
+          4.59189739,
+          0.140542685
+        ]
+      },
+      "trunk": {
+        "firstRequestedHoldMs": 300,
+        "depthAfterFirstM": 0.06,
+        "treeDoneAfterFirst": false,
+        "secondRequestedHoldMs": 700,
+        "stateAfterSecond": "Tree began falling; saw released.",
+        "fallAngleAfterSecondRadians": 0.04037548,
+        "finalRequestedHoldMs": 4000,
+        "treeDoneAfterFinalHold": true,
+        "fallAngleAfterFinalHoldRadians": 1.175412779
+      },
+      "outcome": {
+        "treeFell": true,
+        "bodiesAsleepAfterAdditionalSimulationMs": 20000,
+        "bodiesAsleep": 7,
+        "totalBodies": 9,
+        "remainingBodies": "Two were still awake with very small velocities and spin; full sleep was not observed on this repeat."
+      },
+      "timing": {
+        "gameSimulationStepsUsed": true,
+        "realWallClockActionDurationsMeasured": false
+      }
+    }
+  ],
+  "measurementLimits": {
+    "timeToPlayableMs": null,
+    "firstFrameIsNotReadyTime": true,
+    "physicalKeyboardOrMouseTested": false,
+    "gpuExecutionTimeMeasured": false,
+    "jsHeapBytesMeasured": false,
+    "gpuMemoryBytesMeasured": false,
+    "macCommandNotRun": "sudo powermetrics --show-process-gpu -i 1000 -n 120",
+    "macCommandNote": "Samples per-process GPU time over 1-second windows when supported; it is not per-frame GPU timing and requires administrator authorization.",
+    "priorRevisionRepeats": {
+      "file": "stage-03-full-yard-results.json",
+      "testedRevision": "624da994ed8e991d3a5606d9cc24f1b9763ce88b",
+      "repeatCount": 3,
+      "sameRevisionAsThisBaseline": false
+    }
+  }
+}

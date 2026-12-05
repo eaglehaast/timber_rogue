@@ -20,16 +20,17 @@ import { planGarage, garageEntrance, buildGarage, garageBlocks, garageCorners, g
 import { buildGaragePower } from './garage-power.js';
 import { planField, buildField } from './field.js';
 import { shapeGround, height, normal } from './terrain.js';
-import { makeWorld, makeMeadow, RINGS } from './world.js';
+import { makeWorld, makeMeadow, makeMeadowInSteps, RINGS } from './world.js';
 import { driftClouds } from './sky.js';
 import { blow, stepWind } from './wind.js';
 import { EYE, forwardOf } from './player.js';
 import { PHONE, mode, NO_GRASS } from './device.js';
-import { attachGame, MAPLES } from './main.js';
+import { attachGame, MAPLES, mapleYard } from './main.js';
 import { createWoodyard, PAVING_HALF, yardPavingContains, yardPavingOutline } from './campfire.js';
 import { fitPavingCenter, fitTreePlots } from './route.js';
 import { planPaths } from './paths.js';
 import { performanceMonitor as perf } from './performance.js';
+import { loadingProgress } from './loading-progress.js';
 
 // Один двор для облёта и игры. Здесь собирается участок и рисуется кадр; main.js ведёт клёны, пилу и игрока.
 const canvas = document.getElementById('scene');
@@ -44,6 +45,7 @@ const FOV = 45, camera = new THREE.PerspectiveCamera(FOV, 1, 0.1, 400);
 // Ближнего кольца панорамы (луг со стогами в 45 м) на стенде нет: вокруг двора будет своя местность объёмом
 // по плану Никиты (2026-11-08). Земля тянется до кольца гор.
 const world = await perf.measureAsync('world', () => makeWorld(renderer, scene, [RINGS.far]));
+if (mode === 'game') await loadingProgress('Готовим двор…', 4);
 
 // Дом стоит фасадом к улице у забора, за палисадником в 1,5–2,5 м (Никита, 2026-11-08: фасад прямо в линию забора
 // не нравится). Боком с крыльцом — к воротам, в ASIDE от их середины. Земля под домом выровнена (terrain.js).
@@ -71,8 +73,10 @@ const treePlots = MAPLES.map((tree) => ({ ...tree }));
 const animated = [];
 const label = document.getElementById('seed');
 let revision = 0;
+let initialBuild = true;
 async function rebuild(seed) {
   const current = ++revision;
+  const loading = mode === 'game' && initialBuild;
   const plantBirches = await prepareBirches(seed);
   if (current !== revision) return;
   if (game.active && mode === 'fly') toggleWalk();
@@ -180,27 +184,41 @@ async function rebuild(seed) {
       || greenhouseBlocks(x, z, 0.1) || treePlots.some((tree) => Math.hypot(x - tree.x, z - tree.z) < 0.8)) return 0;
     return road.grass(x, z) * lawn(x, z) * river.grass(x, z) * paths.grass(x, z) * (1 - field.cover(x, z));
   };
-  const meadow = perf.measure('meadow', () => makeMeadow(grass, MEADOW, GROUND,
-    { trodden: (x, z) => Math.max(road.trodden(x, z), river.trodden(x, z), paths.trodden(x, z)), lush: land.lush,
-      exclude: (x, z, radius) => paths.blocks(x, z, radius) || outhouseBlocks(outhouse, x, z, radius)
-        || onShedFloor(shed, x, z, radius + 0.1) || greenhouseBlocks(x, z, radius + 0.1) }));
+  if (loading) await loadingProgress('Выращиваем траву…', 5);
+  const meadowOptions = { trodden: (x, z) => Math.max(road.trodden(x, z), river.trodden(x, z), paths.trodden(x, z)), lush: land.lush,
+    exclude: (x, z, radius) => paths.blocks(x, z, radius) || outhouseBlocks(outhouse, x, z, radius)
+      || onShedFloor(shed, x, z, radius + 0.1) || greenhouseBlocks(x, z, radius + 0.1) };
+  const meadow = loading
+    ? await perf.measureAsync('meadow', () => makeMeadowInSteps(grass, MEADOW, GROUND, meadowOptions,
+      part => loadingProgress('Выращиваем траву…', 5 + 15 * part)))
+    : perf.measure('meadow', () => makeMeadow(grass, MEADOW, GROUND, meadowOptions));
   garage = buildGarage(garageSite, garageVariant);
   garage.setColor(garageColor);
   const garagePower = buildGaragePower(power, garage);
-  yard = perf.measure('yard', () => new THREE.Group().add(meadow,
+  if (loading) await loadingProgress('Собираем двор…', 20);
+  const buildYard = async () => {
+    const parts = [meadow,
     perf.measure('fence', () => makeFence({ open: river.shore })),
     ...perf.measure('utilities', () => [buildGas(gas), buildPower(power)]),
     perf.measure('road', () => buildRoad(road)),
     perf.measure('land', () => buildLand(land, plantBirches(GROVE_SETTINGS.depth, GROVE_SETTINGS.treeDensity)).add(
       prepareGroveFloor(seed, meadow.children[0])(NO_GRASS ? { ...GROVE_SETTINGS, grassDensity: 0 } : GROVE_SETTINGS))),
     ...perf.measure('river', () => [buildRiver(river, MEADOW), buildPier(pier)]),
-    banya.group, banya.dock, banya.powerLine, buildOuthouse(outhouse), buildShed(shed, seed), buildGreenhouse(seed), garage.group, garagePower,
-    perf.measure('field', () => buildField(field)), perf.measure('paths', () => paths.build())));
+    banya.group, banya.dock, banya.powerLine, buildOuthouse(outhouse), buildShed(shed, seed), buildGreenhouse(seed), garage.group, garagePower];
+    if (loading) await loadingProgress('Засеваем поле…', 29);
+    parts.push(await perf.measureAsync('field', () => buildField(field, loading
+      ? part => loadingProgress('Засеваем поле…', 29 + part * 28) : undefined)));
+    if (loading) await loadingProgress('Прокладываем тропы…', 57);
+    parts.push(perf.measure('paths', () => paths.build()));
+    return new THREE.Group().add(...parts);
+  };
+  yard = await perf.measureAsync('yard', buildYard);
   const neighborYards = neighborStand && perf.measure('neighbor yards', () => neighborStand.buildNeighborYards(neighborSites, river));
   if (neighborYards) {
     neighborYards.visible = neighborVisibility.checked;
     yard.add(neighborYards);
   }
+  if (loading) await loadingProgress('Выращиваем клёны…', 72);
   layout = { at, gas, power, road, pier, pad, woodPad, river, paths, banya, banyaSite, treePlots, forecourt, outhouse, shed, greenhouse: greenhouseSite, garage: garageSite, garageHome, garagePower, neighborYards };
   garageSeed = seed;
   showGaragePlacement();
@@ -208,7 +226,8 @@ async function rebuild(seed) {
   animated.length = 0;
   for (const group of [house, yard]) group.traverse(part => { if (part.tick) animated.push(part); });
   blow(rnd() * Math.PI * 2, 0.05 + rnd() * 0.2, rnd() * 9);
-  await perf.measureAsync('trees', () => game.regrow(generator(seed + 41)));
+  await perf.measureAsync('trees', () => game.regrow(generator(seed + 41), loading
+    ? (done, total) => loadingProgress(`Выращиваем клёны · ${done} / ${total}`, 72 + 8 * done / total) : undefined));
   if (current !== revision) return;
   if (neighborStand) showNeighborView(neighborSide);
   else view.target.set(at.x, at.y + 2.5, at.z);
@@ -218,6 +237,7 @@ async function rebuild(seed) {
   spawnPoint = { x: GATES.at, z: fence - 0.7, yaw: 0 };
   if (game.active) game.enter(spawnPoint, spawnPoint.yaw, PHONE, false);
   label.textContent = `дом ${seed} · ${plan.w} × ${plan.d} м · ${plan.courses} венцов · палисадник ${front.toFixed(1)} м`;
+  initialBuild = false;
 }
 
 // Камера на сфере вокруг точки над серединой дома: yaw — вокруг, pitch — вверх, dist — расстояние.
@@ -360,8 +380,12 @@ function walkable(x, z) {
     || greenhouseBlocks(x, z, 0.35) || garageBlocks(layout.garage, x, z, 0.35)) return false;
   return pier.deck(x, z) > -Infinity || banya.deck(x, z) > -Infinity || (z >= river.shore(x) && height(x, z) >= river.level(x));
 }
-const crownTrial = new URLSearchParams(location.search).get('canopy') === 'paper';
-const crowns = crownTrial ? await (await import('./crown-study.js')).mixedYardCrowns() : null;
+const canopy = mapleYard.canopy;
+if (canopy !== null && !['stock', 'paper', 'grouped'].includes(canopy))
+  throw new Error(`Неизвестный вариант кроны: ${canopy}`);
+const crowns = canopy === 'paper' || canopy === 'grouped'
+  ? await (await import('./crown-study.js')).mixedYardCrowns(canopy === 'paper' ? 'trial' : 'grouped')
+  : null;
 const game = attachGame({ crowns, scene, camera, ground, groundNormal, walkable, createWoodyard, treePlots });
 // Точка появления — у фактических ворот забора; её задаёт rebuild() после каждого нового участка.
 let spawnPoint = null;
@@ -529,7 +553,9 @@ await rebuild(Number(new URLSearchParams(location.search).get('seed')) || 1);
 export async function startYard() {
   if (mode === 'game') game.enter(spawn(), spawnPoint?.yaw ?? 0, PHONE, false);
   document.querySelector('#help').hidden = !game.active;
+  if (mode === 'game') await loadingProgress('Готовим первый кадр…', 84);
   await perf.measureAsync('compile', () => renderer.compileAsync(scene, camera));
+  if (mode === 'game') await loadingProgress('Рисуем двор…', 86);
   perf.measure('first', () => frame(performance.now()));
   walkButton.disabled = false;
   garageControls.hidden = mode !== 'fly' || Boolean(neighborStand);

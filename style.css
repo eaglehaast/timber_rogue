@@ -94,6 +94,9 @@ body[data-mode="game"] #garage-controls, body:has(#flight.walking) #garage-contr
 .garage-options select { width: 100%; padding: 6px; color: var(--paper); background: #1e2b23; border: 1px solid var(--line); border-radius: 4px; }
 #loading { inset: 0; display: grid; align-content: center; justify-items: center; gap: 12px; background: #243228; }
 #loading a { color: var(--paper); text-underline-offset: 3px; }
+.loading-progress { width: min(260px, 70%); display: flex; align-items: center; gap: 12px; }
+.loading-progress progress { width: 100%; height: 7px; accent-color: var(--accent); }
+.loading-progress output { min-width: 3em; font-variant-numeric: tabular-nums; text-align: right; }
 #performance { position: absolute; z-index: 4; top: 5px; right: 5px; max-width: min(360px, 85%); color: #fff3dc; font: 11px/1.35 system-ui, sans-serif; background: #19251fec; border: 1px solid #bfc3ad70; border-radius: 4px; }
 #performance summary { display: block; width: auto; height: auto; padding: 5px 8px; border: 0; background: transparent; text-align: right; }
 #performance pre { overflow: auto; max-height: 65cqh; white-space: pre-wrap; margin: 0; padding: 4px 8px 8px; font: inherit; font-variant-numeric: tabular-nums; user-select: text; }
