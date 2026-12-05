@@ -40,8 +40,26 @@ export function planGarage(yardWidth, house) {
 export function garageEntrance(site, variantName = GAME_GARAGE.variant) {
   const front = distance => ({ x: site.x + Math.sin(site.angle) * distance,
     z: site.z + Math.cos(site.angle) * distance });
+  const variant = GARAGE_VARIANTS[variantName];
   return { ...front(DEPTH / 2), guide: front(DEPTH / 2 + 1.6),
-    width: GARAGE_VARIANTS[variantName].doorWidth };
+    width: variant.doorWidth, angle: site.angle, seam: variant.seam };
+}
+
+// Четверти кругов описывают непрерывный поворот каждой створки наружу до 90°.
+export function garageSwingBlocked(door, x, z, margin) {
+  const sine = Math.sin(door.angle), cosine = Math.cos(door.angle);
+  const dx = x - door.x, dz = z - door.z;
+  const across = cosine * dx - sine * dz;
+  const forward = sine * dx + cosine * dz - 0.007;
+  return [-1, 1].some(side => {
+    const hinge = side * (door.width / 2 - 0.006);
+    const inward = -side * (across - hinge);
+    const radius = door.width / 2 - side * door.seam;
+    let u = Math.max(0, inward), v = Math.max(0, forward);
+    const length = Math.hypot(u, v);
+    if (length > radius) { u *= radius / length; v *= radius / length; }
+    return Math.hypot(inward - u, forward - v) <= margin;
+  });
 }
 
 export function garageBlocks(site, x, z, margin = 0) {
@@ -102,7 +120,7 @@ export function buildGarage(site, variantName = 'arched') {
   group.name = 'garage';
   group.userData.variant = variantName;
   const halfWidth = WIDTH / 2, halfDepth = DEPTH / 2;
-  const body = [], roofing = [], edges = [], ironwork = [], shadows = [], panes = [], repairs = [];
+  const body = [], roofing = [], edges = [], ironwork = [], shadows = [], panes = [], repairs = [], doorSheets = [];
   const paint = paintedMetal(variant.finish), roofPaint = paintedMetal(variant.finish, 1.04);
   const edgePaint = paintedMetal(variant.finish, 0.84), repairPaint = paintedMetal(variant.finish, 1.12);
   const iron = paintedMetal(2, 0.075);
@@ -163,6 +181,17 @@ export function buildGarage(site, variantName = 'arched') {
     }
     geometry.computeVertexNormals();
     parts.push(geometry);
+    return geometry;
+  }
+
+  function doorSheet(start, end, bottom, top, depth) {
+    const geometry = sheet([], start, end, bottom, top, [0, 0, 1], depth);
+    const pos = geometry.attributes.position, rises = [];
+    for (let i = 0; i < pos.count; i++) {
+      const high = typeof top === 'function' ? top(pos.getX(i)) : top;
+      rises.push((pos.getY(i) - bottom) / (high - bottom));
+    }
+    doorSheets.push({ geometry, rises, top });
   }
 
   // Каждая стенка собрана из отдельных слегка поведённых листов: стыки плоские, без наружных рёбер.
@@ -200,12 +229,12 @@ export function buildGarage(site, variantName = 'arched') {
     if (variant.roof === 'shed' && index === 1) {
       // Калитка стоит в настоящем вырезе створки: под ней нет второго листа, который пересекал бы прогибы.
       const wicketLeft = 0.99 - 0.69 / 2 - 0.012, wicketRight = 0.99 + 0.69 / 2 + 0.012;
-      sheet(body, [left, z], [wicketLeft, z], bottom, top, [0, 0, 1], 0.014);
-      sheet(body, [wicketRight, z], [right, z], bottom, top, [0, 0, 1], 0.014);
-      sheet(body, [wicketLeft, z], [wicketRight, z], bottom, 0.99 - 1.66 / 2 - 0.012, [0, 0, 1], 0.003);
+      doorSheet([left, z], [wicketLeft, z], bottom, top, 0.014);
+      doorSheet([wicketRight, z], [right, z], bottom, top, 0.014);
+      doorSheet([wicketLeft, z], [wicketRight, z], bottom, 0.99 - 1.66 / 2 - 0.012, 0.003);
       sheet(body, [wicketLeft, z], [wicketRight, z], 0.99 + 1.66 / 2 + 0.012, top, [0, 0, 1], 0.006);
     } else {
-      sheet(body, [left, z], [right, z], bottom, top, [0, 0, 1], 0.024);
+      doorSheet([left, z], [right, z], bottom, top, 0.024);
     }
     // Загнутый торец листа ловит узкий блик; низ остаётся без наружной планки.
     for (const x of [left, right]) box(edges, 0.009, doorTop(x) - bottom - 0.02, 0.033, x, (doorTop(x) + bottom) / 2, z - 0.013);
@@ -326,6 +355,12 @@ export function buildGarage(site, variantName = 'arched') {
     mesh.castShadow = mesh.receiveShadow = true;
     group.add(mesh);
   }
+  for (const { geometry } of doorSheets) {
+    const mesh = new THREE.Mesh(geometry, paint);
+    mesh.name = 'garage-door-sheet';
+    mesh.castShadow = mesh.receiveShadow = true;
+    group.add(mesh);
+  }
   const supportGeometry = new THREE.BoxGeometry(0.26, 0.065, 0.13);
   const supportUV = supportGeometry.attributes.uv;
   for (let index = 0; index < supportUV.count; index++) supportUV.setXY(index, supportUV.getX(index) * 0.5, supportUV.getY(index) / 6);
@@ -341,6 +376,21 @@ export function buildGarage(site, variantName = 'arched') {
     const top = Math.max(...grounds) + 0.14;
     group.position.set(nextSite.x, top - BASE, nextSite.z);
     group.rotation.y = nextSite.angle;
+    for (const door of doorSheets) {
+      const pos = door.geometry.attributes.position;
+      for (let i = 0; i < pos.count; i++) {
+        const x = pos.getX(i), z = pos.getZ(i);
+        const worldX = nextSite.x + cosine * x + sine * z;
+        const worldZ = nextSite.z - sine * x + cosine * z;
+        const bottom = groundAt(worldX, worldZ) - group.position.y - 0.02;
+        const high = typeof door.top === 'function' ? door.top(x) : door.top;
+        pos.setY(i, bottom + (high - bottom) * door.rises[i]);
+      }
+      pos.needsUpdate = true;
+      door.geometry.computeVertexNormals();
+      door.geometry.computeBoundingSphere();
+      door.geometry.computeBoundingBox();
+    }
     let count = 0;
     const matrix = new THREE.Matrix4(), rotation = new THREE.Quaternion(), position = new THREE.Vector3();
     for (const [index, foot] of feet.entries()) {
