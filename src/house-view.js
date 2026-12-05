@@ -50,6 +50,12 @@ const world = await perf.measureAsync('world', () => makeWorld(renderer, scene, 
 const PALISADE = [1.5, 2.5], ASIDE = 5;
 const MEADOW = YARD.w; // ширина участка с вертикальными пучками
 const GROUND = 2 * RINGS.far[1]; // плоская земля до кольца панорамы во всех направлениях
+const neighborStand = mode === 'fly' && new URLSearchParams(location.search).has('neighbors')
+  ? await import('./neighbor-yards.js') : null;
+const neighborControls = document.querySelector('#neighbor-controls');
+const neighborVisibility = document.querySelector('#neighbor-visible');
+const NEIGHBOR_FOV = 60;
+let neighborSide = -1;
 let house = null, yard = null, layout = null;
 let garage = null, garageColor = GAME_GARAGE.color, garageVariant = GAME_GARAGE.variant;
 let garageSeed = 1;
@@ -84,6 +90,7 @@ async function rebuild(seed) {
   const box = new THREE.Box3().setFromObject(house), size = box.getSize(new THREE.Vector3()), mid = box.getCenter(new THREE.Vector3());
   const pad = { x: at.x + mid.x, z: at.z + mid.z, w: size.x, d: size.z };
   const fence = YARD.d / 2, road = planRoad({ seed, fence }), land = planGrove(seed), river = planRiver({ seed, back: -fence }), field = planField(seed, river);
+  const neighborSites = neighborStand ? perf.measure('neighbor houses', () => neighborStand.planNeighborYards(seed, river)) : [];
   // Калитка слева от ворот. Оставляем проход от обоих входов; дом и дрова каждый раз по разные стороны.
   const woodPad = {
     x: fitPavingCenter(YARD.w / 2, PAVING_HALF.z, YARD.w / 2, 0.45),
@@ -104,7 +111,8 @@ async function rebuild(seed) {
       }
     } catch {}
   }
-  const shape = (trees) => shapeGround(seed, [pad, woodPad, banyaSite.pad, outhouse.pad, shed, greenhouseSite, ...trees], YARD.w, YARD.d,
+  const flatGround = [pad, woodPad, banyaSite.pad, outhouse.pad, shed, greenhouseSite, ...neighborSites.flatMap(site => site.pads)];
+  const shape = (trees) => shapeGround(seed, [...flatGround, ...trees], YARD.w, YARD.d,
     { dug: (x, z) => road.dug(x, z) + land.dug(x, z) + river.dug(x, z), calm: river.calm, rows: [...road.rows, ...river.rows] });
   perf.measure('terrain', () => shape(MAPLES));
   // Узлы сети привязаны к нижней ступени крыльца, краю плитняка у поленницы и нижней ступени бани.
@@ -188,7 +196,12 @@ async function rebuild(seed) {
     ...perf.measure('river', () => [buildRiver(river, MEADOW), buildPier(pier)]),
     banya.group, banya.dock, banya.powerLine, buildOuthouse(outhouse), buildShed(shed, seed), buildGreenhouse(seed), garage.group, garagePower,
     perf.measure('field', () => buildField(field)), perf.measure('paths', () => paths.build())));
-  layout = { at, gas, power, road, pier, pad, woodPad, river, paths, banya, banyaSite, treePlots, forecourt, outhouse, shed, greenhouse: greenhouseSite, garage: garageSite, garageHome, garagePower };
+  const neighborYards = neighborStand && perf.measure('neighbor yards', () => neighborStand.buildNeighborYards(neighborSites, river));
+  if (neighborYards) {
+    neighborYards.visible = neighborVisibility.checked;
+    yard.add(neighborYards);
+  }
+  layout = { at, gas, power, road, pier, pad, woodPad, river, paths, banya, banyaSite, treePlots, forecourt, outhouse, shed, greenhouse: greenhouseSite, garage: garageSite, garageHome, garagePower, neighborYards };
   garageSeed = seed;
   showGaragePlacement();
   scene.add(house, yard);
@@ -197,7 +210,8 @@ async function rebuild(seed) {
   blow(rnd() * Math.PI * 2, 0.05 + rnd() * 0.2, rnd() * 9);
   await perf.measureAsync('trees', () => game.regrow(generator(seed + 41)));
   if (current !== revision) return;
-  view.target.set(at.x, at.y + 2.5, at.z);
+  if (neighborStand) showNeighborView(neighborSide);
+  else view.target.set(at.x, at.y + 2.5, at.z);
   // Появление в «Игре» — у самих ворот, с внутренней стороны: спиной к улице, лицом во двор.
   // forwardOf(yaw) = (-sin yaw, 0, -cos yaw): yaw = 0 смотрит на −z, т.е. от забора у дороги вглубь участка,
   // чтобы сразу пойти вперёд: по одну руку дом с крыльцом, по другую костёр с поленницей.
@@ -208,6 +222,22 @@ async function rebuild(seed) {
 
 // Камера на сфере вокруг точки над серединой дома: yaw — вокруг, pitch — вверх, dist — расстояние.
 const view = { yaw: 0.7, pitch: 0.24, dist: 21, target: new THREE.Vector3() };
+
+function showNeighborView(side) {
+  if (game.active) toggleWalk();
+  neighborSide = side;
+  const x = side * (YARD.w / 2 - 4.7), z = side < 0 ? -4.6 : -4.9;
+  const targetZ = side < 0 ? -3.6 : -5.1;
+  const yaw = Math.atan2(-side * 15, z - targetZ), pitch = -0.02, dist = 1.6;
+  Object.assign(view, { yaw, pitch, dist });
+  camera.fov = NEIGHBOR_FOV;
+  camera.updateProjectionMatrix();
+  view.target.set(x - Math.sin(yaw) * Math.cos(pitch) * dist, ground(x, z) + EYE - Math.sin(pitch) * dist,
+    z - Math.cos(yaw) * Math.cos(pitch) * dist);
+  for (const button of neighborControls.querySelectorAll('[data-neighbor-side]')) {
+    button.setAttribute('aria-pressed', String(Number(button.dataset.neighborSide) === side));
+  }
+}
 const garageControls = document.querySelector('#garage-controls'), garageSelect = document.querySelector('#garage-color');
 function updateGaragePower() {
   yard.remove(layout.garagePower);
@@ -378,7 +408,15 @@ canvas.addEventListener('wheel', (e) => {
 // с Shift — втрое быстрее. Q и E — точку ниже и выше.
 const held = new Set();
 const MOVE = { speed: 5, fast: 3, keys: { ArrowUp: [0, 1], KeyW: [0, 1], ArrowDown: [0, -1], KeyS: [0, -1], ArrowLeft: [-1, 0], KeyA: [-1, 0], ArrowRight: [1, 0], KeyD: [1, 0] } };
-const another = () => rebuild(1 + Math.floor(Math.random() * 1e6));
+const another = () => {
+  const seed = 1 + Math.floor(Math.random() * 1e6);
+  if (neighborStand) {
+    const url = new URL(location.href);
+    url.searchParams.set('seed', seed);
+    history.replaceState(history.state, '', url);
+  }
+  return rebuild(seed);
+};
 const flight = document.querySelector('#flight'), walkButton = document.querySelector('#walk');
 document.querySelector('#regrow').addEventListener('click', () => { game.regrow(); document.querySelector('#help').open = false; });
 if (mode === 'fly') {
@@ -398,6 +436,12 @@ if (mode === 'fly') {
   addEventListener('keyup', e => held.delete(e.code));
   addEventListener('blur', () => held.clear());
 }
+if (neighborStand) {
+  for (const button of neighborControls.querySelectorAll('[data-neighbor-side]')) {
+    button.addEventListener('click', () => showNeighborView(Number(button.dataset.neighborSide)));
+  }
+  neighborVisibility.addEventListener('change', () => { layout.neighborYards.visible = neighborVisibility.checked; });
+}
 // Из-за забора или с крыши начинаем у клёна. Возвращаясь в облёт, оставляем точку обзора у ног игрока.
 function toggleWalk() {
   held.clear();
@@ -406,7 +450,7 @@ function toggleWalk() {
     const { pos, yaw } = game.leave();
     view.target.copy(pos).setY(pos.y + EYE);
     Object.assign(view, { yaw, pitch: 0.3, dist: 6 });
-    camera.fov = FOV;
+    camera.fov = neighborStand ? NEIGHBOR_FOV : FOV;
     camera.updateProjectionMatrix();
   } else {
     const point = [view.target, camera.position].find(({ x, z }) => game.canStand(x, z));
@@ -488,7 +532,13 @@ export async function startYard() {
   await perf.measureAsync('compile', () => renderer.compileAsync(scene, camera));
   perf.measure('first', () => frame(performance.now()));
   walkButton.disabled = false;
-  garageControls.hidden = mode !== 'fly';
+  garageControls.hidden = mode !== 'fly' || Boolean(neighborStand);
+  if (neighborStand) {
+    neighborControls.hidden = false;
+    document.querySelector('#keys').textContent = 'Потяни мышью, чтобы осмотреться · WASD — сдвиг';
+    document.title = 'Соседи · Timber Rogue';
+    canvas.setAttribute('aria-label', 'Соседские участки из нашего двора');
+  }
   renderer.setAnimationLoop(frame);
   window.stand = { view, rebuild, renderer, scene, game, get layout() { return layout; } };
 }

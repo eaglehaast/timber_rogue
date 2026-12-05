@@ -73,6 +73,11 @@ body.touch .desktop-only, body:not(.touch) .touch-only { display: none; }
 #flight a { color: #efe7d3; text-underline-offset: 3px; }
 #flight button { margin-top: 5px; }
 #flight.walking :is(a,#seed,#keys,#another) { display: none; }
+#neighbor-controls { margin-top: 8px; padding-top: 5px; border-top: 1px solid var(--line); }
+.neighbor-views, .neighbor-settings { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 9px; }
+.neighbor-settings { margin: 8px 0 3px; }
+.neighbor-views button[aria-pressed="true"] { background: #ded4ae; color: #23332a; }
+#flight.walking #neighbor-controls { display: none; }
 #garage-controls { position: absolute; z-index: 3; top: 8px; left: 8px; max-width: calc(100% - 16px); font-size: 13px; }
 #garage-controls summary { width: auto; height: auto; padding: 6px 11px; background: #243229ed; }
 body[data-mode="game"] #garage-controls, body:has(#flight.walking) #garage-controls { left: auto; right: 8px; top: 42px; }

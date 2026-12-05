@@ -5,11 +5,18 @@
   <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
   <meta name="theme-color" content="#18231f">
   <title>Игра · Timber Rogue</title>
-  <link rel="stylesheet" href="style.css?v=garage-game">
+  <link rel="stylesheet" href="style.css?v=neighbor-yards-full">
   <script type="importmap">
     { "imports": {
       "three": "./vendor/three.module.min.js",
-      "./src/house-view.js": "./src/house-view.js?v=garage-path",
+      "./src/house-view.js": "./src/house-view.js?v=neighbor-yards-occupied",
+      "./src/neighbor-yards.js": "./src/neighbor-yards.js?v=neighbor-garden-rows",
+      "./src/banya.js": "./src/banya.js?v=neighbor-yards-footpaths",
+      "./src/porch.js": "./src/porch.js?v=neighbor-yards-footpaths",
+      "./src/fence.js": "./src/fence.js?v=neighbor-yards-full",
+      "./src/outhouse.js": "./src/outhouse.js?v=neighbor-yards-footpaths-2",
+      "./src/shed.js": "./src/shed.js?v=neighbor-yards-occupied",
+      "./src/house.js": "./src/house.js?v=neighbor-yards",
       "./src/garage.js": "./src/garage.js?v=garage-path",
       "./src/paths.js": "./src/paths.js?v=garage-path",
       "./src/route.js": "./src/route.js?v=garage-path",
@@ -68,6 +75,15 @@
         </div>
       </div>
       <div id="flight" hidden><a href="./#stands">← Стенды</a><b id="seed"></b><span id="keys">Мышь — облететь · колесо — приблизить · WASD — сдвиг · Q/E — высота</span>
+        <div id="neighbor-controls" hidden>
+          <div class="neighbor-views" role="group" aria-label="Вид из нашего двора">
+            <button type="button" data-neighbor-side="-1" aria-pressed="true">Двор слева</button>
+            <button type="button" data-neighbor-side="1" aria-pressed="false">Двор справа</button>
+          </div>
+          <div class="neighbor-settings">
+            <label><input id="neighbor-visible" type="checkbox" checked> Показать соседей</label>
+          </div>
+        </div>
         <button id="walk" type="button" title="F" disabled>Пешком</button><button id="another" type="button">Новый двор</button>
       </div>
       <details id="garage-controls" hidden>

@@ -18,6 +18,8 @@ const LANDINGS = { open: [1.8, 1.1], tambour: [2.4, 1.8] };
 export const porchWidth = (tambour) => LANDINGS[tambour ? 'tambour' : 'open'][0];
 const STAIR = { width: 1.6, run: 0.3, rise: 0.18 }; // ширина, проступь, желаемая высота ступени
 export const porchStairWidth = (tambour) => tambour ? porchWidth(true) : STAIR.width;
+export const porchReach = (tambour, top) => LANDINGS[tambour ? 'tambour' : 'open'][1]
+  + (Math.max(2, Math.round(top / STAIR.rise)) - 1) * STAIR.run;
 const BOARD_W = 0.1, GAP = 0.006;              // доска и щель между досками
 const SIDE = { thick: 0.022, above: 0.05 };    // обшивка боков лестницы: толщина, выше носков ступеней на
 const POST = 0.11, RAIL = { height: 0.9, size: 0.06, both: 0.12 }; // столб; перила, доля крылец с перилами с двух сторон
@@ -94,7 +96,7 @@ export function buildPorch(seed, door, wall, { base, face, tambour, tulle, trim:
     row(painted, plane(P(0, q - 0.03, y), s, up), n, -w, w, 0, rise - 0.022, true);
   }
   // Бока лестницы зашиты досками стоймя от земли до линии носков ступеней (чуть выше неё), до нижнего подступёнка.
-  const nose = (q) => top - ((q - L) / run) * rise, qLow = L + (steps - 1) * run;
+  const nose = (q) => top - ((q - L) / run) * rise, qLow = porchReach(tambour, top);
   const count = Math.round((qLow - L) / BOARD_W), wd = (qLow - L) / count;
   for (const a of [-w - SIDE.thick, w]) {
     for (let i = 0; i < count; i++) {

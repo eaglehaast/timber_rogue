@@ -11,15 +11,17 @@ const trim = boardMaterials(new THREE.Color(0.24, 0.17, 0.12));
 const X = new THREE.Vector3(1, 0, 0), Y = new THREE.Vector3(0, 1, 0), Z = new THREE.Vector3(0, 0, 1);
 const rect = (x0, x1, y0, y1) => [[x0, y0], [x1, y0], [x1, y1], [x0, y1]];
 
-export function planOuthouse({ seed, yardWidth, street, river }) {
-  const x = yardWidth / 2 - 1.8, z = -9;
+export function outhouseShoreLimit(x, river) {
+  return Math.max(...[x - DEPTH / 2, x, x + DEPTH / 2].map(px => river.shore(px))) + WIDTH / 2 + 10;
+}
+
+export function planOuthouse({ seed, yardWidth, street, river, x = yardWidth / 2 - 1.8, z = -9, toward = -1 }) {
   const pad = { x, z, w: DEPTH, d: WIDTH };
-  if (street - (z + WIDTH / 2) < 10
-    || [x - DEPTH / 2, x, x + DEPTH / 2].some((px) => z - WIDTH / 2 - river.shore(px) < 10)) {
+  if (street - (z + WIDTH / 2) < 10 || z < outhouseShoreLimit(x, river)) {
     throw new RangeError('Для туалета нет места с отступом от улицы и воды');
   }
-  return { seed, x, z, pad, approach: { x: x - DEPTH / 2, z },
-    approachGuide: { x: x - DEPTH / 2 - 1.7, z }, approachWidth: DOOR_WIDTH };
+  return { seed, x, z, pad, toward, approach: { x: x + toward * DEPTH / 2, z },
+    approachGuide: { x: x + toward * (DEPTH / 2 + 1.7), z }, approachWidth: DOOR_WIDTH };
 }
 
 export function buildOuthouse(site) {
@@ -27,7 +29,7 @@ export function buildOuthouse(site) {
   group.name = 'outhouse';
   group.position.set(site.x, height(site.x, site.z), site.z);
   // Local +z is the door; the building faces toward the yard.
-  group.rotation.y = -Math.PI / 2;
+  group.rotation.y = (site.toward ?? -1) * Math.PI / 2;
   const wall = new Planks(boards, 0.025), roof = new Planks(boards, 0.025);
   const frame = new Planks(trim, 0.055), door = new Planks(boards, 0.035), threshold = new Planks(trim, 0.16);
   const frameAt = (o, a, b) => ({ o, X: a, Y: b });
