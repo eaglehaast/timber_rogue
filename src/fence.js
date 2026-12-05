@@ -31,12 +31,12 @@ export const BOARD = 0.1; // м: такую ширину доски изобра
 // Средний цвет краски на картинках досок (линейный).
 export const PAINT = 'vec3(0.067, 0.24, 0.63)';
 // Сталь ворот (стойки-трубы, петли, засовы) красить не нужно — у неё своя картинка, а тень та же, что у досок.
-function material(map, paint = true) {
+function material(map, paint = true, color = COLOR) {
   const material = new THREE.MeshLambertMaterial({ map });
   material.onBeforeCompile = (shader) => {
     if (paint) shader.fragmentShader = shader.fragmentShader.replace('#include <map_fragment>', `#include <map_fragment>
         float fenceLuma = dot(diffuseColor.rgb, vec3(0.299, 0.587, 0.114));
-        diffuseColor.rgb = ${COLOR} * fenceLuma / dot(${PAINT}, vec3(0.299, 0.587, 0.114));`);
+        diffuseColor.rgb = ${color} * fenceLuma / dot(${PAINT}, vec3(0.299, 0.587, 0.114));`);
     // Солнце — первый направленный свет. Без тени доска получала бы его под тем же углом с любой стороны:
     // тонкая доска с двух сторон одинаково повёрнута к солнцу. Тень возвращает часть этого света.
     shader.fragmentShader = shader.fragmentShader.replace('#include <aomap_fragment>', `#include <aomap_fragment>
@@ -45,7 +45,7 @@ function material(map, paint = true) {
           reflectedLight.directDiffuse = mix(fenceSun, reflectedLight.directDiffuse, ${SHADOW});
         #endif`);
   };
-  material.customProgramCacheKey = () => (paint ? 'fence' : 'fence-steel');
+  material.customProgramCacheKey = () => (paint ? `fence-${color}` : 'fence-steel');
   return material;
 }
 // Столбы красят теми же картинками, что и доски. Сталь от ChatGPT (набор ворот M12): воронёная —
@@ -234,31 +234,49 @@ function picket({ length, place, floor, level }, { height, gap, boardWidth, post
 export const WICKET = { at: -4.8, width: 1.2, leaves: 1, pipe: 0.046 };
 export const GATES = { at: 0, width: 3.4, leaves: 2, pipe: 0.065 };
 
-// Без open участок обнесён со всех сторон (так в игре). open(x) — докуда по z идут боковые стороны, если сзади
-// забора нет: на стенде за двором речка, боковые заборы доходят до воды, а заднего нет (Никита, 2026-11-10: так
-// бывает в деревнях, хоть и не по закону).
-export function makeFence({ open } = {}) {
+function assembleFence(sections, seed, finish) {
   const root = new THREE.Group();
-  const rnd = generator(7);
-  const parts = Object.fromEntries(Object.entries(materials).map(([name, list]) => [name, list.map(() => [])]));
+  const rnd = generator(seed);
+  const parts = Object.fromEntries(Object.entries(finish).map(([name, list]) => [name, list.map(() => [])]));
   // Картинка детали — наугад, у стали — какая сказано.
   const put = (name, geometry, kind = Math.floor(rnd() * KINDS)) => parts[name][kind].push(geometry);
-  const x = YARD.w / 2, z = YARD.d / 2;
-  // Обходим участок по часовой стрелке при взгляде сверху: тогда «наружу» у каждой стороны смотрит от двора.
-  picket(side({ x: -x, z }, { x, z }), LOOK, rnd, put, [WICKET, GATES].map((o) => ({ ...o, at: o.at + x })));
-  // Без заднего забора боковые стороны за двором спускаются под горку к воде. Верх там держится на уровне
-  // угла двора, а столбы и доски тянутся вниз до земли.
-  const end = open ?? (() => -z), rest = open && ((px, pz) => (pz < -z ? height(px, -z) : -Infinity));
-  picket(side({ x, z }, { x, z: end(x) }, rest), LOOK, rnd, put);
-  if (!open) picket(side({ x, z: -z }, { x: -x, z: -z }), LOOK, rnd, put);
-  picket(side({ x: -x, z: end(-x) }, { x: -x, z }, rest), LOOK, rnd, put);
+  for (const { a, b, rest, look, openings } of sections) picket(side(a, b, rest), look, rnd, put, openings);
   for (const name in parts) {
     parts[name].forEach((list, i) => {
       if (!list.length) return;
-      const mesh = new THREE.Mesh(merge(list), materials[name][i]);
+      const mesh = new THREE.Mesh(merge(list), finish[name][i]);
       mesh.castShadow = mesh.receiveShadow = true;
       root.add(mesh);
     });
   }
   return root;
+}
+
+// open(x) задаёт конец боковых заборов у воды и убирает заднюю сторону.
+export function makeFence({ open } = {}) {
+  const x = YARD.w / 2, z = YARD.d / 2;
+  // Без заднего забора боковые стороны за двором спускаются под горку к воде.
+  const end = open ?? (() => -z), rest = open ? ((px, pz) => (pz < -z ? height(px, -z) : -Infinity)) : undefined;
+  const sections = [
+    { a: { x: -x, z }, b: { x, z }, look: LOOK, openings: [WICKET, GATES].map(o => ({ ...o, at: o.at + x })) },
+    { a: { x, z }, b: { x, z: end(x) }, look: LOOK, rest },
+  ];
+  if (!open) sections.push({ a: { x, z: -z }, b: { x: -x, z: -z }, look: LOOK });
+  sections.push({ a: { x: -x, z: end(-x) }, b: { x: -x, z }, look: LOOK, rest });
+  return assembleFence(sections, 7, materials);
+}
+
+const neighboringFinishes = new Map();
+export function makeNeighborFence({ left, right, front, outer, shore, gate, seed, color }) {
+  if (!neighboringFinishes.has(color)) {
+    const recolor = list => list.map(old => material(old.map, true, color));
+    const wood = recolor(boards);
+    neighboringFinishes.set(color, { board: wood, post: wood, rail: recolor(materials.rail), steel: materials.steel });
+  }
+  const look = { ...LOOK, age: 0.28 };
+  const edge = { x: outer, z: front }, back = { x: outer, z: shore(outer) };
+  return assembleFence([
+    { a: { x: left, z: front }, b: { x: right, z: front }, look, openings: [{ ...gate, at: gate.at - left }] },
+    outer === left ? { a: back, b: edge, look } : { a: edge, b: back, look },
+  ], seed, neighboringFinishes.get(color));
 }

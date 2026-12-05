@@ -1,7 +1,7 @@
 import * as THREE from 'three';
 import { planHouse, buildHouse, buildLogSegment, R, COURSE, PLINTH, logMaterials } from './house.js';
 import { PANE, LINING } from './window.js';
-import { buildDoor, buildRailSegments } from './porch.js';
+import { buildDoor, buildPorch, buildRailSegments, porchReach } from './porch.js';
 import { Planks, boardMaterials, TONES, buildRoofExtension } from './attic.js';
 import { height } from './terrain.js';
 import { generator } from './random.js';
@@ -15,6 +15,7 @@ const BANYA_FRAME = { deck: 0.035, beam: 0.2, pile: 0.24, pileSpacing: 1.35, joi
 const ROOF_SUPPORT_CLEARANCE = 0.025, ROOF_BOARD_THICKNESS = 0.022;
 const BANYA_LOGS = logMaterials(2.4), BANYA_GABLE = TONES.gable.clone().multiplyScalar(2.2);
 const SIDE_OUTER = W / 2 + 1.65, SIDE_BACK = 0.9, STAIR_RUN = 1.2;
+const DOOR_BOTTOM = R + 1.08 * R + LINING - COURSE / 2;
 function stairApproach({ x, z, angle }) {
   const stairX = (W / 2 + R + 0.02 + SIDE_OUTER) / 2;
   const at = (lz) => ({ x: x + Math.cos(angle) * stairX + Math.sin(angle) * lz,
@@ -32,19 +33,43 @@ export function planBanya(seed, river, side) {
   return { seed, x, z, angle, pad: { x, z, w: 2 * extent, d: 2 * depth }, ...stairApproach({ x, z, angle }) };
 }
 
-export function buildBanya(site, river, power, house) {
-  const { seed, x, z, angle } = site, rnd = generator(seed + 211);
-  const base = height(x, z);
+function cabinPlan(seed) {
   const template = planHouse(seed + 211);
-  const bottom = R + 1.08 * R + LINING - COURSE / 2;
-  const door = { kind: 'door', wall: 'back', at: 0, width: 0.9, bottom, top: 2.0 };
+  const door = { kind: 'door', wall: 'back', at: 0, width: 0.9, bottom: DOOR_BOTTOM, top: 2.0 };
   const window = (wall, at) => ({ kind: 'window', wall, at, width: PANE[0] * 0.64, bottom: 0.85, top: 0.85 + PANE[1] * 0.62 });
-  const plan = { ...template, w: W, d: D, middle: null, courses: 11, knee: 0, pitch: 0.72,
+  return { ...template, w: W, d: D, middle: null, courses: 11, knee: 0, pitch: 0.72,
     openings: [door, window('left', 0), window('right', 0)], parts: new Set(['roof', 'chimney']),
     carving: null, attic: null, roof: 'tes', plinth: 'brick', tambour: false, noPorch: true,
     plainWindows: true, curtains: false, sashColor: 0x241912, windowBacking: 0x30231c, backingMargin: COURSE + LINING + 0.02,
     gableTone: BANYA_GABLE,
     plinthHeight: PLINTH + 0.06, plinthOut: 0.025, plinthCap: true, noDrip: true };
+}
+
+export function planYardBanya(seed, x, z, toward) {
+  const step = D / 2 + R + porchReach(false, PLINTH + DOOR_BOTTOM);
+  const left = Math.min(x - D / 2 - 0.35, x + toward * (step + 0.2));
+  const right = Math.max(x + D / 2 + 0.35, x + toward * (step + 0.2));
+  return { seed, x, z, angle: -toward * Math.PI / 2,
+    pad: { x: (left + right) / 2, z, w: right - left, d: W + 0.7 },
+    approach: { x: x + toward * (step + 0.08), z } };
+}
+
+// На соседском участке тот же сруб стоит на суше, у двери обычные ступени.
+export function buildYardBanya({ seed, x, z, angle }) {
+  const plan = cabinPlan(seed);
+  const group = buildHouse(plan, { logs: BANYA_LOGS, logDetail: { step: 0.54, sides: 12 } });
+  const door = plan.openings[0];
+  group.add(buildPorch(seed + 211, door, { along: 'x', at: -D / 2 }, { base: PLINTH, face: R, tambour: false }));
+  group.position.set(x, height(x, z), z);
+  group.rotation.y = angle;
+  group.name = 'neighbor-banya';
+  return group;
+}
+
+export function buildBanya(site, river, power, house) {
+  const { seed, x, z, angle } = site, rnd = generator(seed + 211);
+  const base = height(x, z);
+  const plan = cabinPlan(seed), door = plan.openings[0];
   const group = buildHouse(plan, { logs: BANYA_LOGS });
   group.position.set(x, base, z);
   group.rotation.y = angle;

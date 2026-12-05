@@ -159,7 +159,7 @@ export function blind(plan, wall, clear) {
 
 // Дом по плану: сруб (бок и торцы брёвен — две группы граней со своими материалами), цоколь,
 // а над срубом и у цоколя — дощатые части (attic.js).
-export function buildHouse(plan, { logs = materials } = {}) {
+export function buildHouse(plan, { logs = materials, logDetail } = {}) {
   const { seed, w, d, courses, openings } = plan;
   const rnd = generator(seed + 1);
   const parts = { pos: [], normal: [], uv: [], side: [], end: [] };
@@ -193,7 +193,7 @@ export function buildHouse(plan, { logs = materials } = {}) {
         const a = o.at - o.width / 2 - LINING, b = o.at + o.width / 2 + LINING;
         pieces = pieces.flatMap(([p, q]) => [[p, Math.min(q, a)], [Math.max(p, b), q]].filter(([u, v]) => v - u > 0.05));
       }
-      const look = { r, butt, reach, sag: 0.005 + 0.01 * rnd(), wobble: rnd() * 100, u: rnd() * 10, v: rnd() * 10 };
+      const look = { r, butt, reach, sag: 0.005 + 0.01 * rnd(), wobble: rnd() * 100, u: rnd() * 10, v: rnd() * 10, ...logDetail };
       for (const [from, to] of pieces) log(parts, wall, y + PLINTH, from, to, look, rnd);
       const course = { y: y + PLINTH, pieces, ...look };
       if (below && plan.parts.has('chinking')) chinking(chink, wall, below, course);
@@ -302,7 +302,7 @@ function chinking(chink, wall, below, above) {
 // Кусок бревна стены wall от from до to вдоль неё, ось на высоте y. look — общее у всех кусков одного бревна:
 // радиус, с какого конца комель, провис, неровность обвода и сдвиг узора, — так перерезанное проёмом бревно
 // остаётся одним бревном.
-function log(parts, wall, y, from, to, { r, butt, reach, sag: depth, wobble, u, v, step = STEP }, rnd) {
+function log(parts, wall, y, from, to, { r, butt, reach, sag: depth, wobble, u, v, step = STEP, sides = SIDES }, rnd) {
   // Ниже верха цоколя бревно стёсано: точка обвода не опускается под него.
   const hewn = (s, x, h) => [x, Math.max(h, PLINTH - (y - drop(s)))];
   // Точка бревна: s вдоль стены, x поперёк неё (наружу дома — по знаку wall.at), h — высота; turn — тот же поворот без сдвига.
@@ -318,14 +318,14 @@ function log(parts, wall, y, from, to, { r, butt, reach, sag: depth, wobble, u, 
   const start = parts.pos.length / 3;
   for (let i = 0; i <= n; i++) {
     const s = from + ((to - from) * i) / n;
-    for (let j = 0; j <= SIDES; j++) {
-      const az = (j / SIDES) * 2 * Math.PI, c = Math.cos(az), sn = Math.sin(az), rr = radius(s, az);
+    for (let j = 0; j <= sides; j++) {
+      const az = (j / sides) * 2 * Math.PI, c = Math.cos(az), sn = Math.sin(az), rr = radius(s, az);
       const [x, h] = hewn(s, c * rr, sn * rr);
       parts.pos.push(...place(s, x, y - drop(s) + h));
       parts.normal.push(...turn(0, c, sn));
       parts.uv.push(u + s / LOG_ALONG, v + (az * r) / LOG_AROUND);
-      if (i && j < SIDES) {
-        const a = start + i * (SIDES + 1) + j, b = a - (SIDES + 1);
+      if (i && j < sides) {
+        const a = start + i * (sides + 1) + j, b = a - (sides + 1);
         parts.side.push(...(flip ? [b, a, b + 1, b + 1, a, a + 1] : [b, b + 1, a, b + 1, a + 1, a]));
       }
     }
@@ -342,8 +342,8 @@ function log(parts, wall, y, from, to, { r, butt, reach, sag: depth, wobble, u, 
     parts.pos.push(...place(s, x0, y - drop(s) + h0));
     parts.normal.push(...dir.map((k) => k * out));
     parts.uv.push(...at(...turnEnd(x0, h0)));
-    for (let j = 0; j <= SIDES; j++) {
-      const az = (j / SIDES) * 2 * Math.PI, rr = radius(s, az);
+    for (let j = 0; j <= sides; j++) {
+      const az = (j / sides) * 2 * Math.PI, rr = radius(s, az);
       const [x, h] = hewn(s, Math.cos(az) * rr, Math.sin(az) * rr);
       parts.pos.push(...place(s, x, y - drop(s) + h));
       parts.normal.push(...dir.map((k) => k * out));

@@ -21,8 +21,8 @@ const level = (y) => ({ o: new THREE.Vector3(0, y, 0), X, Y: Z });
 
 // Мощёная площадка вдоль фасада: от косяка ворот до торца открытого пролёта, створки распахиваются над ней.
 // Бордюр идёт по трём открытым сторонам; у стены его нет, у ворот он отступает от обшивки.
-export function planShed(yardWidth) {
-  const x = -yardWidth / 2 + 3.6, z = -11, wall = x + HX;
+export function planShed(yardWidth, { x = -yardWidth / 2 + 3.6, z = -11 } = {}) {
+  const wall = x + HX;
   const gate = { z0: z + DOOR_A, z1: z + DOOR_B }, bay = { z0: z + BAY, z1: z + HZ };
   const apron = { x0: wall, x1: wall + APRON, z0: gate.z0 - 0.3, z1: bay.z1 + 0.1 };
   const corners = [{ x: wall + 0.1, z: apron.z0 }, { x: apron.x1, z: apron.z0 }, { x: apron.x1, z: apron.z1 }, { x: wall, z: apron.z1 }];
