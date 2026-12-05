@@ -365,15 +365,15 @@ function uncarve(tree) {
   mapleCost.carved--;
 }
 
-// Нетронутый клён издали рисуется склейкой (still-maple.js): кора всех веток и листва — по одной сетке.
-// Подошёл игрок ближе, чем ветки достают, плюс STILL_NEAR — склейку убираем, ветки рисуются сами.
+// Нетронутый клён издали рисуется склейкой (still-maple.js): кора всех веток — одной сеткой на дерево,
+// листва — общей сеткой. Подошёл игрок ближе, чем ветки достают, плюс STILL_NEAR — возвращаем ветви для пиления.
 const STILL_NEAR = 4; // м
 function glue(tree) {
   const limbs = limbsOf(tree);
   tree.still = glueMaple(tree.stillGeometry[0], tree.base, tree.com.y - ZONE_H, tree.skin[0]);
   tree.root.add(tree.still);
   for (const limb of limbs) for (const mesh of limb.meshes) mesh.visible = false;
-  stillLeavesDirty = true;
+  if (!yardCrowns) stillLeavesDirty = true;
 }
 
 function unglue(tree) {
@@ -381,7 +381,7 @@ function unglue(tree) {
   tree.still.material.dispose();
   tree.still = null;
   for (const limb of limbsOf(tree)) for (const mesh of limb.meshes) mesh.visible = true;
-  stillLeavesDirty = true;
+  if (!yardCrowns) stillLeavesDirty = true;
 }
 
 // Клён таков, каким вырос: ствол не пилен, все ветки на месте, целые и без пропилов.
@@ -2605,6 +2605,7 @@ watch(() => ({
 function updateYardCrowns() {
   const limbs = [], far = new Map();
   for (const tree of trees) {
+    if (yardCrowns.grouped) regroup(tree);
     const treeLimbs = limbsOf(tree);
     limbs.push(...treeLimbs);
     if (!nearTree(tree) && untouched(tree)) for (const limb of treeLimbs) {
