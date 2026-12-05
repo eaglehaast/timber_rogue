@@ -5,6 +5,7 @@ import { planPathNetwork } from './route.js';
 import { PAVING_ENTRY_HALF, pavingMaterial, pavingTexture } from './paving.js';
 import { ENDS, END_MATERIAL, LOG_MATERIAL } from './house.js';
 import { exposedPavingEdges, borderPoints, pavingContains, pavingIntersects } from './paving-contour.js';
+import { garageSwingBlocked } from './garage.js';
 
 // Общая непрерывная сеть мощения; расширяется у ступеней и плавно входит в хозплощадку.
 const PATH = { half: 0.68, lift: 0.015 };
@@ -50,7 +51,9 @@ function ribbon({ points, destination, terminalHalf }, surface, textureOrigin, s
     const distToEnd = total - lengths[i];
     const startFlare = startsAtJunction
       ? smooth(THREE.MathUtils.clamp(1 - lengths[i] / 1.3, 0, 1)) : 0;
-    const endFlare = smooth(THREE.MathUtils.clamp(1 - distToEnd / 1.8, 0, 1));
+    const endFlare = destination === 'garage'
+      ? smooth(THREE.MathUtils.clamp((3.7 - distToEnd) / 1.8, 0, 1))
+      : smooth(THREE.MathUtils.clamp(1 - distToEnd / 1.8, 0, 1));
     const flare = Math.max(startFlare, endFlare);
     const half = THREE.MathUtils.lerp(PATH.half, terminalHalf, flare)
       + (edgeNoise(lengths[i]) - 0.5) * 0.12 * (1 - flare);
@@ -76,7 +79,7 @@ function ribbon({ points, destination, terminalHalf }, surface, textureOrigin, s
 }
 
 // Бордюр идёт по общей внешней границе всех лент и площадки, а не вдоль внутренних швов.
-function border(paths, junction, pad, pavingOutline, forecourt, shedApron, seed) {
+function border(paths, junction, pad, pavingOutline, forecourt, shedApron, garageDoor, seed) {
   const segments = (points) => points.slice(1).map((p, i) => [points[i], p]);
   const shapes = paths.flatMap(({ geometry }) => {
     const position = geometry.attributes.position, index = geometry.index, triangles = [];
@@ -122,6 +125,7 @@ function border(paths, junction, pad, pavingOutline, forecourt, shedApron, seed)
       ground.push(groundAt(x + r * Math.cos(angle), z + r * Math.sin(angle)));
     }
     const y0 = Math.min(...ground) - 0.12, y1 = Math.max(...ground) + 0.07 + 0.015 * rnd();
+    if (garageDoor && garageSwingBlocked(garageDoor, x, z, r + 0.04)) continue;
     const si = side.p.length / 3, ti = top.p.length / 3;
     top.p.push(x, y1, z); top.n.push(0, 1, 0); top.uv.push((col + cx) / cols, (row + cy) / rows);
     for (let j = 0; j <= BORDER.sides; j++) {
@@ -172,7 +176,14 @@ export function planPaths({ seed, gate, porch, porchApproach, porchWidth, pad, p
     pier: pierWidth / 2, 'pier-link': PATH.half, outhouse: outhouseWidth / 2,
     shed: shedWidth / 2, greenhouse: greenhouseDoor?.width / 2, garage: garageDoor?.width / 2,
   };
-  const paths = network.routes.map(route => ({ ...route, terminalHalf: entryHalf[route.destination] }));
+  const paths = network.routes.map(route => ({
+    ...route,
+    points: route.destination === 'garage' ? [...route.points, {
+      x: garageDoor.x - Math.sin(garageDoor.angle) * 0.12,
+      z: garageDoor.z - Math.cos(garageDoor.angle) * 0.12,
+    }] : route.points,
+    terminalHalf: entryHalf[route.destination],
+  }));
   const footprints = paths.flatMap(path => {
     const geometry = ribbon(path, () => 0, pavingOrigin, seed, pierEntrySurface);
     const pos = geometry.attributes.position, polygons = [];
@@ -274,7 +285,7 @@ export function planPaths({ seed, gate, porch, porchApproach, porchWidth, pad, p
       };
       if (forecourt) group.add(slab(forecourt, 'house-forecourt'));
       if (shedApron) group.add(slab(shedApron, 'shed-apron'));
-      group.add(...border(ribbons, network.junction, pad, pavingOutline, forecourt, shedApron, seed));
+      group.add(...border(ribbons, network.junction, pad, pavingOutline, forecourt, shedApron, garageDoor, seed));
       return group;
     },
   };
