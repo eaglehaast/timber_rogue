@@ -15,6 +15,7 @@ export async function mixedYardCrowns(choice = 'grouped') {
   const axisPlacements = new WeakMap(), samples = new Map();
   const update = await crownStudy(choice,{fragments:{},placements:[]},axisPlacements);
   return {
+    grouped: choice === 'grouped',
     update,
     prepare(resource,key) {
       if (!samples.has(key)) {
@@ -458,7 +459,6 @@ export async function crownStudy(fixedMode,sample,axisPlacements) {
       if (!entry || entry.mode !== mode) {
         release(entry?.art);
         const art = (mode==='trial' || mode==='grouped' || shoots[mode]) ? plantShoots(limb.parts,mode) : mode==='detail' ? null : new THREE.Mesh(geometry(limb.parts,mode.startsWith('wash-') ? 'wash' : mode),materials[mode]);
-        original.visible = !art;
         if (art) {
           art.castShadow = art.receiveShadow = true;
           limb.group.add(art);
@@ -466,6 +466,7 @@ export async function crownStudy(fixedMode,sample,axisPlacements) {
         entry = {art,mode};
         live.set(original,entry);
       }
+      original.visible = !entry.art;
       if (usesFarGrouped) entry.art.visible = !groupedContext.far.has(original);
       triangles += entry.art?.isGroup ? entry.art.children.reduce((sum,batch)=>sum+batch.count*batch.geometry.index.count/3,0) : (entry.art ?? original).geometry.index.count/3;
     }
