@@ -1963,7 +1963,7 @@ function update(dt) {
   stepEyes(player, right, speed, dt);
   carryLadder();
   // Шаг назад от приставленной пилы — уходишь от пропила. Зажатая пила остаётся в стволе, руки свободны.
-  if (saw && !fly && input.ahead < -0.2) stepBack();
+  if (saw && !fly && !engineeringEnabled && input.ahead < -0.2) stepBack();
 
   const candidate = mode === 'free' && !fly && kit[held].bar && !(engineeringEnabled && !saw) ? sawAt(forward) : null;
   if (cutAfter && performance.now() >= cutAfter && mode === 'aim' && trigger) startCut();
@@ -2283,6 +2283,8 @@ function lockPointer() {
 
 addEventListener('keydown', (e) => {
   if (!playing || e.code === 'KeyF') return;
+  if (engineeringEnabled && (!['KeyW', 'KeyA', 'KeyS', 'KeyD', 'ShiftLeft', 'ShiftRight', 'KeyC'].includes(e.code) || (saw && e.code !== 'KeyC'))) return;
+  if (engineeringEnabled && saw && e.code === 'KeyC') return;
   if (e.target === touchSaw && (e.code === 'Space' || e.code === 'Enter')) {
     e.preventDefault();
     if (!e.repeat) pressSaw();
@@ -2456,7 +2458,7 @@ function releaseSaw() {
 
 canvas.addEventListener('contextmenu', (e) => { if (playing) e.preventDefault(); });
 canvas.addEventListener('pointerdown', (e) => {
-  if (!playing || e.pointerType !== 'mouse') return;
+  if (!playing || engineeringEnabled || e.pointerType !== 'mouse') return;
   note(`mouse${e.button} ${mode}`);
   if (e.button !== 0) return;
   if (document.pointerLockElement !== canvas) lockPointer();
@@ -2486,7 +2488,7 @@ document.addEventListener('pointerlockchange', () => {
   releaseSaw();
 });
 document.addEventListener('mousemove', (e) => {
-  if (playing && document.pointerLockElement === canvas) look(e.movementX * MOUSE, e.movementY * MOUSE);
+  if (playing && !engineeringEnabled && document.pointerLockElement === canvas) look(e.movementX * MOUSE, e.movementY * MOUSE);
 });
 
 function look(dx, dy) {
@@ -2539,6 +2541,7 @@ function enter({ x, z }, yaw, byTouch, capture = !byTouch) {
   playing = true;
   touch = byTouch || screenMode === 'game';
   keys.clear();
+  if (engineeringEnabled) stick.reset();
   player.pos.set(x, ground(x, z), z);
   player.yaw = yaw;
   player.pitch = player.bob = player.gait = 0;
@@ -2717,7 +2720,7 @@ export function attachGame({ scene: yard, camera: eyes, ground: floor, groundNor
   const setEngineeringCut = (target) => {
     const { stemIndex, y, azimuth, tilt } = target;
     if (!engineeringEnabled || !playing) throw new Error('setEngineeringCut: стенд не активен');
-    if (![-45, -30, 0, 30, 45].includes(tilt)) throw new Error(`setEngineeringCut: неподдерживаемый наклон шины ${tilt}`);
+    if (!Number.isFinite(tilt) || tilt < -45 || tilt > 45) throw new Error(`setEngineeringCut: неподдерживаемый наклон шины ${tilt}`);
     const tree = round;
     if (target.kind === 'branch') {
       const { limb, axis, s, contact } = target;
@@ -2730,8 +2733,8 @@ export function attachGame({ scene: yard, camera: eyes, ground: floor, groundNor
       const fresh = mount({ tree, limb, kerf }, eyeOf(), forwardOf(player.yaw));
       fresh.origin.copy(contact);
       fresh.edge.copy(contact);
-      fresh.q.multiply(new THREE.Quaternion().setFromAxisAngle(kerf.normal, THREE.MathUtils.degToRad(tilt)));
-      saw = findResumableCut(limbCuts.get(kerf) ?? [], fresh, basis, SNAP_COS, SNAP_DIST);
+      fresh.q.multiply(new THREE.Quaternion().setFromAxisAngle(TURN, THREE.MathUtils.degToRad(tilt)));
+      saw = target.resume ?? fresh;
       round = tree;
       held = 0;
       mode = 'aim';
@@ -2749,7 +2752,7 @@ export function attachGame({ scene: yard, camera: eyes, ground: floor, groundNor
     const normal = new THREE.Vector3().crossVectors(side, along);
     const q = new THREE.Quaternion().setFromRotationMatrix(new THREE.Matrix4().makeBasis(side, along, normal));
     const fresh = { tree, origin: edge.clone(), edge: edge.clone(), q, depth: 0, under: false };
-    saw = findResumableCut(tree.cuts, fresh, basis, SNAP_COS, SNAP_DIST);
+    saw = target.resume ?? fresh;
     round = tree;
     held = 0;
     mode = 'aim';
@@ -2757,13 +2760,24 @@ export function attachGame({ scene: yard, camera: eyes, ground: floor, groundNor
   };
   const clearEngineeringCut = () => {
     if (!engineeringEnabled) throw new Error('clearEngineeringCut: доступно только на стенде инженерного пиления');
+    if (saw?.pinched) throw new Error('clearEngineeringCut: пила зажата в пропиле');
     releaseSaw();
     saw = null;
     mode = 'free';
     trigger = false;
   };
+  const tiltEngineeringCut = (degrees) => {
+    if (!engineeringEnabled || !playing || !saw) throw new Error('tiltEngineeringCut: пила не приложена');
+    if (!Number.isFinite(degrees)) throw new Error(`tiltEngineeringCut: некорректный угол ${degrees}`);
+    const axis = saw.limb ? TURN : TILT;
+    const before = saw.q.clone();
+    steer(axis, THREE.MathUtils.degToRad(degrees));
+    const change = before.invert().multiply(saw.q);
+    saw.loose = false;
+    return THREE.MathUtils.radToDeg(2 * Math.atan2(new THREE.Vector3(change.x, change.y, change.z).dot(axis), change.w));
+  };
   return { get active() { return playing; }, setSpawn: (p) => { spawnPoint = p; }, spawn, placeWoodyard: woodyard?.placeByGate, regrow, canStand, enter, leave, tick, look, touchWalk, cost,
-    setEngineeringPose, setEngineeringCrouch, engineeringAccessRange, setEngineeringCut, clearEngineeringCut,
+    setEngineeringPose, setEngineeringCrouch, engineeringAccessRange, setEngineeringCut, clearEngineeringCut, tiltEngineeringCut,
     // Для сценариев на стенде (files/scenario.mjs): нажать и отпустить курок, посмотреть внутреннее состояние.
     press: pressSaw, release: releaseSaw, probe: () => ({ round, saw, mode, player, trees, held, woodyard }) };
 }
