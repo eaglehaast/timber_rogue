@@ -5,7 +5,6 @@ import { tiles, soften } from './surface.js';
 import { blow, stepWind, wind } from './wind.js';
 import { ringHeights, pointAzimuth, shortestPointDelta, trunkSurfacePoint } from './engineering-geometry.js';
 import { pointAt, girth } from './maple.js';
-import { engineeringStartAction, engineeringDragAction } from './engineering-input.js';
 
 const $ = id => document.getElementById(id);
 const floor = () => 0;
@@ -190,7 +189,7 @@ export async function startFallStand({ engineering = false } = {}) {
   let engineeringWalkFov = null;
   let engineeringMarkerCrouch = null;
   const engineeringMarkerPosition = new THREE.Vector3();
-  let engineeringVisibility = 0, engineeringNear = false, engineeringPointer = null, engineeringHoverY = null, engineeringResetting = false;
+  let engineeringVisibility = 0, engineeringNear = false, engineeringPointer = null, engineeringResetting = false;
   const engineeringCuts = new Map();
   const engineeringKey = point => point.kind === 'branch' ? point.key : `${point.stemIndex}:${point.ringIndex}:${point.pointIndex}`;
   const targetForSelection = () => engineeringBranchTarget ?? engineeringPoints.find(point =>
@@ -456,10 +455,10 @@ export async function startFallStand({ engineering = false } = {}) {
     $('engineering-previous-cut').hidden = !activeSaw || savedCuts.length === 0 || (savedCuts.length === 1 && savedCuts[0].saw === activeSaw);
     $('engineering-description').textContent = engineeringPhase === 'point'
       ? 'WASD / круг — ходить · перетащи двор, чтобы смотреть · нажми точку'
-      : `${targetForSelection().kind === 'branch' ? 'Ветвь' : 'Ствол'} · глубина ${(activeSaw.depth * 100).toFixed(1)} см · наклон ${engineeringTilt.toFixed(1)}° · вверх/вниз — наклон · удерживай рядом — пилить · тяни кору — обойти`;
+      : `${targetForSelection().kind === 'branch' ? 'Ветвь' : 'Ствол'} · глубина ${(activeSaw.depth * 100).toFixed(1)} см · наклон ${engineeringTilt.toFixed(1)}° · стрелки — наклон · удерживай курок — пилить · S / круг назад — отойти · тяни кору — обойти`;
     updateEngineeringMarkers();
     const plan = $('engineering-plan');
-    stand.querySelector('.engineering-plate').hidden = engineeringPhase !== 'tilt' || targetForSelection().kind === 'branch';
+    stand.querySelector('.engineering-angle').hidden = engineeringPhase !== 'tilt';
     plan.setAttribute('transform', `rotate(${-engineeringTilt} 122 77)`);
     stand.querySelector('.engineering-plate text:last-child').textContent = `прогноз ${engineeringTilt.toFixed(1)}°`;
   }
@@ -533,6 +532,7 @@ export async function startFallStand({ engineering = false } = {}) {
     syncEngineeringUI();
     return true;
   }
+  if (engineering) study.onEngineeringBack = returnToEngineeringPoints;
   function engineeringHit(event) {
     const rect = canvas.getBoundingClientRect(), raycaster = new THREE.Raycaster();
     raycaster.setFromCamera(new THREE.Vector2((event.clientX - rect.left) / rect.width * 2 - 1,
@@ -557,12 +557,6 @@ export async function startFallStand({ engineering = false } = {}) {
     }
     return { point, wood: Boolean(wood) };
   }
-  function engineeringInCutZone(event) {
-    const rect = canvas.getBoundingClientRect(), projected = targetForSelection().world.clone().project(camera);
-    const x = rect.left + (projected.x + 1) * rect.width / 2;
-    const y = rect.top + (1 - projected.y) * rect.height / 2;
-    return Math.hypot(event.clientX - x, event.clientY - y) <= Math.max(90, Math.min(rect.width, rect.height) * 0.16);
-  }
   function selectEngineeringPoint(point) {
     if (engineeringPhase === 'tilt' && !returnToEngineeringPoints()) return;
     engineeringStem = point.stemIndex;
@@ -575,6 +569,11 @@ export async function startFallStand({ engineering = false } = {}) {
     confirmEngineeringPoint();
   }
   if (engineering) {
+    $('engineering-tilt-up').addEventListener('click', () => setEngineeringTilt(engineeringTilt + 5));
+    $('engineering-tilt-down').addEventListener('click', () => setEngineeringTilt(engineeringTilt - 5));
+    $('touch-saw').addEventListener('pointerup', () => {
+      if (stage === 'ready' && engineeringPhase === 'tilt' && game.active && game.probe().saw) syncEngineeringUI();
+    });
     $('engineering-crouch').addEventListener('click', toggleEngineeringCrouch);
     $('engineering-back').addEventListener('click', returnToEngineeringPoints);
     $('engineering-new-cut').addEventListener('click', () => {
@@ -601,7 +600,6 @@ export async function startFallStand({ engineering = false } = {}) {
     $('engineering-reset').addEventListener('click', async () => {
       engineeringResetting = true;
       $('engineering-reset').disabled = true;
-      if (engineeringPointer) clearTimeout(engineeringPointer.timer);
       engineeringPointer = null;
       if (engineeringPhase === 'tilt') game.release();
       try {
@@ -610,7 +608,7 @@ export async function startFallStand({ engineering = false } = {}) {
         engineeringCameraPoint = 6; engineeringBranchTarget = null;
         engineeringPhase = 'point';
         engineeringOrbit = null;
-        engineeringPointer = null; engineeringHoverY = null; engineeringVisibility = 0; engineeringNear = false;
+        engineeringPointer = null; engineeringVisibility = 0; engineeringNear = false;
         engineeringCuts.clear();
         game.enter({ x: 0, z: 2.4 }, 0, document.body.classList.contains('touch'), false);
         game.setEngineeringCrouch(false);
@@ -629,29 +627,13 @@ export async function startFallStand({ engineering = false } = {}) {
       if (engineeringResetting || stage !== 'ready' || event.button !== 0 || engineeringPointer) return;
       event.preventDefault();
       const { point, wood } = engineeringVisibility > 0.2 ? engineeringHit(event) : { point: null, wood: false };
-      const action = engineeringStartAction({
-        working: engineeringPhase === 'tilt',
-        point: Boolean(point),
-        selected: Boolean(point && engineeringPhase === 'tilt' && engineeringKey(point) === engineeringKey(targetForSelection())),
-        inZone: engineeringPhase === 'tilt' && engineeringInCutZone(event),
-        wood,
-      });
-      if (action === 'select') {
-        selectEngineeringPoint(point);
+      if (point) {
+        engineeringPointer = { id: event.pointerId, action: 'select', point, x: event.clientX, y: event.clientY };
+        canvas.setPointerCapture(event.pointerId);
         return;
       }
-      if (action === 'ignore') return;
-      engineeringPointer = { id: event.pointerId, action, wood, x: event.clientX, y: event.clientY,
-        startX: event.clientX, startY: event.clientY, timer: null };
-      if (action === 'pending') {
-        const pointer = engineeringPointer;
-        pointer.timer = setTimeout(() => {
-          if (engineeringPointer !== pointer) return;
-          pointer.action = 'cut';
-          game.press();
-        }, 180);
-      }
-      engineeringHoverY = null;
+      if (engineeringPhase === 'tilt' && !wood) return;
+      engineeringPointer = { id: event.pointerId, action: engineeringPhase === 'tilt' ? 'orbit' : 'look', x: event.clientX, y: event.clientY };
       canvas.setPointerCapture(event.pointerId);
     });
     canvas.addEventListener('pointermove', event => {
@@ -660,13 +642,6 @@ export async function startFallStand({ engineering = false } = {}) {
       if (pointer && pointer.id === event.pointerId) {
         const dx = event.clientX - pointer.x, dy = event.clientY - pointer.y;
         pointer.x = event.clientX; pointer.y = event.clientY;
-        if (pointer.action === 'pending') {
-          const action = engineeringDragAction(event.clientX - pointer.startX, event.clientY - pointer.startY, pointer.wood);
-          if (action !== 'pending') {
-            clearTimeout(pointer.timer);
-            pointer.action = action;
-          }
-        }
         if (pointer.action === 'look') game.look(dx * 0.006, dy * 0.004);
         else if (pointer.action === 'orbit') {
           engineeringOrbit.angle -= dx * 0.008;
@@ -674,27 +649,24 @@ export async function startFallStand({ engineering = false } = {}) {
           engineeringOrbit.fromRadius = 0.86;
           engineeringOrbit.elapsed = 1;
           engineeringOcclusionKey = null;
-        } else if ((pointer.action === 'cut' || pointer.action === 'tilt') && dy) setEngineeringTilt(engineeringTilt - dy * 0.25);
+        }
         return;
       }
-      if (!engineeringResetting && stage === 'ready' && engineeringPhase === 'tilt' && event.pointerType === 'mouse' && engineeringInCutZone(event)) {
-        if (engineeringHoverY !== null) setEngineeringTilt(engineeringTilt - (event.clientY - engineeringHoverY) * 0.25);
-        engineeringHoverY = event.clientY;
-      } else engineeringHoverY = null;
     });
     for (const type of ['pointerup', 'pointercancel', 'lostpointercapture']) canvas.addEventListener(type, event => {
       if (!engineeringPointer || engineeringPointer.id !== event.pointerId) return;
-      clearTimeout(engineeringPointer.timer);
-      if (engineeringPointer.action === 'cut') game.release();
+      const pointer = engineeringPointer;
       engineeringPointer = null;
-      engineeringHoverY = null;
+      if (type === 'pointerup' && pointer.action === 'select' &&
+          (engineeringPhase !== 'tilt' || engineeringKey(pointer.point) !== engineeringKey(targetForSelection()))) {
+        requestAnimationFrame(() => {
+          if (!engineeringResetting && stage === 'ready' && game.active) selectEngineeringPoint(pointer.point);
+        });
+      }
       if (stage === 'ready' && engineeringPhase === 'tilt' && game.active && game.probe().saw) syncEngineeringUI();
     });
     addEventListener('blur', () => {
-      if (engineeringPointer) clearTimeout(engineeringPointer.timer);
-      if (engineeringPointer?.action === 'cut') game.release();
       engineeringPointer = null;
-      engineeringHoverY = null;
     });
   }
   function observe() {

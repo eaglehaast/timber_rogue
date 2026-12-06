@@ -1343,6 +1343,7 @@ function stand(dt) {
   if (round.gap === null) return;
   round.squeeze = round.gap < WARN;
   if (mode !== 'cut') return;
+  if (engineeringEnabled) return;
   // Зажим всегда по порядку: предупреждение, потом цепь встаёт и пилу можно вынуть, потом шину зажимает.
   if (round.gap < WARN && !round.said.warn) {
     say('warn', 'Дурак, щас зажмёт!');
@@ -1616,6 +1617,7 @@ function bear(limb, kerf, loads, g) {
 }
 
 function stopCrosscut() {
+  if (engineeringEnabled) return;
   releaseSaw();
   if (saw.kerf.axis.level === 0 && saw.kerf.r >= 0.055) {
     if (!saw.pinched) {
@@ -1963,7 +1965,10 @@ function update(dt) {
   stepEyes(player, right, speed, dt);
   carryLadder();
   // Шаг назад от приставленной пилы — уходишь от пропила. Зажатая пила остаётся в стволе, руки свободны.
-  if (saw && !fly && !engineeringEnabled && input.ahead < -0.2) stepBack();
+  if (saw && !fly && input.ahead < -0.2) {
+    if (engineeringEnabled) fallStand.onEngineeringBack();
+    else stepBack();
+  }
 
   const candidate = mode === 'free' && !fly && kit[held].bar && !(engineeringEnabled && !saw) ? sawAt(forward) : null;
   if (cutAfter && performance.now() >= cutAfter && mode === 'aim' && trigger) startCut();
@@ -2008,8 +2013,8 @@ function update(dt) {
   winch?.showTarget(kit[held].winch && !winch.tree && !fly ? winchTarget() : null);
 
   const shown = saw ?? candidate;
-  if (touch) {
-    touchSaw.hidden = Boolean(fly);
+  if (touch || engineeringEnabled) {
+    touchSaw.hidden = Boolean(fly) || (engineeringEnabled && !saw);
     const reverse = canReverseCut();
     const isTrigger = Boolean(kit[held].bar) && !reverse;
     let label = reverse ? 'С другой стороны' : isTrigger ? (shown ? 'Пилить' : 'Газ') : (grasp ? 'Бросить' : 'Взять');
@@ -2283,7 +2288,12 @@ function lockPointer() {
 
 addEventListener('keydown', (e) => {
   if (!playing || e.code === 'KeyF') return;
-  if (engineeringEnabled && (!['KeyW', 'KeyA', 'KeyS', 'KeyD', 'ShiftLeft', 'ShiftRight', 'KeyC'].includes(e.code) || (saw && e.code !== 'KeyC'))) return;
+  if (engineeringEnabled && e.target === touchSaw && (e.code === 'Space' || e.code === 'Enter')) {
+    e.preventDefault();
+    if (!e.repeat) pressSaw();
+    return;
+  }
+  if (engineeringEnabled && (!['KeyW', 'KeyA', 'KeyS', 'KeyD', 'ShiftLeft', 'ShiftRight', 'KeyC'].includes(e.code) || (saw && e.code !== 'KeyS'))) return;
   if (engineeringEnabled && saw && e.code === 'KeyC') return;
   if (e.target === touchSaw && (e.code === 'Space' || e.code === 'Enter')) {
     e.preventDefault();
@@ -2322,7 +2332,10 @@ addEventListener('keydown', (e) => {
     return;
   }
   // Отход от пропила — разовое действие. Даже нажатие короче кадра должно отпустить пилу.
-  if (e.code === 'KeyS' && saw) stepBack();
+  if (e.code === 'KeyS' && saw) {
+    if (engineeringEnabled) fallStand.onEngineeringBack();
+    else stepBack();
+  }
   if (e.code === 'KeyC') player.crouch = !player.crouch;
   if (e.code === 'KeyL') hudEl.classList.toggle('details');
   // Цифры — взять вещь из инвентаря.

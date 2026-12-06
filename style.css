@@ -197,8 +197,9 @@ body[data-mode="fall"] :is(#back,#regrow) { display: none; }
   .fall-report { top: 8px; }
 }
 
-body[data-mode="engineering"] #hud > :not(#held-saw):not(#stick) { display: none; }
-body[data-mode="engineering"].engineering-working #stick, body[data-mode="engineering"] #orientation:not([hidden]) { display: none; }
+body[data-mode="engineering"] #hud > :not(#held-saw):not(#stick):not(#touch-saw) { display: none; }
+body[data-mode="engineering"] #touch-saw { min-height: 90px; }
+body[data-mode="engineering"] #orientation:not([hidden]) { display: none; }
 #engineering-stand { position: absolute; inset: 0; z-index: 2; pointer-events: none; color: #27392f; }
 #engineering-stand :is(a, button) { pointer-events: auto; }
 .engineering-title { position: absolute; top: max(18px, 3vh); left: max(18px, 3vw); color: #f3eddc; text-shadow: 0 1px 5px #14231a; }
@@ -214,7 +215,12 @@ body[data-mode="engineering"].engineering-working #stick, body[data-mode="engine
 .engineering-dock button:disabled { opacity: .55; cursor: default; }
 .engineering-dock button[aria-pressed="true"] { border-color: #e9d6a1; background: #e9d6a1; color: #283b31; }
 .engineering-cut-controls[hidden] { display: none; }
-.engineering-plate { position: absolute; right: 20px; bottom: 112px; width: min(300px, 29vw); border: 1px solid #a79878; background: #efe7d3f0; box-shadow: 0 3px 14px #14251d45; }
+.engineering-angle { position: absolute; left: 20px; bottom: 180px; display: flex; align-items: center; gap: 8px; }
+.engineering-plate { width: min(300px, 29vw); border: 1px solid #a79878; background: #efe7d3f0; box-shadow: 0 3px 14px #14251d45; }
+.engineering-arrows { display: grid; gap: 6px; }
+.engineering-arrows button { width: 52px; height: 52px; padding: 0; border: 2px solid #fff1bb; background: #c44825; color: #fff; font-size: 32px; font-weight: 800; line-height: 1; touch-action: manipulation; }
+.engineering-arrows button:hover { background: #a9361a; }
+.engineering-arrows button:active { background: #7d2815; }
 @media (max-width: 700px) {
   .engineering-title { top: 9px; left: 12px; }
   .engineering-title h1 { font-size: 20px; }
@@ -223,7 +229,10 @@ body[data-mode="engineering"].engineering-working #stick, body[data-mode="engine
   .engineering-dock { bottom: max(8px, env(safe-area-inset-bottom)); width: max-content; padding: 6px; }
   .engineering-target-controls, .engineering-cut-controls { gap: 5px; }
   .engineering-dock button { min-width: 48px; min-height: 46px; padding: 6px 9px; font-size: 13px; }
-  .engineering-plate { right: 8px; bottom: 214px; width: min(220px, 48vw); }
+  .engineering-angle { left: 8px; bottom: 155px; gap: 4px; }
+  .engineering-plate { width: min(180px, 36vw); }
+  .engineering-arrows { gap: 3px; }
+  .engineering-arrows button { width: 46px; height: 46px; font-size: 28px; }
 }
 
 body[data-mode="river"] #scene { cursor: grab; }
