@@ -2,6 +2,7 @@ import * as THREE from 'three';
 
 export const EYE = 1.7, MOUSE = 0.0022;
 export const FOV_MIN = 40, FOV_MAX = 75;
+export const PITCH_LIMIT = 1.5;
 export function fieldOfView() {
   let angle = 55;
   try { angle = THREE.MathUtils.clamp(Number(localStorage.getItem('fov')) || angle, FOV_MIN, FOV_MAX); } catch {}
@@ -11,7 +12,7 @@ export const forwardOf = (yaw) => new THREE.Vector3(-Math.sin(yaw), 0, -Math.cos
 export const makePlayer = () => ({ pos: new THREE.Vector3(0, 0, 4), yaw: 0, pitch: 0, bob: 0, gait: 0, step: new THREE.Vector3(), eye: EYE, crouch: false });
 export function turnHead(player, dx, dy) {
   player.yaw -= dx;
-  player.pitch = THREE.MathUtils.clamp(player.pitch - dy, -1.5, 1.5);
+  player.pitch = THREE.MathUtils.clamp(player.pitch - dy, -PITCH_LIMIT, PITCH_LIMIT);
 }
 export function walkInput(keys, stick) {
   const side = Number(keys.has('KeyD')) - Number(keys.has('KeyA')) + stick.side;

@@ -3,6 +3,8 @@ import { mapleRadii, variantsPerRadius } from './maple-library.js';
 import { attachGame } from './main.js';
 import { tiles, soften } from './surface.js';
 import { blow, stepWind, wind } from './wind.js';
+import { ringHeights, pointAzimuth, shortestPointDelta, wrapPointIndex, trunkSurfacePoint } from './engineering-geometry.js';
+import { pointAt, girth } from './maple.js';
 
 const $ = id => document.getElementById(id);
 const floor = () => 0;
@@ -47,8 +49,8 @@ function clearingLight(scene) {
   scene.add(sun, new THREE.HemisphereLight(0xfff5dd, 0x858e78, 1.23));
 }
 
-export async function startFallStand() {
-  const canvas = $('scene'), stand = $('fall-stand'), action = $('fell-tree'), manual = $('fall-saw'), label = $('fall-state');
+export async function startFallStand({ engineering = false } = {}) {
+  const canvas = $('scene'), stand = $(engineering ? 'engineering-stand' : 'fall-stand'), action = $('fell-tree'), manual = $('fall-saw'), label = $('fall-state');
   canvas.setAttribute('aria-label', 'Один клён на поляне. Перетащи мышью, чтобы облететь дерево.');
   const renderer = new THREE.WebGLRenderer({ canvas, antialias: true, powerPreference: 'high-performance' });
   renderer.shadowMap.enabled = true;
@@ -71,7 +73,16 @@ export async function startFallStand() {
     house.rotation.y = -.35;
     scene.add(house);
     houseBounds = new THREE.Box3().setFromObject(house).expandByScalar(.3);
-  } else clearing(scene);
+  } else {
+    clearing(scene);
+    if (engineering) {
+      const [{ planHouse, buildHouse }, { makeFence }] = await Promise.all([import('./house.js'), import('./fence.js')]);
+      const house = buildHouse(planHouse(1, { doorWall: 'right' }));
+      house.position.set(5, 0, -11);
+      house.rotation.y = -0.35;
+      scene.add(house, makeFence({ open: () => false }));
+    }
+  }
   const query = new URLSearchParams(location.search);
   const supportFixture = query.has('support');
   let drawCrowns, sample;
@@ -119,6 +130,7 @@ export async function startFallStand() {
   if (compareCrowns) $('crown-view').onchange();
   const study = {
     compareCrowns,
+    engineering,
     onFall(u, separation) {
       direction.copy(u);
       stage = 'falling';
@@ -157,6 +169,399 @@ export async function startFallStand() {
   const game = attachGame({ scene, camera, ground: floor, groundNormal: (x, z, out) => out.set(0, 1, 0),
     walkable: (x, z) => Math.hypot(x, z) < 25 && !(houseBounds && x >= houseBounds.min.x && x <= houseBounds.max.x && z >= houseBounds.min.z && z <= houseBounds.max.z),
     treePlots: supportFixture ? [{ x: 0, z: 0, r: radius }, { x: 4.4, z: 10.7, r: 0.2 }] : [{ x: 0, z: 0, r: radius }], study });
+  let engineeringPoints = [];
+  let engineeringMarkers = null;
+  let engineeringMarkerGeometry = null;
+  let engineeringHitGeometry = null;
+  const engineeringDimMaterials = new Map();
+  let engineeringDimmedLeaves = new Map();
+  let engineeringOcclusionKey = null;
+  let engineeringStem = 0, engineeringRing = 7, engineeringPoint = 6, engineeringCameraPoint = 6;
+  let engineeringBranchTarget = null, engineeringPhase = 'point', engineeringTilt = -30;
+  let engineeringOrbit = null;
+  let engineeringMarkerCrouch = null;
+  const targetForSelection = () => engineeringBranchTarget ?? engineeringPoints.find(point =>
+    point.kind !== 'branch' && point.stemIndex === engineeringStem && point.ringIndex === engineeringRing && point.pointIndex === engineeringPoint);
+  const engineeringRingIndices = () => {
+    const { min, max } = game.engineeringAccessRange();
+    return ringHeights().flatMap((height, index) => height >= min && height <= max ? [index] : []);
+  };
+  function findEngineeringBranchTarget(tree) {
+    let best = null;
+    const { min, max } = game.engineeringAccessRange();
+    for (const [stemIndex, stem] of tree.stems.entries()) {
+      for (const limb of [stem.crown, ...stem.lows.map(low => low.limb)]) {
+        limb.group.updateWorldMatrix(true, false);
+        const inverse = limb.group.matrixWorld.clone().invert();
+        const localEye = camera.position.clone().applyMatrix4(inverse);
+        for (const [axisIndex, part] of limb.parts.entries()) {
+          const axis = part.axis;
+          if (axis.level === 0) continue;
+          const first = Math.max(part.from, limb.root(axis) + 0.06);
+          const last = part.to - 0.06;
+          if (last <= first) continue;
+          for (let s = first; s <= last; s += 0.02) {
+            const point = pointAt(axis, s);
+            if (point.r < 0.035) continue;
+            const toward = localEye.clone().sub(point.p);
+            toward.addScaledVector(point.t, -toward.dot(point.t));
+            if (toward.lengthSq() < 1e-8) toward.copy(point.n);
+            else toward.normalize();
+            const azimuth = Math.atan2(toward.dot(point.b), toward.dot(point.n));
+            const radial = point.n.clone().multiplyScalar(Math.cos(azimuth))
+              .addScaledVector(point.b, Math.sin(azimuth));
+            const contact = point.p.clone().addScaledVector(radial, girth(axis, point, azimuth) + 0.006);
+            const world = limb.group.localToWorld(contact.clone());
+            const distance = world.distanceTo(camera.position);
+            if (world.y < min || world.y > max || distance > 1.8) continue;
+            const score = distance + Math.abs(world.y - 1.5) * 0.1;
+            if (!best || score < best.score) best = {
+              kind: 'branch', key: `branch:${stemIndex}:${axisIndex}:${s.toFixed(3)}`,
+              stemIndex, limb, axis, s, contact, world, y: world.y,
+              azimuth, pointIndex: engineeringCameraPoint, score,
+            };
+          }
+        }
+      }
+    }
+    return best;
+  }
+  function updateEngineeringBranchTarget(target) {
+    target.limb.group.updateWorldMatrix(true, false);
+    target.world.copy(target.contact).applyMatrix4(target.limb.group.matrixWorld);
+    target.marker.position.copy(target.world);
+    target.hitTarget.position.copy(target.world);
+  }
+  function buildEngineeringMarkers() {
+    engineeringMarkers?.traverse(object => {
+      object.geometry?.dispose();
+      if (Array.isArray(object.material)) object.material.forEach(material => material.dispose());
+      else object.material?.dispose();
+    });
+    engineeringMarkers?.removeFromParent();
+    engineeringMarkerGeometry?.dispose();
+    engineeringHitGeometry?.dispose();
+    engineeringMarkers = new THREE.Group();
+    engineeringMarkerGeometry = new THREE.SphereGeometry(0.018, 10, 8);
+    engineeringHitGeometry = new THREE.SphereGeometry(0.065, 8, 6);
+    engineeringPoints = [];
+    engineeringBranchTarget = null;
+    const tree = game.probe().trees[0];
+    const heights = ringHeights();
+    const { min, max } = game.engineeringAccessRange();
+    for (const [stemIndex, stem] of tree.shape.stems.entries()) {
+      for (const [ringIndex, y] of heights.entries()) {
+        if (y < min || y > max) continue;
+        const ringPoints = [];
+        for (let pointIndex = 0; pointIndex < 8; pointIndex++) {
+          const azimuth = pointAzimuth(pointIndex), outward = new THREE.Vector3(Math.cos(azimuth), 0, Math.sin(azimuth));
+          const local = trunkSurfacePoint(stem, y, azimuth, 0.006);
+          const material = new THREE.MeshBasicMaterial({ color: 0xe9e0c8, depthTest: true, depthWrite: false });
+          const marker = new THREE.Mesh(engineeringMarkerGeometry, material);
+          marker.position.set(tree.base.x + local.x, tree.base.y + local.y, tree.base.z + local.z);
+          const pointData = { stemIndex, ringIndex, pointIndex, y, azimuth };
+          marker.userData.engineeringPoint = pointData;
+          engineeringMarkers.add(marker);
+          const hitTarget = new THREE.Mesh(engineeringHitGeometry, new THREE.MeshBasicMaterial({
+            color: 0xffffff, transparent: true, opacity: 0, depthWrite: false,
+          }));
+          hitTarget.position.copy(marker.position);
+          hitTarget.userData.engineeringPoint = pointData;
+          engineeringMarkers.add(hitTarget);
+          const point = pointData;
+          engineeringPoints.push({ ...point, marker, world: marker.position.clone() });
+          ringPoints.push(marker.position.clone());
+        }
+        const ringGeometry = new THREE.BufferGeometry().setFromPoints(ringPoints);
+        const ring = new THREE.LineLoop(ringGeometry, new THREE.LineBasicMaterial({
+          color: 0xead8af, transparent: true, opacity: 0.46, depthTest: true,
+        }));
+        engineeringMarkers.add(ring);
+      }
+    }
+    const branch = game.active ? findEngineeringBranchTarget(tree) : null;
+    if (branch) {
+      branch.marker = new THREE.Mesh(engineeringMarkerGeometry, new THREE.MeshBasicMaterial({
+        color: 0xe9e0c8, depthTest: true, depthWrite: false,
+      }));
+      branch.hitTarget = new THREE.Mesh(engineeringHitGeometry, new THREE.MeshBasicMaterial({
+        color: 0xffffff, transparent: true, opacity: 0, depthWrite: false,
+      }));
+      branch.marker.position.copy(branch.world);
+      branch.hitTarget.position.copy(branch.world);
+      branch.marker.userData.engineeringPoint = branch;
+      branch.hitTarget.userData.engineeringPoint = branch;
+      engineeringMarkers.add(branch.marker, branch.hitTarget);
+      engineeringPoints.push(branch);
+      $('engineering-branch').disabled = false;
+    } else {
+      $('engineering-branch').disabled = true;
+    }
+    scene.add(engineeringMarkers);
+    engineeringMarkerCrouch = game.probe().player.crouch;
+    updateEngineeringMarkers();
+  }
+  function updateEngineeringMarkers() {
+    const selected = targetForSelection();
+    for (const point of engineeringPoints) {
+      const active = point === selected;
+      point.marker.scale.setScalar(active ? 1.65 : 1);
+      point.marker.material.color.setHex(active ? 0xb93e2e : 0xe9e0c8);
+    }
+  }
+  function updateEngineeringOcclusion() {
+    if (!engineering || engineeringPhase !== 'point' || !engineeringOrbit || engineeringOrbit.elapsed < 1) return;
+    const selected = targetForSelection();
+    const key = selected.kind === 'branch' ? selected.key : `${selected.stemIndex}:${selected.ringIndex}:${selected.pointIndex}`;
+    if (key === engineeringOcclusionKey) return;
+    const tree = game.probe().trees[0], eye = camera.position;
+    const ray = selected.world.clone().sub(eye), length = ray.length();
+    ray.normalize();
+    const raycaster = new THREE.Raycaster(eye, ray, 0, length);
+    const leaves = tree.stems.flatMap(stem => [stem.crown, ...stem.lows.map(low => low.limb)])
+      .map(limb => limb.meshes[1]).filter(mesh => mesh.visible);
+    const next = new Map();
+    for (const hit of raycaster.intersectObjects(leaves, false)) {
+      if (next.has(hit.object)) continue;
+      const original = hit.object.userData.engineeringOriginalMaterial ?? hit.object.material;
+      let faded = engineeringDimMaterials.get(original);
+      if (!faded) {
+        faded = original.clone();
+        faded.transparent = true;
+        faded.opacity = 0.16;
+        faded.alphaTest = 0.01;
+        faded.depthWrite = false;
+        engineeringDimMaterials.set(original, faded);
+      }
+      hit.object.material = faded;
+      hit.object.userData.engineeringOriginalMaterial = original;
+      next.set(hit.object, original);
+    }
+    for (const [leaves, original] of engineeringDimmedLeaves) {
+      if (next.has(leaves)) continue;
+      leaves.material = original;
+      delete leaves.userData.engineeringOriginalMaterial;
+    }
+    engineeringDimmedLeaves = next;
+    engineeringOcclusionKey = key;
+  }
+  function beginEngineeringOrbit(target = targetForSelection()) {
+    engineeringOcclusionKey = null;
+    const tree = game.probe().trees[0], stem = tree.shape.stems[target.stemIndex];
+    const cameraState = game.probe().player;
+    const desiredAngle = pointAzimuth(engineeringCameraPoint);
+    const startAngle = engineeringOrbit?.angle ?? Math.atan2(cameraState.pos.z - tree.base.z, cameraState.pos.x - tree.base.x);
+    const startFocus = engineeringOrbit?.focus?.clone() ?? target.world.clone();
+    if (!engineeringPoints.length) throw new Error('Стенд инженерного пиления не построил точки на коре');
+    engineeringOrbit = {
+      tree, stemIndex: target.stemIndex, y: target.y,
+      fromAngle: startAngle, angle: startAngle,
+      toAngle: startAngle + shortestPointDelta(startAngle / (Math.PI * 2 / 8), engineeringCameraPoint) * Math.PI / 4,
+      fromFocus: startFocus, toFocus: target.world.clone(), focus: startFocus,
+      elapsed: 0,
+    };
+    if (!game.active) {
+      engineeringOrbit.fromAngle = desiredAngle;
+      engineeringOrbit.angle = desiredAngle;
+      engineeringOrbit.toAngle = desiredAngle;
+      engineeringOrbit.fromFocus.copy(target.world);
+      engineeringOrbit.focus.copy(target.world);
+    }
+  }
+  function stepEngineeringOrbit(dt) {
+    const branchTarget = engineeringPoints.find(point => point.kind === 'branch');
+    if (branchTarget) updateEngineeringBranchTarget(branchTarget);
+    if (!engineeringOrbit || !game.active) return;
+    const selected = targetForSelection();
+    if (selected.kind === 'branch') {
+      engineeringOrbit.toFocus.copy(selected.world);
+    }
+    engineeringOrbit.elapsed = Math.min(1, engineeringOrbit.elapsed + dt / 0.42);
+    const t = 1 - (1 - engineeringOrbit.elapsed) ** 3;
+    engineeringOrbit.angle = engineeringOrbit.fromAngle + (engineeringOrbit.toAngle - engineeringOrbit.fromAngle) * t;
+    engineeringOrbit.focus.lerpVectors(engineeringOrbit.fromFocus, engineeringOrbit.toFocus, t);
+    const center = engineeringOrbit.stemIndex >= 0
+      ? engineeringOrbit.tree.shape.stems[engineeringOrbit.stemIndex].center(engineeringOrbit.y)
+      : new THREE.Vector3();
+    const position = new THREE.Vector3(
+      engineeringOrbit.tree.base.x + center.x + Math.cos(engineeringOrbit.angle) * 0.86,
+      0,
+      engineeringOrbit.tree.base.z + center.z + Math.sin(engineeringOrbit.angle) * 0.86,
+    );
+    const direction = engineeringOrbit.focus.clone().sub(position.clone().setY(1.7));
+    const horizontal = Math.hypot(direction.x, direction.z);
+    const yaw = Math.atan2(-direction.x, -direction.z);
+    const pitch = Math.atan2(direction.y, horizontal);
+    game.setEngineeringPose(position, yaw, pitch);
+  }
+  function syncEngineeringUI() {
+    const pointControls = stand.querySelector('.engineering-target-controls');
+    const cutControls = stand.querySelector('.engineering-cut-controls');
+    pointControls.hidden = engineeringPhase !== 'point';
+    cutControls.hidden = engineeringPhase !== 'tilt';
+    $('engineering-confirm').textContent = 'Зафиксировать точку';
+    $('engineering-state').textContent = engineeringPhase === 'point' ? 'Выбери точку на коре' : 'Пила приложена к точке';
+    const crouched = game.probe().player.crouch;
+    $('engineering-crouch').textContent = crouched ? 'Встать' : 'Присесть';
+    $('engineering-crouch').setAttribute('aria-pressed', String(crouched));
+    $('engineering-description').textContent = engineeringPhase === 'point'
+      ? targetForSelection().kind === 'branch'
+        ? `${targetForSelection().y.toFixed(2)} м · точка на ветви · сторона ${engineeringCameraPoint + 1} из 8`
+        : `${targetForSelection().y.toFixed(2)} м · ${engineeringPoint + 1} из 8 · кольцо через 15 см`
+      : `Контакт остаётся в той же точке · наклон шины ${engineeringTilt}°`;
+    for (const button of stand.querySelectorAll('[data-engineering-angle]'))
+      button.setAttribute('aria-pressed', String(Number(button.dataset.engineeringAngle) === engineeringTilt));
+    updateEngineeringMarkers();
+    const plan = $('engineering-plan');
+    plan.setAttribute('transform', `rotate(${-engineeringTilt} 122 77)`);
+    stand.querySelector('.engineering-plate text:last-child').textContent = `прогноз ${engineeringTilt}°`;
+    const ringIndices = engineeringRingIndices(), ringPosition = ringIndices.indexOf(engineeringRing);
+    if (ringPosition < 0) throw new Error(`Выбранное кольцо ${engineeringRing} недоступно в текущем положении игрока`);
+    $('engineering-up').disabled = Boolean(engineeringBranchTarget) || ringPosition === ringIndices.length - 1;
+    $('engineering-down').disabled = Boolean(engineeringBranchTarget) || ringPosition === 0;
+  }
+  function moveEngineeringPoint(delta) {
+    if (engineeringPhase !== 'point') return;
+    engineeringCameraPoint = wrapPointIndex(engineeringCameraPoint, delta);
+    if (!engineeringBranchTarget) engineeringPoint = engineeringCameraPoint;
+    beginEngineeringOrbit();
+    syncEngineeringUI();
+  }
+  function moveEngineeringRing(delta) {
+    if (engineeringPhase !== 'point') return;
+    engineeringBranchTarget = null;
+    const ringIndices = engineeringRingIndices(), ringPosition = ringIndices.indexOf(engineeringRing);
+    if (ringPosition < 0) throw new Error(`Выбранное кольцо ${engineeringRing} недоступно в текущем положении игрока`);
+    engineeringRing = ringIndices[THREE.MathUtils.clamp(ringPosition + delta, 0, ringIndices.length - 1)];
+    engineeringCameraPoint = engineeringPoint;
+    beginEngineeringOrbit();
+    syncEngineeringUI();
+  }
+  function refreshEngineeringAccess() {
+    const selectedBranch = Boolean(engineeringBranchTarget);
+    const ringIndices = engineeringRingIndices();
+    if (!ringIndices.length) throw new Error('В текущем положении игрока нет доступных колец инженерного стенда');
+    if (!ringIndices.includes(engineeringRing)) {
+      engineeringRing = ringIndices.reduce((nearest, index) =>
+        Math.abs(ringHeights()[index] - ringHeights()[engineeringRing]) < Math.abs(ringHeights()[nearest] - ringHeights()[engineeringRing])
+          ? index : nearest);
+    }
+    buildEngineeringMarkers();
+    if (selectedBranch) engineeringBranchTarget = engineeringPoints.find(point => point.kind === 'branch') ?? null;
+    engineeringCameraPoint = engineeringBranchTarget ? engineeringCameraPoint : engineeringPoint;
+    beginEngineeringOrbit();
+    syncEngineeringUI();
+  }
+  function toggleEngineeringCrouch() {
+    if (engineeringPhase !== 'point') return;
+    game.setEngineeringCrouch(!game.probe().player.crouch);
+    refreshEngineeringAccess();
+  }
+  function selectEngineeringBranch() {
+    if (engineeringPhase !== 'point') return;
+    const target = engineeringPoints.find(point => point.kind === 'branch');
+    if (!target) throw new Error('Стенд инженерного пиления не нашёл доступную точку на ветви');
+    engineeringBranchTarget = target;
+    beginEngineeringOrbit();
+    syncEngineeringUI();
+  }
+  function confirmEngineeringPoint() {
+    if (engineeringPhase !== 'point') return;
+    engineeringPhase = 'tilt';
+    engineeringTilt = -30;
+    const point = targetForSelection();
+    game.setEngineeringCut({ ...point, tilt: engineeringTilt });
+    syncEngineeringUI();
+  }
+  function setEngineeringTilt(degrees) {
+    if (engineeringPhase !== 'tilt') return;
+    engineeringTilt = degrees;
+    game.setEngineeringCut({ ...targetForSelection(), tilt: degrees });
+    syncEngineeringUI();
+  }
+  function returnToEngineeringPoints() {
+    if (engineeringPhase !== 'tilt') return;
+    game.clearEngineeringCut();
+    engineeringPhase = 'point';
+    if (engineeringMarkerCrouch !== game.probe().player.crouch) {
+      refreshEngineeringAccess();
+      return;
+    }
+    syncEngineeringUI();
+  }
+  function selectVisibleEngineeringPoint(event) {
+    if (!engineering || engineeringPhase !== 'point' || event.button !== 0) return;
+    const start = { x: event.clientX, y: event.clientY };
+    const pointerId = event.pointerId;
+    const finish = (up) => {
+      canvas.removeEventListener('pointerup', finish);
+      if (up.pointerId !== pointerId || Math.hypot(up.clientX - start.x, up.clientY - start.y) > 10) return;
+      const rect = canvas.getBoundingClientRect();
+      const raycaster = new THREE.Raycaster();
+      raycaster.setFromCamera(new THREE.Vector2(
+        ((up.clientX - rect.left) / rect.width) * 2 - 1,
+        -((up.clientY - rect.top) / rect.height) * 2 + 1,
+      ), camera);
+      const hits = raycaster.intersectObjects([engineeringMarkers, game.probe().trees[0].root], true);
+      const point = hits[0]?.object.userData.engineeringPoint;
+      if (!point) return;
+      engineeringStem = point.stemIndex;
+      if (point.kind === 'branch') {
+        engineeringBranchTarget = point;
+      } else {
+        engineeringBranchTarget = null;
+        engineeringRing = point.ringIndex;
+        engineeringPoint = point.pointIndex;
+        engineeringCameraPoint = point.pointIndex;
+      }
+      beginEngineeringOrbit();
+      syncEngineeringUI();
+    };
+    canvas.addEventListener('pointerup', finish, { once: true });
+  }
+  if (engineering) {
+    $('engineering-left').addEventListener('click', () => moveEngineeringPoint(-1));
+    $('engineering-right').addEventListener('click', () => moveEngineeringPoint(1));
+    $('engineering-up').addEventListener('click', () => moveEngineeringRing(1));
+    $('engineering-down').addEventListener('click', () => moveEngineeringRing(-1));
+    $('engineering-branch').addEventListener('click', selectEngineeringBranch);
+    $('engineering-crouch').addEventListener('click', toggleEngineeringCrouch);
+    $('engineering-confirm').addEventListener('click', confirmEngineeringPoint);
+    $('engineering-back').addEventListener('click', returnToEngineeringPoints);
+    $('engineering-reset').addEventListener('click', async () => {
+      await reset();
+      engineeringStem = 0; engineeringRing = 7; engineeringPoint = 6;
+      engineeringCameraPoint = 6; engineeringBranchTarget = null;
+      engineeringPhase = 'point';
+      engineeringOrbit = null;
+      game.enter({ x: 0, z: -0.86 }, Math.PI, false, false);
+      buildEngineeringMarkers();
+      beginEngineeringOrbit();
+      syncEngineeringUI();
+    });
+    for (const button of stand.querySelectorAll('[data-engineering-angle]'))
+      button.addEventListener('click', () => setEngineeringTilt(Number(button.dataset.engineeringAngle)));
+    const cutButton = $('engineering-cut');
+    let cutPointer = null;
+    cutButton.addEventListener('pointerdown', (event) => {
+      if (engineeringPhase !== 'tilt' || cutPointer !== null) return;
+      event.preventDefault();
+      cutPointer = event.pointerId;
+      cutButton.setPointerCapture(cutPointer);
+      game.press();
+    });
+    for (const type of ['pointerup', 'pointercancel', 'lostpointercapture']) cutButton.addEventListener(type, (event) => {
+      if (event.pointerId !== cutPointer) return;
+      cutPointer = null;
+      game.release();
+    });
+    cutButton.addEventListener('click', (event) => {
+      if (event.detail !== 0 || engineeringPhase !== 'tilt') return;
+      game.press();
+      setTimeout(() => game.release(), 240);
+    });
+    canvas.addEventListener('pointerdown', selectVisibleEngineeringPoint);
+  }
   function observe() {
     if (game.active) game.leave();
     manual.textContent = 'Взять пилу';
@@ -166,10 +571,18 @@ export async function startFallStand() {
   }
   async function reset() {
     observe();
+    for (const [leaves, original] of engineeringDimmedLeaves) {
+      leaves.material = original;
+      delete leaves.userData.engineeringOriginalMaterial;
+    }
+    engineeringDimmedLeaves.clear();
+    for (const material of engineeringDimMaterials.values()) material.dispose();
+    engineeringDimMaterials.clear();
     stage = 'ready'; samples = null; afterHit = -1; seeFall = false; broken = 0; follow = 0;
     blow(0.3, compareCrowns ? 0.1 : 0, 0.8);
     wind.time = 0;
     await game.regrow(() => (supportFixture ? 0 : seed / 2 ** 32));
+    if (engineering) buildEngineeringMarkers();
     if (supportFixture) {
       const [falling, neighbor] = game.probe().trees;
       fixtureDirection.copy(falling.com).setY(0).normalize();
@@ -268,11 +681,19 @@ export async function startFallStand() {
     camera.updateProjectionMatrix();
   }
   await reset();
+  if (engineering) {
+    document.title = 'Инженерное пиление · Timber Rogue';
+    game.enter({ x: 0, z: -0.86 }, Math.PI, false, false);
+    buildEngineeringMarkers();
+    beginEngineeringOrbit();
+    syncEngineeringUI();
+  }
   resize();
-  orbit(0);
+  if (engineering) stepEngineeringOrbit(0);
+  else orbit(0);
   await renderer.compileAsync(scene, camera);
   stand.hidden = false;
-  window.stand = { renderer, scene, camera, game, study };
+  window.stand = { renderer, scene, camera, game, study, frame };
   function frame(now) {
     if (canvas.clientWidth !== width || canvas.clientHeight !== height) resize();
     const elapsed = last ? now - last : 16.67;
@@ -284,7 +705,11 @@ export async function startFallStand() {
     if (drawCrowns) drawCrowns(study.limbs(),stage === 'down' ? wind.time*.14 : wind.time, study.trunkBark());
     const cost = performance.now() - begin;
     if (seeFall) { seeFall = false; observe(); }
-    if (!game.active) orbit(dt);
+    if (engineering && engineeringPhase === 'point' && engineeringMarkerCrouch !== game.probe().player.crouch)
+      refreshEngineeringAccess();
+    if (engineering) stepEngineeringOrbit(dt);
+    else if (!game.active) orbit(dt);
+    if (engineering) updateEngineeringOcclusion();
     const moving = study.movingBodies();
     if ((stage === 'falling' || moving || game.active || samples) && now - lastShadow >= 32) {
       renderer.shadowMap.needsUpdate = true;
@@ -302,5 +727,10 @@ export async function startFallStand() {
     renderer.render(scene, camera);
     requestAnimationFrame(frame);
   }
+
   requestAnimationFrame(frame);
+}
+
+export function startEngineeringStand() {
+  return startFallStand({ engineering: true });
 }

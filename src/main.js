@@ -1,4 +1,5 @@
 import { makeCutGuide } from './cut-guide.js';
+import { trunkSurfacePoint } from './engineering-geometry.js';
 import { findResumableCut } from './cut-resume.js';
 import { makeHeldSaw } from './held-saw.js';
 import { showAction } from './hud-layout.js';
@@ -6,7 +7,7 @@ import * as THREE from 'three';
 import { TrunkVoxels, PlainTrunk, VOXEL, dressWood } from './trunk.js';
 import { hitLog, LogCut } from './log-cut.js';
 import { section, leaning, kerfGap, torn, slope, FRICTION, SLIDING } from './physics.js';
-import { EYE, MOUSE, FOV_MIN, FOV_MAX, fieldOfView, makePlayer, forwardOf, turnHead, walkInput, walkSpeed, stepEyes, eyeCamera, bindStick } from './player.js';
+import { EYE, MOUSE, FOV_MIN, FOV_MAX, PITCH_LIMIT, fieldOfView, makePlayer, forwardOf, turnHead, walkInput, walkSpeed, stepEyes, eyeCamera, bindStick } from './player.js';
 import { mode as screenMode, PHONE } from './device.js';
 import { makeSaw, dressSaw, lamp, runChain, PACKS, BAR_W } from './saw.js';
 import { Arms } from './arms.js';
@@ -177,6 +178,7 @@ let under = false;   // ветку пилить снизу вверх, верх�
 const SEAT_HOLD_MS = 160; // короткое касание оставляет время выставить угол
 let cutAfter = 0;
 let trigger = false; // курок пилы — левая кнопка мыши — нажат
+let engineeringEnabled = false;
 // Деревья делянки и то, с которым сейчас имеем дело: у которого пила, а без пилы — ближайшее.
 // Координаты пропилов, пилы в стволе и всего, что считает физика, — от основания своего дерева (round.base).
 const trees = [];
@@ -1963,7 +1965,7 @@ function update(dt) {
   // Шаг назад от приставленной пилы — уходишь от пропила. Зажатая пила остаётся в стволе, руки свободны.
   if (saw && !fly && input.ahead < -0.2) stepBack();
 
-  const candidate = mode === 'free' && !fly && kit[held].bar ? sawAt(forward) : null;
+  const candidate = mode === 'free' && !fly && kit[held].bar && !(engineeringEnabled && !saw) ? sawAt(forward) : null;
   if (cutAfter && performance.now() >= cutAfter && mode === 'aim' && trigger) startCut();
   showKit();
 
@@ -2392,7 +2394,7 @@ function startCut() {
       if (!cuts.includes(saw)) cuts.push(saw);
     } else limbCuts.set(saw.kerf, [saw]);
   }
-  if (saw.depth === 0 && !saw.kerf) saw.edge.y = saw.origin.y = (Math.floor(saw.origin.y / VOXEL) + .5) * VOXEL;
+  if (!engineeringEnabled && saw.depth === 0 && !saw.kerf) saw.edge.y = saw.origin.y = (Math.floor(saw.origin.y / VOXEL) + .5) * VOXEL;
   mode = 'cut';
 }
 
@@ -2632,6 +2634,7 @@ function tick(now, dt) {
 
 // Стенд владеет сценой, камерой и кадром. Игра добавляет в его двор клёны, пилу, хоздвор (поленницу и костёр) и управление.
 export function attachGame({ scene: yard, camera: eyes, ground: floor, groundNormal: normal, walkable: free, createWoodyard, treePlots = MAPLES, study, crowns }) {
+  engineeringEnabled = Boolean(study?.engineering);
   yardCrowns = crowns;
   plots = treePlots;
   fallStand = study;
@@ -2689,7 +2692,78 @@ export function attachGame({ scene: yard, camera: eyes, ground: floor, groundNor
   // Точка появления игрока при входе в «Игру»: у ворот, с внутренней стороны (house-view.js привязывает её
   // к фактическим воротам забора). yaw = Math.PI — лицом во двор (спиной к улице), чтобы сразу идти вперёд.
   const spawn = () => spawnPoint ?? { x: MAPLES[1].x, z: MAPLES[1].z + 4, yaw: 0 };
+  const setEngineeringPose = (position, yaw, pitch) => {
+    if (!engineeringEnabled) throw new Error('setEngineeringPose: доступно только на стенде инженерного пиления');
+    player.pos.set(position.x, ground(position.x, position.z), position.z);
+    player.yaw = yaw;
+    player.pitch = pitch;
+    player.bob = player.gait = 0;
+    player.step.set(0, 0, 0);
+    frame(0);
+  };
+  const setEngineeringCrouch = (crouch) => {
+    if (!engineeringEnabled || !playing) throw new Error('setEngineeringCrouch: стенд не активен');
+    player.crouch = Boolean(crouch);
+  };
+  const engineeringAccessRange = () => {
+    if (!engineeringEnabled) throw new Error('engineeringAccessRange: доступно только на стенде инженерного пиления');
+    const eye = player.pos.y + (player.crouch ? 1 : EYE);
+    const verticalReach = REACH * Math.sin(PITCH_LIMIT);
+    return {
+      min: eye - verticalReach,
+      max: Math.min(player.pos.y + MAX_ENTRY, eye + verticalReach),
+    };
+  };
+  const setEngineeringCut = (target) => {
+    const { stemIndex, y, azimuth, tilt } = target;
+    if (!engineeringEnabled || !playing) throw new Error('setEngineeringCut: стенд не активен');
+    if (![-45, -30, 0, 30, 45].includes(tilt)) throw new Error(`setEngineeringCut: неподдерживаемый наклон шины ${tilt}`);
+    const tree = round;
+    if (target.kind === 'branch') {
+      const { limb, axis, s, contact } = target;
+      const belongs = tree.stems.some(stem => [stem.crown, ...stem.lows.map(low => low.limb)].includes(limb));
+      if (!belongs || !axis || !limb.parts.some(part => part.axis === axis && s >= part.from && s <= part.to))
+        throw new Error('setEngineeringCut: точка не принадлежит ветви текущего дерева');
+      if (!Number.isFinite(s) || !contact?.isVector3 || ![contact.x, contact.y, contact.z].every(Number.isFinite))
+        throw new Error('setEngineeringCut: некорректная локальная точка ветви');
+      const kerf = limb.kerfs.find(cut => cut.axis === axis && Math.abs(cut.s - s) < SNAP_DIST) ?? Kerf.preview(axis, s);
+      const fresh = mount({ tree, limb, kerf }, eyeOf(), forwardOf(player.yaw));
+      fresh.origin.copy(contact);
+      fresh.edge.copy(contact);
+      fresh.q.multiply(new THREE.Quaternion().setFromAxisAngle(kerf.normal, THREE.MathUtils.degToRad(tilt)));
+      saw = findResumableCut(limbCuts.get(kerf) ?? [], fresh, basis, SNAP_COS, SNAP_DIST);
+      round = tree;
+      held = 0;
+      mode = 'aim';
+      trigger = false;
+      return;
+    }
+    const stem = tree.shape.stems[stemIndex];
+    if (!stem) throw new Error(`setEngineeringCut: нет ствола с индексом ${stemIndex}`);
+    const outward = new THREE.Vector3(Math.cos(azimuth), 0, Math.sin(azimuth));
+    const point = trunkSurfacePoint(stem, y, azimuth);
+    const edge = new THREE.Vector3(point.x, point.y, point.z);
+    const side = new THREE.Vector3().crossVectors(UP, outward);
+    const radians = THREE.MathUtils.degToRad(tilt);
+    const along = outward.clone().negate().multiplyScalar(Math.cos(radians)).addScaledVector(UP, Math.sin(radians));
+    const normal = new THREE.Vector3().crossVectors(side, along);
+    const q = new THREE.Quaternion().setFromRotationMatrix(new THREE.Matrix4().makeBasis(side, along, normal));
+    const fresh = { tree, origin: edge.clone(), edge: edge.clone(), q, depth: 0, under: false };
+    saw = findResumableCut(tree.cuts, fresh, basis, SNAP_COS, SNAP_DIST);
+    round = tree;
+    held = 0;
+    mode = 'aim';
+    trigger = false;
+  };
+  const clearEngineeringCut = () => {
+    if (!engineeringEnabled) throw new Error('clearEngineeringCut: доступно только на стенде инженерного пиления');
+    releaseSaw();
+    saw = null;
+    mode = 'free';
+    trigger = false;
+  };
   return { get active() { return playing; }, setSpawn: (p) => { spawnPoint = p; }, spawn, placeWoodyard: woodyard?.placeByGate, regrow, canStand, enter, leave, tick, look, touchWalk, cost,
+    setEngineeringPose, setEngineeringCrouch, engineeringAccessRange, setEngineeringCut, clearEngineeringCut,
     // Для сценариев на стенде (files/scenario.mjs): нажать и отпустить курок, посмотреть внутреннее состояние.
     press: pressSaw, release: releaseSaw, probe: () => ({ round, saw, mode, player, trees, held, woodyard }) };
 }
