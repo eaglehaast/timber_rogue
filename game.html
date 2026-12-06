@@ -171,6 +171,7 @@
           </div>
           <button id="engineering-reset" type="button">Сбросить стенд</button>
         </div>
+        <div class="engineering-angle" hidden>
         <svg class="engineering-plate" viewBox="0 0 300 154" role="img" aria-label="Схема точки входа пилы и наклона шины">
           <defs><pattern id="engineering-hatch" width="7" height="7" patternTransform="rotate(45)" patternUnits="userSpaceOnUse"><path d="M0 0V7" stroke="#99734d" stroke-width="1"/></pattern></defs>
           <path d="M28 140V18M20 140H282" fill="none" stroke="#58442e" stroke-width="1.5"/>
@@ -179,9 +180,14 @@
           <circle cx="121" cy="77" r="6" fill="#b84831" stroke="#fff1d2" stroke-width="2"/>
           <path d="M188 77A32 32 0 0 0 185 60" fill="none" stroke="#60492e" stroke-width="1.5"/>
           <text x="192" y="52" font-family="Georgia,serif" font-size="12" fill="#433522">наклон шины</text>
-          <text x="37" y="18" font-family="Georgia,serif" font-size="11" fill="#433522">кора</text>
+          <text x="37" y="18" font-family="Georgia,serif" font-size="11" fill="#433522">древесина</text>
           <text x="139" y="118" font-family="Georgia,serif" font-size="11" fill="#433522">прогноз плоскости</text>
         </svg>
+        <div class="engineering-arrows" role="group" aria-label="Наклон шины">
+          <button id="engineering-tilt-up" type="button" aria-label="Увеличить наклон шины">↑</button>
+          <button id="engineering-tilt-down" type="button" aria-label="Уменьшить наклон шины">↓</button>
+        </div>
+        </div>
       </section>
       <div id="loading" role="status"><span>Загрузка…</span><div class="loading-progress" hidden><progress max="100" value="0" aria-label="Загрузка игры"></progress><output>0%</output></div><a href="./">В меню</a></div>
       <details id="performance" hidden><summary>Диагностика · загрузка</summary><pre></pre></details>
