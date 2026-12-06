@@ -57,5 +57,6 @@ export function bindStick(el) {
   el.addEventListener('pointermove', move);
   for (const type of ['pointerup', 'pointercancel', 'lostpointercapture']) el.addEventListener(type, e => { if (e.pointerId === pointer) stop(); });
   addEventListener('blur', stop);
+  state.reset = stop;
   return state;
 }

@@ -157,29 +157,19 @@
       <section id="engineering-stand" aria-label="Стенд инженерного пиления" hidden>
         <header class="engineering-title"><a href="./#stands">← Стенды</a><h1>Инженерное пиление</h1></header>
         <aside class="engineering-note" aria-live="polite">
-          <strong id="engineering-state">Выбери точку на коре</strong>
-          <span id="engineering-description">Шаг между кольцами — 15 см. На кольце — 8 точек.</span>
+          <strong id="engineering-state">Подойди к дереву</strong>
+          <span id="engineering-description">WASD — ходить · перетащи двор, чтобы смотреть</span>
         </aside>
         <div class="engineering-dock">
-          <div class="engineering-target-controls" role="group" aria-label="Выбор точки">
-            <button id="engineering-left" type="button" aria-label="Соседняя точка слева">←</button>
-            <button id="engineering-down" type="button" aria-label="Ниже на одно кольцо">− Кольцо</button>
-            <button id="engineering-branch" type="button">Точка на ветви</button>
+          <div class="engineering-target-controls">
             <button id="engineering-crouch" type="button">Присесть</button>
-            <button id="engineering-confirm" type="button">Зафиксировать точку</button>
-            <button id="engineering-up" type="button" aria-label="Выше на одно кольцо">+ Кольцо</button>
-            <button id="engineering-right" type="button" aria-label="Соседняя точка справа">→</button>
           </div>
-          <div class="engineering-cut-controls" role="group" aria-label="Наклон шины" hidden>
-            <button type="button" data-engineering-angle="-45">−45°</button>
-            <button type="button" data-engineering-angle="-30">−30°</button>
-            <button type="button" data-engineering-angle="0">0°</button>
-            <button type="button" data-engineering-angle="30">+30°</button>
-            <button type="button" data-engineering-angle="45">+45°</button>
-            <button id="engineering-back" type="button">Выбрать точку</button>
-            <button id="engineering-cut" type="button">Пилить</button>
-            <button id="engineering-reset" type="button">Вернуть дерево</button>
+          <div class="engineering-cut-controls" hidden>
+            <button id="engineering-back" type="button">Вынуть пилу</button>
+            <button id="engineering-new-cut" type="button" disabled>Новый пропил</button>
+            <button id="engineering-previous-cut" type="button" hidden>Предыдущий пропил</button>
           </div>
+          <button id="engineering-reset" type="button">Сбросить стенд</button>
         </div>
         <svg class="engineering-plate" viewBox="0 0 300 154" role="img" aria-label="Схема точки входа пилы и наклона шины">
           <defs><pattern id="engineering-hatch" width="7" height="7" patternTransform="rotate(45)" patternUnits="userSpaceOnUse"><path d="M0 0V7" stroke="#99734d" stroke-width="1"/></pattern></defs>
