@@ -3,7 +3,7 @@ import { addBenchArt } from './hud-bench-art.js';
 import { performanceMonitor as perf, showPerformancePanel } from './performance.js';
 import { loadingProgress, finishLoading } from './loading-progress.js';
 
-if (PHONE && mode !== 'game') {
+if (PHONE && mode !== 'game' && mode !== 'engineering') {
   location.replace('./#stands');
 } else {
   document.body.dataset.mode = mode;
@@ -32,6 +32,12 @@ if (PHONE && mode !== 'game') {
       for (const id of Object.keys(hud.base.elements)) hud.apply(hud.base, id);
       const { startFallStand } = await import('./fall-stand.js');
       await startFallStand();
+    } else if (mode === 'engineering') {
+      document.title = 'Инженерное пиление · Timber Rogue';
+      loading.firstElementChild.textContent = 'Готовим стенд…';
+      for (const id of Object.keys(hud.base.elements)) hud.apply(hud.base, id);
+      const { startEngineeringStand } = await import('./fall-stand.js');
+      await startEngineeringStand();
     } else if (mode === 'wood') {
       document.title = 'Костёр и поленница · Timber Rogue';
       for (const id of ['back', 'help', 'stick', 'touch-saw']) hud.apply(hud.base, id);

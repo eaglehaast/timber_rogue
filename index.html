@@ -29,6 +29,7 @@
         <a href="game.html?stand=fly&amp;maples=30&amp;seed=1&amp;planting=library&amp;canopy=grouped">Двор · 30 клёнов · сгруппированная крона <span aria-hidden="true">→</span></a>
         <a href="game.html?stand=fall&amp;crowns=1">Мастерская кроны <span aria-hidden="true">→</span></a>
         <a href="game.html?stand=fall">Падение клёна <span aria-hidden="true">→</span></a>
+        <a href="game.html?stand=engineering">Инженерное пиление <span aria-hidden="true">→</span></a>
         <a href="game.html?stand=wood">Костёр и поленница <span aria-hidden="true">→</span></a>
       </nav>
       <p id="desktop-note" hidden>Стенды открываются на компьютере.<br>На телефоне можно играть.</p>
@@ -37,7 +38,14 @@
   <script type="module">
     import { PHONE } from './src/device.js';
     const home = document.querySelector('#home'), stands = document.querySelector('#stands');
-    document.querySelector('#stand-links').hidden = PHONE;
+    const standLinks = document.querySelector('#stand-links');
+    if (PHONE) {
+      for (const link of standLinks.querySelectorAll('a')) link.hidden = !link.href.includes('stand=engineering');
+      standLinks.hidden = false;
+      document.querySelector('#desktop-note').textContent = 'Другие стенды доступны на компьютере.';
+    } else {
+      standLinks.hidden = false;
+    }
     document.querySelector('#desktop-note').hidden = !PHONE;
     const seed = new URLSearchParams(location.search).get('seed');
     if (seed) for (const link of document.querySelectorAll('a[href^="game.html"], a[href="river.html"]')) {

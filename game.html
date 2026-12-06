@@ -30,8 +30,8 @@
       "./src/river-bed-material.js": "./src/river-bed-material.js?v=river-sand-and-pebbles",
       "./src/river-watercolor.js": "./src/river-watercolor.js?v=river-sky",
       "./src/maple-library.js": "./src/maple-library.js?v=mixed-yard",
-      "./src/main.js": "./src/main.js?v=thirty-maples",
-      "./src/fall-stand.js": "./src/fall-stand.js?v=maple-support",
+      "./src/main.js": "./src/main.js?v=engineering-access",
+      "./src/fall-stand.js": "./src/fall-stand.js?v=engineering-access-2",
       "./src/crown-study.js": "./src/crown-study.js?v=grouped-yard"
     } }
   </script>
@@ -153,6 +153,45 @@
           <span id="fall-state" role="status">Дерево стоит</span>
           <span class="fall-keys">Мышь — облететь · колесо — приблизить</span>
         </div>
+      </section>
+      <section id="engineering-stand" aria-label="Стенд инженерного пиления" hidden>
+        <header class="engineering-title"><a href="./#stands">← Стенды</a><h1>Инженерное пиление</h1></header>
+        <aside class="engineering-note" aria-live="polite">
+          <strong id="engineering-state">Выбери точку на коре</strong>
+          <span id="engineering-description">Шаг между кольцами — 15 см. На кольце — 8 точек.</span>
+        </aside>
+        <div class="engineering-dock">
+          <div class="engineering-target-controls" role="group" aria-label="Выбор точки">
+            <button id="engineering-left" type="button" aria-label="Соседняя точка слева">←</button>
+            <button id="engineering-down" type="button" aria-label="Ниже на одно кольцо">− Кольцо</button>
+            <button id="engineering-branch" type="button">Точка на ветви</button>
+            <button id="engineering-crouch" type="button">Присесть</button>
+            <button id="engineering-confirm" type="button">Зафиксировать точку</button>
+            <button id="engineering-up" type="button" aria-label="Выше на одно кольцо">+ Кольцо</button>
+            <button id="engineering-right" type="button" aria-label="Соседняя точка справа">→</button>
+          </div>
+          <div class="engineering-cut-controls" role="group" aria-label="Наклон шины" hidden>
+            <button type="button" data-engineering-angle="-45">−45°</button>
+            <button type="button" data-engineering-angle="-30">−30°</button>
+            <button type="button" data-engineering-angle="0">0°</button>
+            <button type="button" data-engineering-angle="30">+30°</button>
+            <button type="button" data-engineering-angle="45">+45°</button>
+            <button id="engineering-back" type="button">Выбрать точку</button>
+            <button id="engineering-cut" type="button">Пилить</button>
+            <button id="engineering-reset" type="button">Вернуть дерево</button>
+          </div>
+        </div>
+        <svg class="engineering-plate" viewBox="0 0 300 154" role="img" aria-label="Схема точки входа пилы и наклона шины">
+          <defs><pattern id="engineering-hatch" width="7" height="7" patternTransform="rotate(45)" patternUnits="userSpaceOnUse"><path d="M0 0V7" stroke="#99734d" stroke-width="1"/></pattern></defs>
+          <path d="M28 140V18M20 140H282" fill="none" stroke="#58442e" stroke-width="1.5"/>
+          <path d="M108 133C118 97 120 62 110 24M132 133C141 96 143 61 133 21" fill="url(#engineering-hatch)" stroke="#704f30" stroke-width="2"/>
+          <path id="engineering-plan" d="M122 77L221 77" stroke="#9d3928" stroke-width="5"/>
+          <circle cx="121" cy="77" r="6" fill="#b84831" stroke="#fff1d2" stroke-width="2"/>
+          <path d="M188 77A32 32 0 0 0 185 60" fill="none" stroke="#60492e" stroke-width="1.5"/>
+          <text x="192" y="52" font-family="Georgia,serif" font-size="12" fill="#433522">наклон шины</text>
+          <text x="37" y="18" font-family="Georgia,serif" font-size="11" fill="#433522">кора</text>
+          <text x="139" y="118" font-family="Georgia,serif" font-size="11" fill="#433522">прогноз плоскости</text>
+        </svg>
       </section>
       <div id="loading" role="status"><span>Загрузка…</span><div class="loading-progress" hidden><progress max="100" value="0" aria-label="Загрузка игры"></progress><output>0%</output></div><a href="./">В меню</a></div>
       <details id="performance" hidden><summary>Диагностика · загрузка</summary><pre></pre></details>
