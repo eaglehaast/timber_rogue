@@ -59,6 +59,7 @@ const neighborVisibility = document.querySelector('#neighbor-visible');
 const NEIGHBOR_FOV = 60;
 let neighborSide = -1;
 let house = null, yard = null, layout = null;
+let cameraBuildings = [];
 let garage = null, garageColor = GAME_GARAGE.color, garageVariant = GAME_GARAGE.variant;
 let garageSeed = 1;
 if (mode === 'fly') {
@@ -197,14 +198,18 @@ async function rebuild(seed) {
   const garagePower = buildGaragePower(power, garage);
   if (loading) await loadingProgress('Собираем двор…', 20);
   const buildYard = async () => {
+    const fenceObject = perf.measure('fence', () => makeFence({ open: river.shore }));
     const parts = [meadow,
-    perf.measure('fence', () => makeFence({ open: river.shore })),
+    fenceObject,
     ...perf.measure('utilities', () => [buildGas(gas), buildPower(power)]),
     perf.measure('road', () => buildRoad(road)),
     perf.measure('land', () => buildLand(land, plantBirches(GROVE_SETTINGS.depth, GROVE_SETTINGS.treeDensity)).add(
       prepareGroveFloor(seed, meadow.children[0])(NO_GRASS ? { ...GROVE_SETTINGS, grassDensity: 0 } : GROVE_SETTINGS))),
     ...perf.measure('river', () => [buildRiver(river, MEADOW), buildPier(pier)]),
-    banya.group, banya.dock, banya.powerLine, buildOuthouse(outhouse), buildShed(shed, seed), buildGreenhouse(seed), garage.group, garagePower];
+    banya.group, banya.dock, banya.powerLine];
+    const outhouseObject = buildOuthouse(outhouse), shedObject = buildShed(shed, seed), greenhouseObject = buildGreenhouse(seed);
+    parts.push(outhouseObject, shedObject, greenhouseObject, garage.group, garagePower);
+    cameraBuildings = [house, fenceObject, banya.group, banya.dock, outhouseObject, shedObject, greenhouseObject, garage.group];
     if (loading) await loadingProgress('Засеваем поле…', 29);
     parts.push(await perf.measureAsync('field', () => buildField(field, loading
       ? part => loadingProgress('Засеваем поле…', 29 + part * 28) : undefined)));
@@ -386,7 +391,8 @@ if (canopy !== null && !['stock', 'paper', 'grouped'].includes(canopy))
 const crowns = canopy === 'paper' || canopy === 'grouped'
   ? await (await import('./crown-study.js')).mixedYardCrowns(canopy === 'paper' ? 'trial' : 'grouped')
   : null;
-const game = attachGame({ crowns, scene, camera, ground, groundNormal, walkable, createWoodyard, treePlots });
+const game = attachGame({ crowns, scene, camera, ground, groundNormal, walkable, createWoodyard, treePlots,
+  cameraObstacles: () => cameraBuildings });
 // Точка появления — у фактических ворот забора; её задаёт rebuild() после каждого нового участка.
 let spawnPoint = null;
 const spawn = () => spawnPoint ?? { x: GATES.at, z: YARD.d / 2 - 0.7 };
