@@ -29,6 +29,8 @@ import { createWinch, findWinchTarget } from './winch.js';
 import { glueMaple, mergeStillLeaves } from './still-maple.js';
 import { captureFellingAttempt, failedAttemptMatches, restoreFellingAttempt } from './felling-rollback.js';
 import { mapleYardOptions } from './maple-yard-options.js';
+import { createFallObserver, playerSquashed } from './fall-observer.js';
+import { makeFallView } from './fall-view.js';
 
 let woodyard = null;
 let stillLeaves = null, stillLeavesDirty = false;
@@ -118,6 +120,7 @@ const touchSaw = document.getElementById('touch-saw');
 const winchControl = document.getElementById('winch-control');
 
 let scene, camera, ground, groundNormal, walkable, winch;
+let fallObserver = null, fallView = null, restoreFallCamera = false, fallCameraLayers = 0;
 let playing = false, touch = false;
 let resultTimer;
 let sawPointer = null;
@@ -242,6 +245,7 @@ async function regrow(rnd = Math.random, progress) {
   if (yardCrowns) await Promise.all(resources.map((resource,slot) =>
     yardCrowns.prepare(resource,mapleKey(plots[slot].r,seeds[slot]))));
   if (request !== planting) return;
+  fallObserver?.clear();
   fellingAttempt = null;
   if (yardCrowns) yardCrowns.update([],0,null,{far:new Map()});
 
@@ -1478,12 +1482,13 @@ function startFall(lean, hinge) {
     supportVersion: () => supportRevision - fallingTree.supportRevision,
     frame: () => treeFrame,
     moved: () => supportTreeMoved(fallingTree),
-    held: () => fallStand?.onHold?.(),
-    released: () => fallStand?.onResume?.(),
+    held: () => { fallStand?.onHold?.(); fallObserver?.hold(fallingTree); },
+    released: () => { fallStand?.onResume?.(); if (playing) fallObserver?.resume(fallingTree); },
     hit(count) { fallStand?.onImpact(count); crack(0.85); },
     park(limb) { limbBody(limb, round.world.frame(limb.group, new THREE.Matrix4()), true).park(); },
   });
   fallStand?.onFall(lean.u, performance.now() - began);
+  if (playing) fallObserver?.start(fallingTree);
   dropSaw();
   crackTrunk(1);
   say('go', hinge ? 'Хруст! Недопил лопнул — дерево пошло' : 'Дерево пошло!');
@@ -1859,6 +1864,7 @@ function land(simple = false) {
   lay(simple);
   round.fall.motion?.finish();
   fallStand?.onLand();
+  fallObserver?.land(round, performance.now());
   // Ствол лёг — его пропилы в пне разжались: брошенные в них пилы свободны.
   const freed = kit.filter((item) => item.tree === round && item.stuck && !item.kerf && fallen(round, stemOf(item.cut)));
   freed.forEach((item) => { item.stuck = false; });
@@ -1868,7 +1874,7 @@ function land(simple = false) {
   const dx = at.x - pivot.position.x;
   const dz = at.z - pivot.position.z;
   const along = dx * f.x + dz * f.z;
-  const squashed = playing && along > 0 && along < len && Math.abs(dx * f.z - dz * f.x) < 1;
+  const squashed = playerSquashed(screenMode, playing, along, len, dx * f.z - dz * f.x);
 
   const saws = freed.length ? [`Пропил разжался — ${freed.length > 1 ? 'пилы в пне свободны' : 'пила в пне свободна'}, забери`] : [];
   // У двойного дерева мог упасть один ствол: второй стоит на пне, его валят заново.
@@ -2235,11 +2241,11 @@ function fitsKerf(q) {
   return true;
 }
 
-// На экране — только то, от чего надо бежать, конец игры и почему пила не идёт. Остальное — в журнале (L).
+// На экране — движение дерева, итог и причина остановки пилы. Остальное — в журнале (L).
 function hint() {
-  if (round.slide) return 'Съезжает! Отойди!';
+  if (round.slide) return screenMode === 'game' ? 'Ствол съезжает' : 'Съезжает! Отойди!';
   if (round.fall?.motion.waiting) return 'Клён завис на древесине';
-  if (round.fall && !round.done) return 'Падает! Беги!';
+  if (round.fall && !round.done) return screenMode === 'game' ? 'Дерево падает' : 'Падает! Беги!';
   if (fly) return 'Осмотр · I — вернуться';
   if (saw?.branchStopped && saw.warningTime < 0.55) return 'Щель сужается, зажимает шину';
   if (saw?.branchStopped) return 'Дальше не идёт, зажимает. Пили с другой стороны' + (PHONE ? ' или потяни круг назад' : ' (U) или вынь пилу (S)');
@@ -2287,7 +2293,7 @@ function lockPointer() {
 }
 
 addEventListener('keydown', (e) => {
-  if (!playing || e.code === 'KeyF') return;
+  if (!playing || fallObserver?.active || e.code === 'KeyF') return;
   if (engineeringEnabled && e.target === touchSaw && (e.code === 'Space' || e.code === 'Enter')) {
     e.preventDefault();
     if (!e.repeat) pressSaw();
@@ -2414,7 +2420,7 @@ function startCut() {
 }
 
 function pressSaw() {
-  if (!playing || fly) return;
+  if (!playing || fly || fallObserver?.active) return;
   if (mode === 'free' && kit[held].winch) {
     winchAction();
     return;
@@ -2471,7 +2477,7 @@ function releaseSaw() {
 
 canvas.addEventListener('contextmenu', (e) => { if (playing) e.preventDefault(); });
 canvas.addEventListener('pointerdown', (e) => {
-  if (!playing || engineeringEnabled || e.pointerType !== 'mouse') return;
+  if (!playing || fallObserver?.active || engineeringEnabled || e.pointerType !== 'mouse') return;
   note(`mouse${e.button} ${mode}`);
   if (e.button !== 0) return;
   if (document.pointerLockElement !== canvas) lockPointer();
@@ -2483,7 +2489,7 @@ addEventListener('mouseup', (e) => {
   if (e.button === 0) releaseSaw();
 });
 touchSaw.addEventListener('pointerdown', (e) => {
-  if (!playing || sawPointer !== null || e.button !== 0) return;
+  if (!playing || fallObserver?.active || sawPointer !== null || e.button !== 0) return;
   e.preventDefault();
   sawPointer = e.pointerId;
   touchSaw.setPointerCapture(e.pointerId);
@@ -2505,6 +2511,7 @@ document.addEventListener('mousemove', (e) => {
 });
 
 function look(dx, dy) {
+  if (fallObserver?.active) return;
   if (fly) {
     fly.yaw -= dx;
     fly.pitch = THREE.MathUtils.clamp(fly.pitch - dy, -1.5, 1.5);
@@ -2521,6 +2528,7 @@ function look(dx, dy) {
 }
 
 function touchWalk(side, ahead) {
+  if (fallObserver?.active) return;
   if (fly) return;
   if (climbing) {
     if (saw) {
@@ -2582,6 +2590,7 @@ function enter({ x, z }, yaw, byTouch, capture = !byTouch) {
 }
 
 function leave() {
+  fallObserver?.clear();
   if (saw) stepBack();
   releaseSaw();
   if (grasp) letGo();
@@ -2641,15 +2650,27 @@ function updateYardCrowns() {
 
 function tick(now, dt) {
   if (playing) {
-    update(dt);
+    if (fallObserver?.active) updateTrees(dt);
+    else update(dt);
     beat(now);
   } else updateTrees(dt);
   if (yardCrowns) updateYardCrowns();
   winch?.update();
+  fallObserver?.update(now);
+  if (restoreFallCamera) {
+    restoreFallCamera = false;
+    camera.layers.mask = fallCameraLayers;
+    swap.kind = `${shot} ${!!saw}`;
+    swap.t = 1;
+    frame(0);
+    hudEl.hidden = false;
+    updateSawVisibility();
+  }
+  if (fallObserver?.active) fallView.frame();
 }
 
 // Стенд владеет сценой, камерой и кадром. Игра добавляет в его двор клёны, пилу, хоздвор (поленницу и костёр) и управление.
-export function attachGame({ scene: yard, camera: eyes, ground: floor, groundNormal: normal, walkable: free, createWoodyard, treePlots = MAPLES, study, crowns }) {
+export function attachGame({ scene: yard, camera: eyes, ground: floor, groundNormal: normal, walkable: free, createWoodyard, treePlots = MAPLES, study, crowns, cameraObstacles }) {
   engineeringEnabled = Boolean(study?.engineering);
   yardCrowns = crowns;
   plots = treePlots;
@@ -2660,6 +2681,25 @@ export function attachGame({ scene: yard, camera: eyes, ground: floor, groundNor
   ground = floor;
   groundNormal = normal;
   walkable = free;
+  if (screenMode === 'game' && !study) {
+    if (typeof cameraObstacles !== 'function')
+      throw new Error('attachGame: для камеры падения основная игра должна передать препятствия двора');
+    fallView = makeFallView(camera, ground, tree => [
+      ...cameraObstacles(),
+      ...trees.filter(other => other !== tree).map(other => other.root),
+      ...scene.children.filter(object => object.name === 'maple-far-grouped'),
+    ]);
+    fallObserver = createFallObserver({
+      begin(tree, switching) {
+        if (!restoreFallCamera && !switching) fallCameraLayers = camera.layers.mask;
+        restoreFallCamera = false;
+        camera.layers.disable(TOOLS);
+        hudEl.hidden = true;
+        fallView.start(tree);
+      },
+      end() { restoreFallCamera = true; },
+    });
+  }
   camera.rotation.order = 'YXZ';
   scene.add(aimPlane, sawModel, chips, arms.group);
   scene.add(ladderModel);
