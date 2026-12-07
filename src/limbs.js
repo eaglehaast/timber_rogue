@@ -11,8 +11,15 @@ import { projectedSpan } from './cut-region.js';
 // Где ветку что-то давит (нагрузки loads — { axis, s, f, p }: сила f по линии через точку p), она знает,
 // что тянет и гнёт каждое её сечение и где она сломается.
 export const THIN = 0.01;  // м — радиус: ветку тоньше пальца не пилим
+export const AUTO_BREAK_MIN_LENGTH = 1.5; // м — минимальная длина автоматически отделяемой главной оси
 const TWIG = 0.005;        // м — радиус: тоньше в столкновениях не участвует
 const RUN = 4;             // столько точек оси (шагов по 5 см) идёт в одну капсулу
+
+export function detachedAxisLength(limb, axis, s) {
+  const part = limb.parts.find((piece) => piece.axis === axis);
+  if (!part) throw new Error('detachedAxisLength: ось отсутствует в ветви');
+  return part.to - Math.max(part.from, s);
+}
 
 export class Limb {
   // skin — материалы коры и торца, cloud — середина кроны (от неё смотрят нормали листвы),
@@ -111,14 +118,16 @@ export class Limb {
 
   // Где ветку ломает: самое нагруженное сечение на пути от каждой нагрузки к комлю ветки — { axis, s, ratio },
   // ratio — какую долю своей прочности сечение держит (strain).
-  weakest(loads, g) {
+  weakest(loads, g, minTailLength) {
     let worst = null;
     const seen = new Set();
+    const parts = new Map(this.parts.map((part) => [part.axis, part]));
     for (const l of loads) {
-      for (let a = l.axis, s = l.s; a && this.parts.some((p) => p.axis === a); s = a.attach, a = a.parent) {
+      for (let a = l.axis, s = l.s; a && parts.has(a); s = a.attach, a = a.parent) {
         const from = this.root(a);
+        const part = parts.get(a);
         for (const q of a.points) {
-          if (q.s > s || q.s < from || seen.has(q)) continue;
+          if (q.s > s || q.s < from || part.to - Math.max(part.from, q.s) < minTailLength || seen.has(q)) continue;
           seen.add(q);
           const { F, M } = this.forces(a, q.s, loads, g);
           const ratio = strain(F.dot(q.t), M.addScaledVector(q.t, -M.dot(q.t)).length(), q.r);
