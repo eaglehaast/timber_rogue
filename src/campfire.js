@@ -4,7 +4,6 @@ import { buildEmberBed, coalAtlasUV, coalEmission, isOnEmberBed } from './ember-
 import { Smoke } from './smoke.js';
 import { decal, tiles, soften } from './surface.js';
 import { classifyLimbBody } from './wood-handling.js';
-import { Limb } from './limbs.js';
 import { generator } from './random.js';
 import { PAVING_ENTRY_HALF, pavingMaterial, pavingTexture } from './paving.js';
 
@@ -464,37 +463,6 @@ export function createWoodyard({ scene, origin = new THREE.Vector3(), yaw = 0, w
     const startLocalPos = body.object.position.clone();
     const startLocalQuat = body.object.quaternion.clone();
 
-    let snippedNote = '';
-    if (body.limb) {
-      if (body.limb.parts.length > 1) {
-        const sideParts = body.limb.parts.slice(1);
-        const sideCards = body.limb.cards;
-        const twigLimb = new Limb(sideParts, sideCards, {
-          skin: body.limb.skin,
-          cloud: body.limb.cloud,
-          zone: 0,
-        }).dress();
-        const twigObj = new THREE.Group();
-        twigLimb.group.position.copy(twigLimb.weight.com).negate();
-        twigLimb.group.quaternion.identity();
-        twigObj.add(twigLimb.group);
-        twigObj.position.copy(startLocalPos);
-        twigObj.quaternion.copy(startLocalQuat);
-        root.add(twigObj);
-        const twigFakeBody = { object: twigObj, limb: twigLimb, reach: 0.35, invMass: 1 / Math.max(0.5, twigLimb.weight.mass) };
-        classifyLimbBody(twigFakeBody);
-        sendToCampfire(twigFakeBody);
-        snippedNote = ' · мелкие веточки с листвой улетели в костёр';
-      }
-      // Сбрасываем возможный отщеп/жёлоб (tongue / groove) и закрываем оба торца, чтобы в поленнице лежало цельное круглое полено
-      const cleanPart = { ...body.limb.parts[0], tongue: null, groove: null, cutFrom: true, cutTo: true };
-      body.limb.parts = [cleanPart];
-      body.limb.cards = [];
-      body.limb.dress();
-      body.limb.group.position.copy(body.limb.weight.com).negate();
-      classifyLimbBody(body);
-    }
-
     // Если полено толще ячейки поленницы (например, толстый комель у корня), аккуратно подгоняем его поперечник под соту SLOT_R,
     // чтобы оно не проваливалось сквозь настил и не пересекало соседние брёвна
     if (body.wood.radius > SLOT_R * 1.04) {
@@ -532,8 +500,8 @@ export function createWoodyard({ scene, origin = new THREE.Vector3(), yaw = 0, w
     updateCount();
     onNotice(
       spawnedNext
-        ? `Поленница #${pile.index} заполнена! Рядом появилась новая поленница #${pile.index + 1}${snippedNote}`
-        : `Полено ${body.wood.cm} см уложено в поленницу #${pile.index} срезом к нам${snippedNote}`,
+        ? `Поленница #${pile.index} заполнена! Рядом появилась новая поленница #${pile.index + 1}`
+        : `Полено ${body.wood.cm} см уложено в поленницу #${pile.index} срезом к нам`,
     );
   }
 

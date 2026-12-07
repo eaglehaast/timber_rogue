@@ -17,7 +17,7 @@ import { disposeOwnedGeometry } from './shared-geometry.js';
 import { DENSITY } from './maple.js';
 import { animateFall, coarseCapsules } from './art-fall.js';
 import { makeFallLeaves } from './fall-leaves.js';
-import { Kerf, combine } from './limbs.js';
+import { AUTO_BREAK_MIN_LENGTH, Kerf, combine, detachedAxisLength } from './limbs.js';
 import { Body, World, Grip, rayHit } from './bodies.js';
 import { dressBark, dressLimbs } from './bark.js';
 import { watch, note, beat, pauseWatch, tell } from './watch.js';
@@ -1593,7 +1593,7 @@ function part(limb, kerf, chair = null) {
 // и останавливает рез, если давит на шину. Или рвётся — ветка расходится по пропилу, и что на ней лежало, оседает;
 // толстый растянутый недопил при этом раскалывает ветку вдоль (Kerf.tongue).
 // Пока держит, но на пределе, тому, кто пилит, видно, к чему идёт. true — ветку разорвало.
-function bear(limb, kerf, loads, g) {
+function bear(limb, kerf, loads, g, minTailLength) {
   const { F, M } = limb.forces(kerf.axis, kerf.s, loads, g);
   for (;;) {
     const { ratio, closing, pulled, d } = kerf.strain(F, M);
@@ -1609,6 +1609,7 @@ function bear(limb, kerf, loads, g) {
     unsay('tight');
     unsay('tear');
     if (!closing.length) {
+      if (detachedAxisLength(limb, kerf.axis, kerf.s) < minTailLength) return false;
       const chair = kerf.tongue(pulled, d);
       part(limb, kerf, chair);
       crack(chair ? 0.8 : 0.6);
@@ -1829,8 +1830,8 @@ function snapLimbs() {
     if (body.asleep || body.fallBranch) continue;
     for (const limb of body.limbs ?? (body.limb ? [body.limb] : [])) {
       const loads = loadsOn(body, limb), g = gravityIn(limb, body);
-      if (limb.kerfs.some((kerf) => bear(limb, kerf, loads, g))) return;
-      const worst = loads.length ? limb.weakest(loads, g) : null;
+      if (limb.kerfs.some((kerf) => bear(limb, kerf, loads, g, AUTO_BREAK_MIN_LENGTH))) return;
+      const worst = loads.length ? limb.weakest(loads, g, AUTO_BREAK_MIN_LENGTH) : null;
       if (!worst || worst.ratio < 1) continue;
       sever(limb, worst.axis, worst.s);
       crack(0.5);
@@ -2001,7 +2002,7 @@ function update(dt) {
       if (kerf.through) {
         part(limb, kerf);
         crack(0.3);
-      } else bear(limb, kerf, ...pressing(limb));
+      } else bear(limb, kerf, ...pressing(limb), 0);
     } else {
       const loose = round.voxels.breakLoose();
       loose.forEach(part => dropPiece(part));
