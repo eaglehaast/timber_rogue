@@ -207,7 +207,8 @@ function plantTree(resource, bark) {
     const bend = new THREE.Group();
     bend.position.copy(shape.stems[i].center(ZONE_H)).setY(ZONE_H - 0.03);
     const crown = plantLimb(c.crown, skin, i);
-    const lows = c.lows.map(low => ({ ...low, limb: plantLimb(low.limb, skin, i) }));
+    const branches = engineeringEnabled ? c.lows.filter(low => low.y >= 1.65) : c.lows;
+    const lows = branches.map(low => ({ ...low, limb: plantLimb(low.limb, skin, i) }));
     for (const low of lows) if (low.crownBranch) crown.group.add(low.limb.group);
     crown.group.position.copy(bend.position).negate();
     for (const { at, r } of c.knots) {
@@ -219,7 +220,7 @@ function plantTree(resource, bark) {
     }
     bend.add(crown.group);
     bend.updateMatrixWorld(true);
-    return { bend, crown, lows, ...c.weight };
+    return { bend, crown, lows, ...(branches === c.lows ? c.weight : heft({ crown, lows })) };
   });
   return { skeleton, stems, skin, stillGeometry: resource.still };
 }
@@ -338,7 +339,7 @@ function newRound(slot, treeSeed, resource) {
     return Math.hypot(center.x, center.z) + radius;
   }));
   round.still = null;
-  if (!fallStand?.compareCrowns && !yardCrowns) glue(round);
+  if (!engineeringEnabled && !fallStand?.compareCrowns && !yardCrowns) glue(round);
 
 }
 
@@ -1971,10 +1972,7 @@ function update(dt) {
   stepEyes(player, right, speed, dt);
   carryLadder();
   // Шаг назад от приставленной пилы — уходишь от пропила. Зажатая пила остаётся в стволе, руки свободны.
-  if (saw && !fly && input.ahead < -0.2) {
-    if (engineeringEnabled) fallStand.onEngineeringBack();
-    else stepBack();
-  }
+  if (!engineeringEnabled && saw && !fly && input.ahead < -0.2) stepBack();
 
   const candidate = mode === 'free' && !fly && kit[held].bar && !(engineeringEnabled && !saw) ? sawAt(forward) : null;
   if (cutAfter && performance.now() >= cutAfter && mode === 'aim' && trigger) startCut();
@@ -2019,8 +2017,8 @@ function update(dt) {
   winch?.showTarget(kit[held].winch && !winch.tree && !fly ? winchTarget() : null);
 
   const shown = saw ?? candidate;
-  if (touch || engineeringEnabled) {
-    touchSaw.hidden = Boolean(fly) || (engineeringEnabled && !saw);
+  if (touch && !engineeringEnabled) {
+    touchSaw.hidden = Boolean(fly);
     const reverse = canReverseCut();
     const isTrigger = Boolean(kit[held].bar) && !reverse;
     let label = reverse ? 'С другой стороны' : isTrigger ? (shown ? 'Пилить' : 'Газ') : (grasp ? 'Бросить' : 'Взять');
@@ -2031,7 +2029,7 @@ function update(dt) {
     else if (!kit[held].bar && ladderNearby()) label = ladderTargeted() ? 'Убрать лестницу' : 'Подняться';
     showAction(touchSaw, label, isTrigger, trigger);
   }
-  aimPlane.visible = !fly && Boolean(shown) && mode !== 'cut';
+  aimPlane.visible = !engineeringEnabled && !fly && Boolean(shown) && mode !== 'cut';
   if (aimPlane.visible) {
     const r = shown.kerf?.r ?? shown.tree.shape.radius;
     const plane = place(shown, r);
@@ -2102,7 +2100,7 @@ function updateTrees(dt) {
     round.gap = null;
     round.squeeze = false;
     if (tree !== here && tree.voxels instanceof TrunkVoxels && tree.voxels.version === 0) uncarve(tree);
-    if (!fallStand?.compareCrowns && !yardCrowns) regroup(tree);
+    if (!engineeringEnabled && !fallStand?.compareCrowns && !yardCrowns) regroup(tree);
     if (!round.top) stand(dt);
     else if (round.slide) slideTop(dt);
     if (round.fall && !round.done && !round.fall.motion.waiting) {
@@ -2125,6 +2123,7 @@ function updateTrees(dt) {
 let shot = screenMode === 'game' ? 0 : SHOTS.findIndex((s) => s.name === recall('shot', SHOTS.map((s) => s.name)));
 const swap = { kind: '', t: 1, position: new THREE.Vector3(), quaternion: new THREE.Quaternion() };
 function frame(dt) {
+  if (engineeringEnabled) { eyeCamera(camera, player); return; }
   const { low, back } = SHOTS[shot];
   const kind = `${shot} ${!!saw}`;
   if (kind !== swap.kind) {
@@ -2294,13 +2293,7 @@ function lockPointer() {
 
 addEventListener('keydown', (e) => {
   if (!playing || fallObserver?.active || e.code === 'KeyF') return;
-  if (engineeringEnabled && e.target === touchSaw && (e.code === 'Space' || e.code === 'Enter')) {
-    e.preventDefault();
-    if (!e.repeat) pressSaw();
-    return;
-  }
-  if (engineeringEnabled && (!['KeyW', 'KeyA', 'KeyS', 'KeyD', 'ShiftLeft', 'ShiftRight', 'KeyC'].includes(e.code) || (saw && e.code !== 'KeyS'))) return;
-  if (engineeringEnabled && saw && e.code === 'KeyC') return;
+  if (engineeringEnabled && (saw || !['KeyW', 'KeyA', 'KeyS', 'KeyD', 'ShiftLeft', 'ShiftRight', 'KeyC'].includes(e.code))) return;
   if (e.target === touchSaw && (e.code === 'Space' || e.code === 'Enter')) {
     e.preventDefault();
     if (!e.repeat) pressSaw();
@@ -2338,10 +2331,7 @@ addEventListener('keydown', (e) => {
     return;
   }
   // Отход от пропила — разовое действие. Даже нажатие короче кадра должно отпустить пилу.
-  if (e.code === 'KeyS' && saw) {
-    if (engineeringEnabled) fallStand.onEngineeringBack();
-    else stepBack();
-  }
+  if (e.code === 'KeyS' && saw) stepBack();
   if (e.code === 'KeyC') player.crouch = !player.crouch;
   if (e.code === 'KeyL') hudEl.classList.toggle('details');
   // Цифры — взять вещь из инвентаря.
@@ -2448,7 +2438,7 @@ function pressSaw() {
     }
     if (climbing) return;
   }
-  if (touch && canReverseCut()) {
+  if (touch && !engineeringEnabled && canReverseCut()) {
     changeCutSide();
     return;
   }
@@ -2484,7 +2474,7 @@ canvas.addEventListener('pointerdown', (e) => {
   pressSaw();
 });
 addEventListener('mouseup', (e) => {
-  if (!playing) return;
+  if (!playing || engineeringEnabled) return;
   note(`up${e.button} ${mode}`);
   if (e.button === 0) releaseSaw();
 });
@@ -2783,10 +2773,11 @@ export function attachGame({ scene: yard, camera: eyes, ground: floor, groundNor
       if (!Number.isFinite(s) || !contact?.isVector3 || ![contact.x, contact.y, contact.z].every(Number.isFinite))
         throw new Error('setEngineeringCut: некорректная локальная точка ветви');
       const kerf = limb.kerfs.find(cut => cut.axis === axis && Math.abs(cut.s - s) < SNAP_DIST) ?? Kerf.preview(axis, s);
-      const fresh = mount({ tree, limb, kerf }, eyeOf(), forwardOf(player.yaw));
-      fresh.origin.copy(contact);
-      fresh.edge.copy(contact);
-      fresh.q.multiply(new THREE.Quaternion().setFromAxisAngle(TURN, THREE.MathUtils.degToRad(tilt)));
+      const along = target.radial.clone().negate();
+      const side = along.clone().cross(kerf.normal);
+      const q = new THREE.Quaternion().setFromRotationMatrix(new THREE.Matrix4().makeBasis(side, along, kerf.normal));
+      q.multiply(new THREE.Quaternion().setFromAxisAngle(TURN, THREE.MathUtils.degToRad(tilt)));
+      const fresh = { tree, limb, kerf, origin: contact.clone(), edge: contact.clone(), q, depth: 0, under: false };
       saw = target.resume ?? fresh;
       round = tree;
       held = 0;
@@ -2831,6 +2822,7 @@ export function attachGame({ scene: yard, camera: eyes, ground: floor, groundNor
   };
   return { get active() { return playing; }, setSpawn: (p) => { spawnPoint = p; }, spawn, placeWoodyard: woodyard?.placeByGate, regrow, canStand, enter, leave, tick, look, touchWalk, cost,
     setEngineeringPose, setEngineeringCrouch, engineeringAccessRange, setEngineeringCut, clearEngineeringCut, tiltEngineeringCut,
+    get engineeringStick() { return stick; },
     // Для сценариев на стенде (files/scenario.mjs): нажать и отпустить курок, посмотреть внутреннее состояние.
     press: pressSaw, release: releaseSaw, probe: () => ({ round, saw, mode, player, trees, held, woodyard }) };
 }
