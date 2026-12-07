@@ -5,7 +5,8 @@
   <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
   <meta name="theme-color" content="#18231f">
   <title>Игра · Timber Rogue</title>
-  <link rel="stylesheet" href="style.css?v=neighbor-yards-full">
+  <link rel="stylesheet" href="style.css?v=engineering-sheet">
+  <link rel="stylesheet" href="engineering.css">
   <script type="importmap">
     { "imports": {
       "three": "./vendor/three.module.min.js",
@@ -30,8 +31,8 @@
       "./src/river-bed-material.js": "./src/river-bed-material.js?v=river-sand-and-pebbles",
       "./src/river-watercolor.js": "./src/river-watercolor.js?v=river-sky",
       "./src/maple-library.js": "./src/maple-library.js?v=mixed-yard",
-      "./src/main.js": "./src/main.js?v=engineering-access",
-      "./src/fall-stand.js": "./src/fall-stand.js?v=engineering-access-2",
+      "./src/main.js": "./src/main.js?v=engineering-sheet",
+      "./src/fall-stand.js": "./src/fall-stand.js?v=engineering-sheet",
       "./src/crown-study.js": "./src/crown-study.js?v=grouped-yard"
     } }
   </script>
@@ -155,39 +156,33 @@
         </div>
       </section>
       <section id="engineering-stand" aria-label="Стенд инженерного пиления" hidden>
-        <header class="engineering-title"><a href="./#stands">← Стенды</a><h1>Инженерное пиление</h1></header>
-        <aside class="engineering-note" aria-live="polite">
-          <strong id="engineering-state">Подойди к дереву</strong>
-          <span id="engineering-description">WASD — ходить · перетащи двор, чтобы смотреть</span>
+        <header class="eng-head"><a href="./#stands">← Стенды</a><h1>Инженерное пиление</h1><span>Timber Rogue</span><button id="eng-reset">Сбросить стенд</button></header>
+        <div class="eng-view"><div class="eng-caption"><b id="eng-status" role="status">Осмотр дерева</b><span id="eng-hint"></span></div>
+          <div id="eng-pin" hidden><i></i><span></span></div>
+          <button id="eng-back" hidden>↶ Отойти <kbd>Esc</kbd></button>
+        </div>
+        <aside class="eng-sheet" aria-label="Рабочий чертёж">
+          <div class="eng-readings">
+            <div class="eng-species">Клён ясенелистный</div>
+            <div class="eng-tabs" role="group" aria-label="Вид чертежа"><button id="eng-plan-tab" aria-pressed="true">План падения</button><button id="eng-cut-tab" aria-pressed="false" disabled>Разрез</button></div>
+            <figure class="eng-figure"><canvas id="eng-drawing" width="640" height="312" role="img" aria-label="План падения дерева"></canvas><figcaption id="eng-legend"></figcaption></figure>
+            <dl class="eng-values"><div><dt id="eng-label-a"></dt><dd id="eng-value-a"></dd></div><div><dt id="eng-label-b"></dt><dd id="eng-value-b"></dd></div></dl>
+          </div>
+          <div class="eng-tools">
+            <div id="eng-survey"><button id="eng-approach" class="eng-primary">Подойти к стволу <span>→</span></button><button id="eng-crouch">Присесть</button></div>
+            <div id="eng-work" hidden>
+              <div class="eng-target-row"><label>Участок <select id="eng-target" aria-label="Участок дерева"></select></label><span id="eng-station"></span></div>
+              <div class="eng-adjust">
+                <div><span class="eng-label">Точка на коре</span><div class="eng-pad" role="group" aria-label="Перемещение по точкам">
+                  <button data-step="up" aria-label="Точкой выше">↑</button><button data-step="left" aria-label="Вокруг влево">←</button><button data-step="down" aria-label="Точкой ниже">↓</button><button data-step="right" aria-label="Вокруг вправо">→</button></div></div>
+                <div><span class="eng-label" id="eng-angle-label">Наклон шины</span><div class="eng-angle"><button id="eng-minus" aria-label="Уменьшить угол">−</button><output id="eng-angle">0°</output><button id="eng-plus" aria-label="Увеличить угол">+</button></div></div>
+              </div>
+              <button id="eng-saw" class="eng-primary">Пилить <small>удерживай</small></button>
+              <div class="eng-history"><button id="eng-new" disabled>Новый пропил</button><button id="eng-previous" hidden>Предыдущий пропил</button></div>
+            </div>
+            <p id="eng-message" role="status"></p>
+          </div>
         </aside>
-        <div class="engineering-dock">
-          <div class="engineering-target-controls">
-            <button id="engineering-crouch" type="button">Присесть</button>
-          </div>
-          <div class="engineering-cut-controls" hidden>
-            <button id="engineering-back" type="button">Вынуть пилу</button>
-            <button id="engineering-new-cut" type="button" disabled>Новый пропил</button>
-            <button id="engineering-previous-cut" type="button" hidden>Предыдущий пропил</button>
-          </div>
-          <button id="engineering-reset" type="button">Сбросить стенд</button>
-        </div>
-        <div class="engineering-angle" hidden>
-        <svg class="engineering-plate" viewBox="0 0 300 154" role="img" aria-label="Схема точки входа пилы и наклона шины">
-          <defs><pattern id="engineering-hatch" width="7" height="7" patternTransform="rotate(45)" patternUnits="userSpaceOnUse"><path d="M0 0V7" stroke="#99734d" stroke-width="1"/></pattern></defs>
-          <path d="M28 140V18M20 140H282" fill="none" stroke="#58442e" stroke-width="1.5"/>
-          <path d="M108 133C118 97 120 62 110 24M132 133C141 96 143 61 133 21" fill="url(#engineering-hatch)" stroke="#704f30" stroke-width="2"/>
-          <path id="engineering-plan" d="M122 77L221 77" stroke="#9d3928" stroke-width="5"/>
-          <circle cx="121" cy="77" r="6" fill="#b84831" stroke="#fff1d2" stroke-width="2"/>
-          <path d="M188 77A32 32 0 0 0 185 60" fill="none" stroke="#60492e" stroke-width="1.5"/>
-          <text x="192" y="52" font-family="Georgia,serif" font-size="12" fill="#433522">наклон шины</text>
-          <text x="37" y="18" font-family="Georgia,serif" font-size="11" fill="#433522">древесина</text>
-          <text x="139" y="118" font-family="Georgia,serif" font-size="11" fill="#433522">прогноз плоскости</text>
-        </svg>
-        <div class="engineering-arrows" role="group" aria-label="Наклон шины">
-          <button id="engineering-tilt-up" type="button" aria-label="Увеличить наклон шины">↑</button>
-          <button id="engineering-tilt-down" type="button" aria-label="Уменьшить наклон шины">↓</button>
-        </div>
-        </div>
       </section>
       <div id="loading" role="status"><span>Загрузка…</span><div class="loading-progress" hidden><progress max="100" value="0" aria-label="Загрузка игры"></progress><output>0%</output></div><a href="./">В меню</a></div>
       <details id="performance" hidden><summary>Диагностика · загрузка</summary><pre></pre></details>

@@ -1,15 +1,9 @@
 import assert from 'node:assert/strict';
-import { engineeringStartAction, engineeringDragAction } from './src/engineering-input.js';
+import { pointKeys, stepAngle } from './src/engineering-input.js';
 
-const start = overrides => engineeringStartAction({ working: true, point: false, selected: false, inZone: false, wood: false, ...overrides });
-assert.equal(start({ point: true, inZone: true }), 'select');
-assert.equal(start({ point: true, selected: true }), 'pending');
-assert.equal(start({ inZone: true, wood: true }), 'pending');
-assert.equal(start({ wood: true }), 'orbit');
-assert.equal(start({}), 'ignore');
-assert.equal(start({ working: false, point: true }), 'select');
-assert.equal(start({ working: false }), 'look');
-assert.equal(engineeringDragAction(5, 0, true), 'pending');
-assert.equal(engineeringDragAction(6, 0, true), 'orbit');
-assert.equal(engineeringDragAction(0, -6, true), 'tilt');
-assert.equal(engineeringDragAction(6, 0, false), 'tilt');
+assert.deepEqual(['KeyW', 'KeyA', 'KeyS', 'KeyD'].map(k => pointKeys[k]), ['up', 'left', 'down', 'right']);
+assert.equal(pointKeys.Space, undefined);
+assert.equal(pointKeys.Escape, undefined);
+assert.deepEqual([-45,-30,0,30,45].map(a=>stepAngle(a,1)), [-30,0,30,45,45]);
+assert.deepEqual([-45,-30,0,30,45].map(a=>stepAngle(a,-1)), [-45,-45,-30,0,30]);
+assert.equal(stepAngle(11,-1),0);

@@ -1,11 +1,9 @@
-export function engineeringStartAction({ working, point, selected, inZone, wood }) {
-  if (point && (!working || !selected)) return 'select';
-  if (!working) return 'look';
-  if (point || inZone) return 'pending';
-  return wood ? 'orbit' : 'ignore';
-}
+// Одна команда задаёт один шаг сетки независимо от языка раскладки.
+export const pointKeys = Object.freeze({ KeyW: 'up', KeyA: 'left', KeyS: 'down', KeyD: 'right',
+  ArrowUp: 'up', ArrowLeft: 'left', ArrowDown: 'down', ArrowRight: 'right' });
 
-export function engineeringDragAction(dx, dy, wood) {
-  if (Math.hypot(dx, dy) < 6) return 'pending';
-  return wood && Math.abs(dx) > Math.abs(dy) ? 'orbit' : 'tilt';
+export function stepAngle(current, direction) {
+  const stops = [-45, -30, 0, 30, 45];
+  return direction > 0 ? stops.find(angle => angle > current + .01) ?? 45
+    : stops.findLast(angle => angle < current - .01) ?? -45;
 }
