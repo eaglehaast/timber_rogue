@@ -58,5 +58,5 @@ async function start() {
   gas.disabled = false;
 }
 
-if (PHONE) location.replace('./#stands');
+if (PHONE) location.replace('./stands.html#stands');
 else start().catch(error => { document.querySelector('#status').textContent = 'Не удалось открыть рисунки пилы. ' + error.message; });
