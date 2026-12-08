@@ -2705,7 +2705,7 @@ export function attachGame({ scene: yard, camera: eyes, ground: floor, groundNor
       }
     },
   });
-  fallLeaves = makeFallLeaves(scene);
+  fallLeaves = makeFallLeaves(scene, study?.fallLeavesTexture);
   // Открытие звукового устройства может задержать первый хруст. Готовим его во время загрузки.
   audio ??= new AudioContext();
   const listen = () => { if (audio.state === 'suspended') audio.resume().catch(() => {}); };
