@@ -1,5 +1,5 @@
 import * as THREE from 'three';
-import { mapleRadii, variantsPerRadius } from './maple-library.js';
+import { mapleKey, mapleRadii, variantsPerRadius } from './maple-library.js';
 import { attachGame } from './main.js';
 import { tiles, soften } from './surface.js';
 import { blow, stepWind, wind } from './wind.js';
@@ -119,6 +119,10 @@ export async function startFallStand({ engineering = false } = {}) {
       view.pitch = value === 'under' ? -1.28 : 0.12;
     };
   }
+  if (engineering) {
+    const { loadCrownSample, groupedTreeCrown } = await import('./crown-study.js');
+    drawCrowns = await groupedTreeCrown(await loadCrownSample(mapleKey(radius, supportFixture ? 0 : seed)));
+  }
   const view = { yaw: 0.12, pitch: 0.12, dist: 22.2, focus: new THREE.Vector3(0, 4.35, 0) };
   const target = view.focus.clone(), direction = new THREE.Vector3(1, 0, 0), fixtureDirection = new THREE.Vector3();
   let stage = 'ready', afterHit = -1, follow = 0, samples = null, maxBodies = 0, seeFall = false, broken = 0;
@@ -184,6 +188,7 @@ export async function startFallStand({ engineering = false } = {}) {
     blow(0.3, compareCrowns ? 0.1 : 0, 0.8);
     wind.time = 0;
     await game.regrow(() => (supportFixture ? 0 : seed / 2 ** 32));
+    if (drawCrowns) drawCrowns(study.limbs(), wind.time, compareCrowns ? study.trunkBark() : undefined);
 
     if (supportFixture) {
       const [falling, neighbor] = game.probe().trees;
@@ -302,7 +307,8 @@ export async function startFallStand({ engineering = false } = {}) {
     const begin = performance.now();
     stepWind(dt);
     game.tick(now, dt);
-    if (drawCrowns) drawCrowns(study.limbs(),stage === 'down' ? wind.time*.14 : wind.time, study.trunkBark());
+    if (drawCrowns) drawCrowns(study.limbs(),stage === 'down' ? wind.time*.14 : wind.time,
+      compareCrowns ? study.trunkBark() : undefined);
     const cost = performance.now() - begin;
     if (seeFall) { seeFall = false; observe(); }
     if (bench && game.active && stage === 'ready') bench.tick(dt);

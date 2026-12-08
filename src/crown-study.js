@@ -156,18 +156,21 @@ export function makeGroupedBatch(sources, geometry, material, depthMaterial) {
   return batch;
 }
 
-export async function crownStudy(fixedMode,sample,axisPlacements) {
+export async function crownStudy(fixedMode,sample,axisPlacements,{groupedTree = false} = {}) {
   const yard = Boolean(axisPlacements);
+  if (groupedTree && (yard || fixedMode !== 'grouped')) {
+    throw new Error('crownStudy: художественная крона дерева требует grouped без контекста двора');
+  }
   sample ??= await loadCrownSample('12-0');
   const base = new URL('../assets/crown-study/', import.meta.url);
   const {fragments,placements} = sample;
   let models = [];
-  if (!yard) {
+  if (!yard && !groupedTree) {
     const response = await fetch(new URL('painted-models.json',base));
     if (!response.ok) throw new Error('Не загрузились модели побегов');
     models = await response.json();
   }
-  const lightModels = !yard || fixedMode === 'trial'
+  const lightModels = (!yard && !groupedTree) || fixedMode === 'trial'
     ? await (await fetch(new URL('painted-light.json?v=maple-palettes',base))).json()
     : [];
   const buildModels = models => models.map(model => {
@@ -181,7 +184,7 @@ export async function crownStudy(fixedMode,sample,axisPlacements) {
     return geometry;
   });
   const shoots = { painted:buildModels(models), light:buildModels(lightModels) };
-  if (!fixedMode || fixedMode === 'grouped') {
+  if (groupedTree || !fixedMode || fixedMode === 'grouped') {
     const response = await fetch(new URL('folded.json',base));
     if (!response.ok) throw new Error('Не загрузились складки побега');
     shoots.folded = buildModels(await response.json());
@@ -189,12 +192,13 @@ export async function crownStudy(fixedMode,sample,axisPlacements) {
   const byAxis = Map.groupBy(placements,placement=>placement.axis);
   const clock = { value: 0 };
   const materials = {};
-  const styles = [...Object.keys(fragments)];
-  if (!yard || fixedMode === 'trial') styles.push('painted');
-  if (!fixedMode || fixedMode === 'grouped') styles.push('folded');
-  if (!fixedMode) styles.push('wash-green','wash-dry','wash-green-dry');
+  const styles = groupedTree ? ['folded'] : [...Object.keys(fragments)];
+  if (!groupedTree && (!yard || fixedMode === 'trial')) styles.push('painted');
+  if (!groupedTree && (!fixedMode || fixedMode === 'grouped')) styles.push('folded');
+  if (!groupedTree && !fixedMode) styles.push('wash-green','wash-dry','wash-green-dry');
   for (const style of styles) {
-    const texture = await new THREE.TextureLoader().loadAsync(new URL(style+'.webp',base).href);
+    const file = groupedTree && style === 'folded' ? 'folded-dust' : style;
+    const texture = await new THREE.TextureLoader().loadAsync(new URL(file+'.webp',base).href);
     texture.colorSpace = THREE.SRGBColorSpace;
     texture.anisotropy = 8;
     const material = new THREE.MeshLambertMaterial({map:texture, side:THREE.DoubleSide, alphaTest:.36,
@@ -325,6 +329,7 @@ export async function crownStudy(fixedMode,sample,axisPlacements) {
           }`);
       };
     }
+
     let request = 0;
     async function showPaint() {
       const current = ++request;
@@ -479,4 +484,8 @@ export async function crownStudy(fixedMode,sample,axisPlacements) {
       status.textContent = 'Листва · '+triangles.toLocaleString('ru')+' треугольников';
     }
   };
+}
+
+export function groupedTreeCrown(sample) {
+  return crownStudy('grouped',sample,undefined,{groupedTree:true});
 }
