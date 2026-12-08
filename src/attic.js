@@ -163,7 +163,7 @@ function triangle(target, vertices, want) {
 // (на них лежит крыша), low — верх фасада во всю ширину (у высокого сруба ниже front: выше только углы),
 // plinth — верх цоколя, r — радиус бревна (насколько стена выступает от оси), reach — докуда от середины
 // дома торчат остатки брёвен фасада за углом.
-export function buildBoards(plan, { front, low, side, plinth, r, reach }) {
+export function buildBoards(plan, { front, low, side, plinth, r, reach, Smoke }) {
   const { seed, w, d, pitch, openings, roof: cover, carving } = plan;
   const rnd = generator(seed + 2);
   const tan = Math.tan(pitch), hx = w / 2 + r;
@@ -245,7 +245,7 @@ export function buildBoards(plan, { front, low, side, plinth, r, reach }) {
     trims: Object.fromEntries([['left', -1], ['right', 1]].map(([wall, face]) => [face, Math.max(...openings
       .filter((o) => o.wall === wall && o.kind === 'window').map((o) => plinth + o.top + TRIM_ABOVE))])),
   }));
-  if (plan.parts.has('chimney')) extras.push(buildChimney(shape, top));
+  if (plan.parts.has('chimney')) extras.push(buildChimney(shape, top, Smoke));
   if (cover !== 'tes') extras.push(buildCover(cover, shape, top));
 
   // Отлив: короткие доски поперёк стены над цоколем, с уклоном наружу, торцами к улице. Под дверью его нет.

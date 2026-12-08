@@ -2,7 +2,6 @@ import * as THREE from 'three';
 import { soften } from './surface.js';
 import { KIT, atlas, cell, strip } from './kit.js';
 import { Faces } from './window.js';
-import { Smoke } from './smoke.js';
 
 // Кровля поверх тёса (тёс остаётся обрешёткой: его видно снизу под свесом и с торцов) и печная труба.
 // Кровли — наборы Никиты с общими краями, плитки перемешаны по клеткам, как земля:
@@ -106,8 +105,8 @@ export function buildCover(kind, { ridge, pitch, length, zEnd, sides = [-1, 1] }
   return group;
 }
 
-// Печная труба на одном из скатов крыши ridge/pitch, у конька, с дымом; zEnd — полудлина крыши.
-export function buildChimney({ ridge, pitch, zEnd }, rnd) {
+// Печная труба на одном из скатов крыши ridge/pitch, у конька; zEnd — полудлина крыши.
+export function buildChimney({ ridge, pitch, zEnd }, rnd, Smoke) {
   const { size: [wx, wz], above, cap, brick, soot } = CHIMNEY;
   const cx = (rnd() < 0.5 ? -1 : 1) * (0.35 + 0.5 * rnd()), cz = (rnd() - 0.5) * zEnd * 0.8;
   const top = ridge + above, neck = top - cap.height;
@@ -140,5 +139,7 @@ export function buildChimney({ ridge, pitch, zEnd }, rnd) {
   flue.face([[cx - hx, neck, cz - hz], [cx + hx, neck, cz - hz], [cx + hx, neck, cz + hz], [cx - hx, neck, cz + hz]], [0, -1, 0]);
   const sootMesh = sootFaces.mesh(sootMaterial);
   sootMesh.castShadow = false;
-  return new THREE.Group().add(bricks.mesh(chimneyBrick), flue.mesh(flueMaterial), sootMesh, new Smoke(new THREE.Vector3(cx, top, cz), rnd));
+  const chimney = new THREE.Group().add(bricks.mesh(chimneyBrick), flue.mesh(flueMaterial), sootMesh);
+  if (Smoke) chimney.add(new Smoke(new THREE.Vector3(cx, top, cz), rnd));
+  return chimney;
 }

@@ -59,13 +59,14 @@ export async function startFallStand({ engineering = false } = {}) {
   if (compareCrowns) {
     const [{planHouse,buildHouse},{makeWorld,RINGS},{driftClouds}] = await Promise.all([
       import('./house.js'),import('./world.js'),import('./sky.js')]);
+    const Smoke = engineering ? undefined : (await import('./smoke.js')).Smoke;
     camera.far = 400;
     renderer.toneMapping = THREE.ACESFilmicToneMapping;
     const world = await makeWorld(renderer,scene,[RINGS.far],{raysEnabled:false});
     driftClouds(0);
     world.light(camera);
     addLawn(scene,2*RINGS.far[1]);
-    const house = buildHouse(planHouse(1,{doorWall:'right'}));
+    const house = buildHouse(planHouse(1,{doorWall:'right'}), { Smoke });
     house.position.set(5,0,-11);
     house.rotation.y = -.35;
     scene.add(house);

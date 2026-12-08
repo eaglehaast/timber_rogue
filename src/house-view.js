@@ -27,6 +27,7 @@ import { EYE, forwardOf } from './player.js';
 import { PHONE, mode, NO_GRASS } from './device.js';
 import { attachGame, MAPLES, mapleYard } from './main.js';
 import { createWoodyard, PAVING_HALF, yardPavingContains, yardPavingOutline } from './campfire.js';
+import { Smoke } from './smoke.js';
 import { fitPavingCenter, fitTreePlots } from './route.js';
 import { planPaths } from './paths.js';
 import { performanceMonitor as perf } from './performance.js';
@@ -87,7 +88,7 @@ async function rebuild(seed) {
     for (const part of [house, yard]) part.traverse((o) => o.geometry?.dispose());
   }
   const plan = planHouse(seed, { doorWall: 'right' }), rnd = generator(seed + 13);
-  house = perf.measure('house', () => buildHouse(plan));
+  house = perf.measure('house', () => buildHouse(plan, { Smoke }));
   const front = PALISADE[0] + rnd() * (PALISADE[1] - PALISADE[0]);
   const door = 1;
   const at = { x: GATES.at - door * (plan.w / 2 + ASIDE), z: YARD.d / 2 - front - plan.d / 2 };
