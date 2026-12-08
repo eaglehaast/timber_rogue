@@ -47,7 +47,7 @@ if (PHONE && mode !== 'game' && mode !== 'engineering') {
       for (const id of Object.keys(hud.base.elements)) hud.apply(hud.base, id);
       if (mode === 'fly') {
         document.title = 'Летающая камера · Timber Rogue';
-        Object.assign(document.querySelector('#back'), { href: './#stands', textContent: '← Стенды' });
+        Object.assign(document.querySelector('#back'), { href: './stands.html#stands', textContent: '← Стенды' });
         document.querySelector('#scene').setAttribute('aria-label', 'Облёт двора');
       }
       loading.firstElementChild.textContent = 'Загружаем двор…';

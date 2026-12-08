@@ -4,7 +4,7 @@
 
 ## Устройство
 - Сборки нет. Three.js лежит в `vendor/`, игра состоит из обычных ES-модулей в `src/`. Запуск: `npx http-server .` (с `file://` модули не грузятся).
-- Входные страницы: `index.html` (меню), `game.html`, `house.html` (облёт), `saw-stand.html` (примерка пилы).
+- Входные страницы: `index.html` (переход в основную сцену), `stands.html` (меню стендов), `game.html`, `house.html` (облёт), `saw-stand.html` (примерка пилы).
 - Генераторы ассетов на Python лежат в `tools/`, результаты — в `assets/`.
 - Расстановка HUD хранится в `assets/hud/layout.json` в координатах поля 800 × 460.
 
