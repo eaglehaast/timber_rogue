@@ -95,10 +95,11 @@ function encode(data) {
 const directory = new URL('../assets/maples/', import.meta.url);
 await mkdir(directory, { recursive: true });
 const engineering = process.argv.slice(2);
-if (engineering.length && (engineering.length !== 1 || engineering[0] !== '--engineering-12-0'))
+if (engineering.length && (engineering.length !== 1 || !['--engineering-12-0', '--engineering-12-2'].includes(engineering[0])))
   throw new Error('Неизвестные параметры bake-maples: ' + engineering.join(' '));
+const engineeringVariant = engineering[0] === '--engineering-12-2' ? 2 : 0;
 for (const cm of engineering.length ? [12] : mapleRadii) {
-  for (let variant = 0; variant < (engineering.length ? 1 : variantsPerRadius); variant++) {
+  for (const variant of engineering.length ? [engineeringVariant] : Array.from({ length: variantsPerRadius }, (_, i) => i)) {
     const data = bake(cm, variant);
     if (engineering.length) {
       data.version = 2;
