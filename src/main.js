@@ -242,7 +242,7 @@ let planting = 0;
 async function regrow(rnd = Math.random, progress) {
   const request = ++planting;
   const seeds = plots.map((_,slot) => mixedPlanting ? Math.floor(slot/mapleRadii.length)%variantsPerRadius : (rnd() * 2 ** 32) >>> 0);
-  const resources = await Promise.all(plots.map((plot, slot) => loadMaple(plot.r, seeds[slot])));
+  const resources = await Promise.all(plots.map((plot, slot) => loadMaple(plot.r, seeds[slot], engineeringEnabled)));
   if (yardCrowns) await Promise.all(resources.map((resource,slot) =>
     yardCrowns.prepare(resource,mapleKey(plots[slot].r,seeds[slot]))));
   if (request !== planting) return;
@@ -333,11 +333,13 @@ function newRound(slot, treeSeed, resource) {
   // Склейка нетронутого клёна (still-maple.js): кора остаётся на дереве, дальняя листва входит в общую сетку.
   const limbs = limbsOf(round);
   round.dressing = new Map(limbs.map((l) => [l, l.meshes[0]]));
-  round.stillLeafSource = limbs[0].meshes[1].material;
-  round.spread = Math.max(...limbs.map((l) => {
-    const { center, radius } = l.meshes[1].geometry.boundingSphere ?? (l.meshes[1].geometry.computeBoundingSphere(), l.meshes[1].geometry.boundingSphere);
-    return Math.hypot(center.x, center.z) + radius;
-  }));
+  if (!engineeringEnabled) {
+    round.stillLeafSource = limbs[0].meshes[1].material;
+    round.spread = Math.max(...limbs.map((l) => {
+      const { center, radius } = l.meshes[1].geometry.boundingSphere ?? (l.meshes[1].geometry.computeBoundingSphere(), l.meshes[1].geometry.boundingSphere);
+      return Math.hypot(center.x, center.z) + radius;
+    }));
+  }
   round.still = null;
   if (!engineeringEnabled && !fallStand?.compareCrowns && !yardCrowns) glue(round);
 

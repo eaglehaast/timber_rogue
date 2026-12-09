@@ -458,7 +458,9 @@ export async function crownStudy(fixedMode,sample,axisPlacements,{groupedTree = 
     let triangles = 0;
     for (const limb of limbs) {
       if (painting || !fixedMode) applyBark(limb);
-      const original = limb.meshes[1];
+      const leaf = limb.meshes[1];
+      const original = leaf ?? (groupedTree ? limb.meshes[0] : undefined);
+      if (!original) throw new Error('crownStudy: у ветви отсутствует сетка листвы');
       seen.add(original);
       let entry = live.get(original);
       if (!entry || entry.mode !== mode) {
@@ -471,7 +473,7 @@ export async function crownStudy(fixedMode,sample,axisPlacements,{groupedTree = 
         entry = {art,mode};
         live.set(original,entry);
       }
-      original.visible = !entry.art;
+      if (leaf) leaf.visible = !entry.art;
       if (usesFarGrouped) entry.art.visible = !groupedContext.far.has(original);
       triangles += entry.art?.isGroup ? entry.art.children.reduce((sum,batch)=>sum+batch.count*batch.geometry.index.count/3,0) : (entry.art ?? original).geometry.index.count/3;
     }
