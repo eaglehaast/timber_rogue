@@ -1,6 +1,6 @@
 import * as THREE from 'three';
 import { readTrunkShape } from './trunk.js';
-import { trunkProfile, leafMaterial } from './maple.js';
+import { trunkProfile, getLeafMaterial } from './maple.js';
 import { Limb } from './limbs.js';
 import { shareGeometry } from './shared-geometry.js';
 
@@ -11,7 +11,7 @@ const radiusClass = radius => mapleRadii.reduce((near, cm) =>
   Math.abs(radius * 100 - cm) < Math.abs(radius * 100 - near) ? cm : near);
 const types = { Float32Array, Float64Array, Uint16Array, Uint32Array };
 
-export function decodeMaple(buffer) {
+export function decodeMaple(buffer, legacyLeaves) {
   const headerSize = new DataView(buffer).getUint32(0, true);
   const start = Math.ceil((4 + headerSize) / 8) * 8;
   const header = new TextDecoder().decode(new Uint8Array(buffer, 4, headerSize));
@@ -26,6 +26,10 @@ export function decodeMaple(buffer) {
   if (data.still.length !== geometryCount || data.stems.some(stem =>
     [stem.crown, ...stem.lows.map(low => low.limb)].some(limb => limb.geometry.length !== geometryCount)))
     throw new Error('Несовместимая геометрия клёна версии ' + data.version);
+  if (legacyLeaves === true && geometryCount !== 2)
+    throw new Error('decodeMaple: в модели отсутствует геометрия старой листвы');
+  const keepLeaves = legacyLeaves ?? geometryCount === 2;
+  const readGeometry = source => (keepLeaves ? source : source.slice(0, 1)).map(geometry);
   const shape = readTrunkShape(data.trunk);
   const axes = data.axes.map(({ points, ...axis }) => {
     const samples = [];
@@ -58,20 +62,23 @@ export function decodeMaple(buffer) {
       cards.push({ axis: axes[values[offset]], s: values[offset + 1], cell: values[offset + 2],
         h: values[offset + 3], mass: values[offset + 4], at: vec(5), up: vec(8), face: vec(11), center: vec(14) });
     }
-    return { ...limb, cards, geometry: limb.geometry.map(geometry),
+    return { ...limb, cards, geometry: readGeometry(limb.geometry),
       tails: new Map(limb.tails.map(([id, tail]) => [axes[id], tail])) };
   };
   const stems = data.stems.map(stem => ({ ...stem, crown: readLimb(stem.crown),
     lows: stem.lows.map(low => ({ ...low, limb: readLimb(low.limb) })) }));
   return { shape, skeleton: { axes, trunk: axes[0], zone: mapleZone }, stems,
-    plain: { stems: data.plain.stems, geometry: geometry(data.plain.geometry) }, still: data.still.map(geometry) };
+    plain: { stems: data.plain.stems, geometry: geometry(data.plain.geometry) }, still: readGeometry(data.still) };
 }
 
-export function plantLimb(resource, skin, stem) {
-  const limb = new Limb(resource.parts, resource.cards, { skin, cloud: resource.cloud, zone: mapleZone });
+export function plantLimb(resource, skin, stem, legacyLeaves = resource.geometry.length === 2) {
+  const limb = new Limb(resource.parts, resource.cards, { skin, cloud: resource.cloud, zone: mapleZone, legacyLeaves });
   Object.assign(limb, { stem, weight: resource.weight, shape: resource.shape, tails: resource.tails });
   limb.meshes = [new THREE.Mesh(resource.geometry[0], skin)];
-  if (resource.geometry.length === 2) limb.meshes.push(new THREE.Mesh(resource.geometry[1], leafMaterial));
+  if (legacyLeaves) {
+    if (resource.geometry.length !== 2) throw new Error('plantLimb: отсутствует сетка старой листвы');
+    limb.meshes.push(new THREE.Mesh(resource.geometry[1], getLeafMaterial()));
+  }
   limb.group.add(...limb.meshes);
   return limb;
 }
@@ -80,17 +87,18 @@ const resources = new Map();
 
 export const mapleKey = (radius, seed) => radiusClass(radius) + '-' + (seed % variantsPerRadius);
 
-export function loadMaple(radius, seed, engineering = false) {
+export function loadMaple(radius, seed, engineering = false, legacyLeaves) {
   const sample = mapleKey(radius,seed);
   const key = engineering && sample === '12-0' ? sample + '-engineering' : sample;
-  if (!resources.has(key)) {
+  const resourceKey = key + ':' + legacyLeaves;
+  if (!resources.has(resourceKey)) {
     const load = async () => {
       const response = await fetch(new URL('../assets/maples/' + key + '.bin.gz', import.meta.url));
       if (!response.ok) throw new Error('Не удалось загрузить клён ' + key + ' (' + response.status + ')');
       const stream = response.body.pipeThrough(new DecompressionStream('gzip'));
-      return decodeMaple(await new Response(stream).arrayBuffer());
+      return decodeMaple(await new Response(stream).arrayBuffer(), legacyLeaves);
     };
-    resources.set(key, load().catch(error => { resources.delete(key); throw error; }));
+    resources.set(resourceKey, load().catch(error => { resources.delete(resourceKey); throw error; }));
   }
-  return resources.get(key);
+  return resources.get(resourceKey);
 }

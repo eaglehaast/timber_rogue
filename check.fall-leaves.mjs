@@ -29,7 +29,8 @@ globalThis.fetch = async url => ({
 
 const { groupedTreeCrown } = await import('./src/crown-study.js');
 const { makeFallLeaves } = await import('./src/fall-leaves.js');
-const { leafAtlas } = await import('./src/maple.js');
+const { leafAtlas, loadLeafAtlas } = await import('./src/maple.js');
+await loadLeafAtlas();
 const crown = await groupedTreeCrown({ fragments: {}, placements: [] });
 assert.equal(crown.fallLeavesTexture, crownTexture);
 

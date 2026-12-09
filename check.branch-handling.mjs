@@ -19,7 +19,7 @@ globalThis.document = {
 };
 Object.defineProperty(globalThis, 'navigator', { value: { userAgent: 'node', maxTouchPoints: 0 }, configurable: true });
 globalThis.matchMedia = () => ({ matches: true });
-globalThis.fetch = async file => ({ json: async () => JSON.parse(await readFile(file)) });
+globalThis.fetch = async file => ({ ok: true, json: async () => JSON.parse(await readFile(file)) });
 
 const [{ AUTO_BREAK_MIN_LENGTH, Limb, detachedAxisLength }, { Body }, { decodeMaple, plantLimb }, { classifyLimbBody, dragBranch }, { createWoodyard }] =
   await Promise.all([
@@ -29,6 +29,7 @@ const [{ AUTO_BREAK_MIN_LENGTH, Limb, detachedAxisLength }, { Body }, { decodeMa
     import('./src/wood-handling.js'),
     import('./src/campfire.js'),
   ]);
+await (await import('./src/maple.js')).loadLeafAtlas();
 
 const mainAxis = {}, childAxis = {};
 const boundary = { parts: [

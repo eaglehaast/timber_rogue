@@ -4,7 +4,7 @@ import { gzipSync } from 'node:zlib';
 globalThis.location = { search: '' };
 globalThis.matchMedia = () => ({ matches: true });
 globalThis.document = { createElementNS: () => ({ addEventListener() {}, removeEventListener() {} }) };
-globalThis.fetch = async file => ({ json: async () => JSON.parse(await readFile(new URL('../' + file, import.meta.url))) });
+globalThis.fetch = async file => ({ ok: true, json: async () => JSON.parse(await readFile(new URL('../' + file, import.meta.url))) });
 
 const { seed, random } = await import('../src/random.js');
 const { trunkData, preparePlain } = await import('./prepare-trunk.mjs');

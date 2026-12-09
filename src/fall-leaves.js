@@ -8,12 +8,13 @@ const COLORS = [0xb5c58a, 0xf5d894, 0xdebd72, 0xf1e5ad, 0xc6d691];
 export function makeFallLeaves(scene, artisticTexture) {
   const shape = new THREE.PlaneGeometry(1, 1);
   const artistic = artisticTexture !== undefined;
-  const uv = shape.attributes.uv, [cols, rows] = leafAtlas.grid;
+  const uv = shape.attributes.uv;
   for (let i = 0; i < uv.count; i++) {
     if (artistic) {
       // Отдельный верхний лист на рисунке folded-dust, без соседних листьев.
       uv.setXY(i, (235 + uv.getX(i) * 150) / 1024, (805 + uv.getY(i) * 214) / 1024);
     } else {
+      const [cols, rows] = leafAtlas.grid;
       uv.setXY(i, (1 + uv.getX(i)) / cols, (rows - 1 + uv.getY(i)) / rows);
     }
   }

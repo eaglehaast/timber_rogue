@@ -392,7 +392,7 @@ if (canopy !== null && !['stock', 'paper', 'grouped'].includes(canopy))
 const crowns = canopy === 'paper' || canopy === 'grouped'
   ? await (await import('./crown-study.js')).mixedYardCrowns(canopy === 'paper' ? 'trial' : 'grouped')
   : null;
-const game = attachGame({ crowns, scene, camera, ground, groundNormal, walkable, createWoodyard, treePlots,
+const game = await attachGame({ crowns, scene, camera, ground, groundNormal, walkable, createWoodyard, treePlots,
   cameraObstacles: () => cameraBuildings });
 // Точка появления — у фактических ворот забора; её задаёт rebuild() после каждого нового участка.
 let spawnPoint = null;
