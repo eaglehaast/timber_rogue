@@ -159,7 +159,7 @@ export function blind(plan, wall, clear) {
 
 // Дом по плану: сруб (бок и торцы брёвен — две группы граней со своими материалами), цоколь,
 // а над срубом и у цоколя — дощатые части (attic.js).
-export function buildHouse(plan, { logs = materials, logDetail } = {}) {
+export function buildHouse(plan, { logs = materials, logDetail, Smoke } = {}) {
   const { seed, w, d, courses, openings } = plan;
   const rnd = generator(seed + 1);
   const parts = { pos: [], normal: [], uv: [], side: [], end: [] };
@@ -217,7 +217,7 @@ export function buildHouse(plan, { logs = materials, logDetail } = {}) {
 
   const plinth = plan.plinthHeight ?? PLINTH;
   const top = PLINTH + 2 * R + (courses - 1) * COURSE; // верх боковых стен; фасадные ниже на полбревна
-  const boards = buildBoards(plan, { front: top - COURSE / 2, low: top - COURSE / 2 - plan.knee * COURSE, side: top, plinth, r: R, reach: w / 2 + OVERHANG });
+  const boards = buildBoards(plan, { front: top - COURSE / 2, low: top - COURSE / 2 - plan.knee * COURSE, side: top, plinth, r: R, reach: w / 2 + OVERHANG, Smoke });
   // Наличник — пластина чуть впереди самых толстых брёвен (радиус до 1,08 R и неровность обвода до 4 %).
   const windows = buildWindows(plan, walls, { base: PLINTH, out: 1.13 * R + 0.005 });
   const door = openings.find((o) => o.kind === 'door');

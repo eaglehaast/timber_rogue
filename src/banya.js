@@ -1,5 +1,6 @@
 import * as THREE from 'three';
 import { planHouse, buildHouse, buildLogSegment, R, COURSE, PLINTH, logMaterials } from './house.js';
+import { Smoke } from './smoke.js';
 import { PANE, LINING } from './window.js';
 import { buildDoor, buildPorch, buildRailSegments, porchReach } from './porch.js';
 import { Planks, boardMaterials, TONES, buildRoofExtension } from './attic.js';
@@ -57,7 +58,7 @@ export function planYardBanya(seed, x, z, toward) {
 // На соседском участке тот же сруб стоит на суше, у двери обычные ступени.
 export function buildYardBanya({ seed, x, z, angle }) {
   const plan = cabinPlan(seed);
-  const group = buildHouse(plan, { logs: BANYA_LOGS, logDetail: { step: 0.54, sides: 12 } });
+  const group = buildHouse(plan, { logs: BANYA_LOGS, logDetail: { step: 0.54, sides: 12 }, Smoke });
   const door = plan.openings[0];
   group.add(buildPorch(seed + 211, door, { along: 'x', at: -D / 2 }, { base: PLINTH, face: R, tambour: false }));
   group.position.set(x, height(x, z), z);
@@ -70,7 +71,7 @@ export function buildBanya(site, river, power, house) {
   const { seed, x, z, angle } = site, rnd = generator(seed + 211);
   const base = height(x, z);
   const plan = cabinPlan(seed), door = plan.openings[0];
-  const group = buildHouse(plan, { logs: BANYA_LOGS });
+  const group = buildHouse(plan, { logs: BANYA_LOGS, Smoke });
   group.position.set(x, base, z);
   group.rotation.y = angle;
   const localToWorld = (lx, lz) => new THREE.Vector2(x + Math.cos(angle) * lx + Math.sin(angle) * lz,

@@ -2,6 +2,7 @@ import * as THREE from 'three';
 import { buildYardBanya, planYardBanya } from './banya.js';
 import { makeNeighborFence, GATES, WICKET, YARD } from './fence.js';
 import { buildHouse, logMaterials, planHouse, PLINTH, R } from './house.js';
+import { Smoke } from './smoke.js';
 import { buildOuthouse, outhouseShoreLimit, planOuthouse } from './outhouse.js';
 import { porchReach } from './porch.js';
 import { generator } from './random.js';
@@ -26,7 +27,7 @@ export function planNeighborYards(seed, river) {
     const neighborSeed = seed + 3013 + 7919 * index;
     const rnd = generator(neighborSeed + 21);
     const plan = planHouse(neighborSeed, { doorWall: sign < 0 ? 'right' : 'left' });
-    const house = buildHouse(plan, { logs, logDetail: { step: 0.54, sides: 12 } });
+    const house = buildHouse(plan, { logs, logDetail: { step: 0.54, sides: 12 }, Smoke });
     const front = YARD.d / 2;
     const x = sign * (YARD.w / 2 + 11.6 + rnd() * 1.6);
     const z = front - (index ? 5.9 : 4.7) - rnd() * 0.8 - plan.d / 2;
