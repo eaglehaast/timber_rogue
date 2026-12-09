@@ -6,7 +6,7 @@ import { showAction } from './hud-layout.js';
 import * as THREE from 'three';
 import { TrunkVoxels, PlainTrunk, VOXEL, dressWood } from './trunk.js';
 import { hitLog, LogCut } from './log-cut.js';
-import { section, leaning, kerfGap, torn, slope, FRICTION, SLIDING } from './physics.js';
+import { section, leaning, fallDirection, kerfGap, torn, slope, FRICTION, SLIDING } from './physics.js';
 import { EYE, MOUSE, FOV_MIN, FOV_MAX, PITCH_LIMIT, fieldOfView, makePlayer, forwardOf, turnHead, walkInput, walkSpeed, stepEyes, eyeCamera, bindStick } from './player.js';
 import { mode as screenMode, PHONE } from './device.js';
 import { makeSaw, dressSaw, lamp, runChain, PACKS, BAR_W } from './saw.js';
@@ -1480,7 +1480,7 @@ function startFall(lean, hinge) {
   pivot.position.copy(lean.u).multiplyScalar(lean.p).setY(h);
   round.root.add(pivot);
   pivot.attach(round.upper);
-  round.fall = { pivot, u: lean.u.clone(), angle: 0, len: TREE_H - h };
+  round.fall = { pivot, u: fallDirection(lean), angle: 0, len: TREE_H - h };
   const fallingTree = round;
   round.fall.motion = animateFall(round, round.fall, {
     floor: ground, query: fallStand?.query, supports: bounds => supportCapsules(fallingTree, bounds), effects: fallLeaves,
