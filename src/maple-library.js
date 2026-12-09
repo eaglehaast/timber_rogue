@@ -89,7 +89,7 @@ export const mapleKey = (radius, seed) => radiusClass(radius) + '-' + (seed % va
 
 export function loadMaple(radius, seed, engineering = false, legacyLeaves) {
   const sample = mapleKey(radius,seed);
-  const key = engineering && sample === '12-0' ? sample + '-engineering' : sample;
+  const key = engineering && ['12-0', '12-2', '20-0'].includes(sample) ? sample + '-engineering' : sample;
   const resourceKey = key + ':' + legacyLeaves;
   if (!resources.has(resourceKey)) {
     const load = async () => {

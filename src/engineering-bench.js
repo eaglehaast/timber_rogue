@@ -4,6 +4,7 @@ import { pointKeys, stepAngle } from './engineering-input.js';
 import { pointAt, girth } from './maple.js';
 import { crownEnvelope, paintDrawing, drawPlan, drawSection } from './engineering-drawing.js';
 import { fallDirection } from './physics.js';
+import { engineeringMassShadow } from './engineering-mass-shadow.js';
 
 const $ = name => document.getElementById('eng-' + name);
 const heights = ringHeights();
@@ -111,7 +112,7 @@ function makeSector() {
 }
 
 export function engineeringBench({game,camera,canvas,scene,reset}) {
-  const grid=makeGrid(), sector=makeSector(), history=new Map(), drawing=$('drawing'), pin=$('pin');
+  const grid=makeGrid(), sector=makeSector(), shadow=engineeringMassShadow(scene), history=new Map(), drawing=$('drawing'), pin=$('pin');
   scene.add(grid.group,sector.group);
   const stand=document.getElementById('engineering-stand');
   let tree, envelope, bodyMask, stations=[], station, row, side, point, tilt=0;
@@ -271,19 +272,22 @@ export function engineeringBench({game,camera,canvas,scene,reset}) {
   addEventListener('blur',stop); document.addEventListener('visibilitychange',()=>{if(document.hidden)stop();});
   function start() {
     tree=state().trees[0]; phase='survey'; history.clear(); point=orbit=null; bodyMask=null;
+    shadow.update(tree);
     game.enter({x:tree.base.x,z:tree.base.z+4.4},0,document.body.classList.contains('touch'),false);
     game.setEngineeringCrouch(false);game.setEngineeringPose(state().player.pos,0,.12);
     status('Осмотр дерева','Подойди к дереву или нажми «Подойти к стволу»');
     $('message').textContent=''; sector.group.visible=true;sync();read(true);
   }
   function finish(title) {
-    phase='done';stop();look=point=orbit=null;sector.group.visible=false;sync();status(title,'');
+    phase='done';stop();look=point=orbit=null;sector.group.visible=false;shadow.hide();sync();status(title,'');
     $('message').textContent='Сбрось стенд, чтобы повторить опыт.';if(forecast) read(true);
   }
   function read(force=false) {
     const {saw,player}=state();
     if(bodyMask!==tree.body) {envelope=crownEnvelope(tree);bodyMask=tree.body;}
-    const direction=tree.lean?fallDirection(tree.lean):tree.com.clone().add(tree.sway).setY(0).normalize();
+    const direction=tree.lean
+      ? tree.lean.balanced ? tree.lean.u.clone() : fallDirection(tree.lean)
+      : tree.com.clone().add(tree.sway).setY(0).normalize();
     const reach=Math.max(.1,envelope.height-(tree.voxels.cutHigh>=0 ? (tree.voxels.middle+.5)*.01 : station?.kind==='branch'?0:point?.y??0));
     forecast={dir:direction,reach,half:Math.atan2(envelope.spread,reach)};
     if(phase!=='done')sector.update(tree,forecast);
@@ -303,6 +307,7 @@ export function engineeringBench({game,camera,canvas,scene,reset}) {
     }
   }
   function tick(dt) {
+    shadow.update(tree);
     const {player}=state();
     if(phase==='survey' && Math.hypot(player.pos.x-tree.base.x,player.pos.z-tree.base.z)<1.76) approach();
     if(phase==='work'&&!state().saw) {leave('Участок отделился.');bodyMask=null;return;}

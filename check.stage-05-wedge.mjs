@@ -11,11 +11,16 @@ globalThis.fetch = async file => ({ json: async () => JSON.parse(await readFile(
 
 const { decodeMaple, mapleZone } = await import('./src/maple-library.js');
 const { TrunkVoxels } = await import('./src/trunk.js');
+const { DENSITY } = await import('./src/maple.js');
 const { LogCut } = await import('./src/log-cut.js');
 const { section, leaning, torn } = await import('./src/physics.js');
 const { Kerf } = await import('./src/limbs.js');
 const bytes = gunzipSync(await readFile('assets/maples/12-1.bin.gz'));
 const maple = decodeMaple(bytes.buffer.slice(bytes.byteOffset, bytes.byteOffset + bytes.byteLength));
+const weightFor = (sample, voxels) => 9.81 * (
+  sample.stems.reduce((mass, s, i) => mass + ((voxels.body & (1 << i)) ? s.weight.mass : 0), 0)
+  + DENSITY * voxels.measure(voxels.body, voxels.middle).volume
+);
 const trunk = new TrunkVoxels(maple.shape, mapleZone, []);
 trunk.standing = true;
 trunk.remesh();
@@ -135,7 +140,7 @@ fork.carve(crosscut, 0, 0.16, 0.25);
 fork.body = fork.cutStems(3);
 assert.equal(fork.body, 1);
 const sec = section(fork);
-const lean = leaning(sec, stem.clone().addScaledVector(away, 0.3), fork.radius);
+const lean = leaning(sec, stem.clone().addScaledVector(away, 0.3), weightFor(maple, fork));
 assert.ok(lean.load >= 1);
 assert.ok(sec.intact.length > 0);
 const tear = torn(sec, lean);
@@ -197,7 +202,7 @@ thick.carve({
 thick.body = thick.cutStems(3);
 assert.equal(thick.body, 1);
 const thickSection = section(thick);
-const thickLean = leaning(thickSection, thickStem.clone().addScaledVector(thickAway, -0.5), thick.radius);
+const thickLean = leaning(thickSection, thickStem.clone().addScaledVector(thickAway, -0.5), weightFor(thickMaple, thick));
 const thickTear = torn(thickSection, thickLean);
 assert.ok(thickLean.load >= 1 && thickTear.split > 0.05 && thickTear.fibres.length > 0);
 const thickTongue = new Set(thickTear.fibres.map(({ col }) => col));

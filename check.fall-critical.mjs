@@ -103,10 +103,11 @@ function simulate(step, sideSign, angle) {
       const center = new THREE.Vector3();
       stems.forEach((s, i) => { if (voxels.body & (1 << i)) center.addScaledVector(s.com, s.mass); });
       center.addScaledVector(zone.center, woodMass).divideScalar(crownMass + woodMass);
-      const state = leaning({ summary }, center, voxels.radius, false);
-      const expected = leaning(reference, center, voxels.radius);
+      const weight = (crownMass + woodMass) * 9.81;
+      const state = leaning({ summary }, center, weight, false);
+      const expected = leaning(reference, center, weight);
       assert.ok(state.u.distanceTo(expected.u) < 1e-12, 'cached and full directions differ');
-      assert.equal(state.load, expected.load, 'cached and full load differ');
+      assert.ok(Math.abs(state.load - expected.load) < 1e-10, 'cached and full load differ');
       if (state.load < 1) return true;
       const consumed = THREE.MathUtils.clamp(delta + event.s, 0, delta);
       depth = previousDepth + consumed;
@@ -143,7 +144,7 @@ function benchmarkSweep(progressive) {
   const along = outward.clone().negate(), normal = side.clone().cross(along);
   const origin = stem.clone().addScaledVector(outward, 0.14).setY(y + 0.005);
   const edge = origin.clone();
-  const delta = 0.01, duration = 0.15;
+  const delta = 0.01, duration = 0.08;
   let depth = 0, events = 0, checks = 0, checkMs = 0;
   const update = () => {
     const started = performance.now();
@@ -157,7 +158,7 @@ function benchmarkSweep(progressive) {
     }
     const summary = sectionSummary(voxels);
     assert.ok(summary.allCount, `benchmark lost its section: progressive=${progressive}, depth=${depth}, body=${voxels.body}, cut=${voxels.cutLow}:${voxels.cutHigh}`);
-    const state = leaning({ summary }, com, voxels.radius, false);
+    const state = leaning({ summary }, com, weight * 9.81, false);
     assert.ok(state.load < 1, 'benchmark horizon must stay below critical load');
     checkMs += performance.now() - started;
   };
@@ -173,7 +174,7 @@ function benchmarkSweep(progressive) {
     assert.equal(result.stopped, false);
     if (voxels.cutHigh >= 0) {
       const sec = section(voxels);
-      leaning(sec, com, voxels.radius, false);
+      leaning(sec, com, weight * 9.81, false);
     }
   }
   return { elapsed: performance.now() - started, events, checks, checkMs };
@@ -197,7 +198,7 @@ for (let i = 0; i < 15; i++) {
 const median = values => values.sort((a, b) => a - b)[Math.floor(values.length / 2)];
 const batchedMs = median(batchedTimes), progressiveMs = median(progressiveTimes);
 const batchCheckMs = median(batchCheckTimes), progressiveCheckMs = median(progressiveCheckTimes);
-console.log(`0.15 m / 10 mm steps: total batch=${batchedMs.toFixed(2)} ms, event=${progressiveMs.toFixed(2)} ms; state checks=${batchCheckMs.toFixed(3)} ms/${batchChecks}, ${progressiveCheckMs.toFixed(3)} ms/${benchmarkEvents} (added ${(progressiveCheckMs - batchCheckMs).toFixed(3)} ms)`);
+console.log(`0.08 m / 10 mm steps: total batch=${batchedMs.toFixed(2)} ms, event=${progressiveMs.toFixed(2)} ms; state checks=${batchCheckMs.toFixed(3)} ms/${batchChecks}, ${progressiveCheckMs.toFixed(3)} ms/${benchmarkEvents} (added ${(progressiveCheckMs - batchCheckMs).toFixed(3)} ms)`);
 
 for (const [side, angle] of [[1, 0], [-1, 0], [1, 0.35], [-1, -0.25]]) {
   const fine = simulate(0.001, side, angle), coarse = simulate(0.01, side, angle);

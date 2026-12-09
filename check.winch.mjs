@@ -44,8 +44,8 @@ assert.ok(Math.abs(offset.x * 10000 - winch.moment(pivot, axis)) < 1e-6, 'сме
 const fibre = (x, z, gap = 0) => ({ x, z, gap });
 const sec = { all: [fibre(-0.02, 0), fibre(0.02, 0), fibre(-0.06, 0, 1), fibre(0.06, 0, 1)] };
 sec.intact = sec.all.filter((f) => !f.gap);
-const original = leaning(sec, new THREE.Vector3(-0.1, 0, 0), 0.1);
-const pulled = leaning(sec, new THREE.Vector3(-0.1, 0, 0).add(offset), 0.1);
+const original = leaning(sec, new THREE.Vector3(-0.1, 0, 0), 10000);
+const pulled = leaning(sec, new THREE.Vector3(-0.1, 0, 0).add(offset), 10000);
 assert.ok(original.u.x < 0, 'без лебёдки дерево падает туда, куда клонится');
 assert.ok(pulled.u.x > 0, 'лебёдка уводит направление падения к колу');
 assert.equal(pegGroup.visible, true, 'после установки кола появляется видимый корпус лебёдки');

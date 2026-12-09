@@ -16,15 +16,15 @@ function section(intactXs) {
   const all = [-0.1, -0.05, 0.05, 0.1].map(x => fibre(x, intact.has(x) ? 0 : 1));
   return { all, intact: all.filter(f => !f.gap) };
 }
-const direction = (sec, x) => leaning(sec, new THREE.Vector3(x, 0, 0), 0.1).u.x;
+const direction = (sec, x) => leaning(sec, new THREE.Vector3(x, 0, 0), 981).u.x;
 
 const sameSide = section([0.05, 0.1]);
 assert.ok(direction(sameSide, 0.3) > 0, 'смещение массы сохраняет направление при сильном наклоне');
 assert.ok(direction(sameSide, 0.02) < 0, 'смещение остаточного сечения может изменить слабое направление массы');
 assert.ok(direction(section([-0.1, -0.05]), 0.02) > 0, 'смена стороны пропила меняет геометрический вклад');
-assert.ok(direction(section([0.1]), 0.03) > 0, 'уменьшение доли недопила ослабляет геометрический вклад');
+assert.ok(direction(section([0.1]), 0.03) < 0, 'масса слева от единственной опоры создаёт момент к −X');
 assert.ok(direction(sameSide, 0.02) < 0, 'повторный расчёт даёт то же направление без случайного шума');
-const shared = leaning(sameSide, new THREE.Vector3(0.02, 0, 0), 0.1);
+const shared = leaning(sameSide, new THREE.Vector3(0.02, 0, 0), 981);
 const forecastDirection = fallDirection(shared), startedDirection = fallDirection(shared);
 assert.deepEqual(forecastDirection.toArray(), shared.u.toArray());
 assert.deepEqual(startedDirection.toArray(), forecastDirection.toArray(), 'прогноз и начало падения получают один вектор');
@@ -45,7 +45,7 @@ function cut(sideSign, depth, angle) {
   voxels.carve({ origin, along, side, normal }, 0, depth, 0.25);
   voxels.body = voxels.cutStems(3);
   const sec = cutSection(voxels);
-  return { sec, lean: leaning(sec, stem.clone().addScaledVector(away, 0.02), voxels.radius) };
+  return { sec, lean: leaning(sec, stem.clone().addScaledVector(away, 0.02), 981) };
 }
 const shallow = cut(1, 0.1, 0);
 const deep = cut(1, 0.24, 0);

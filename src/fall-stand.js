@@ -84,7 +84,8 @@ export async function startFallStand({ engineering = false } = {}) {
   const query = new URLSearchParams(location.search);
   const supportFixture = query.has('support');
   let drawCrowns, sample;
-  let radius = .12, seed = Number(query.get('seed') ?? 27) >>> 0;
+  let radius = engineering && !supportFixture ? .20 : .12;
+  let seed = engineering && !supportFixture ? 27 : Number(query.get('seed') ?? 27) >>> 0;
   if (compareCrowns) {
     const picker = $('crown-sample');
     for (const cm of mapleRadii) for (let i=0;i<variantsPerRadius;i++) {
