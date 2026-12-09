@@ -173,7 +173,7 @@ export async function startFallStand({ engineering = false } = {}) {
       label.textContent = broken === null ? 'Ствол на земле' : 'Ствол на земле · отломилось ветвей: ' + broken;
     },
   };
-  const game = attachGame({ scene, camera, ground: floor, groundNormal: (x, z, out) => out.set(0, 1, 0),
+  const game = await attachGame({ scene, camera, ground: floor, groundNormal: (x, z, out) => out.set(0, 1, 0),
     walkable: (x, z) => Math.hypot(x, z) < 25 && !(houseBounds && x >= houseBounds.min.x && x <= houseBounds.max.x && z >= houseBounds.min.z && z <= houseBounds.max.z),
     treePlots: supportFixture ? [{ x: 0, z: 0, r: radius }, { x: 4.4, z: 10.7, r: 0.2 }] : [{ x: 0, z: 0, r: radius }], study });
   const bench = engineering ? (await import('./engineering-bench.js')).engineeringBench({

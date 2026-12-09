@@ -1,8 +1,9 @@
 import * as THREE from 'three';
 import { STEP, makeAxis, section, walk } from '../src/axis.js';
-import { LEAVES, segments, trunkProfile } from '../src/maple.js';
+import { loadLeafAtlas, segments, trunkProfile } from '../src/maple.js';
 import { random } from '../src/random.js';
 
+const LEAVES = await loadLeafAtlas();
 // Клён ясенелистный (американский) — сорняк: растёт быстро и как попало. Ствол тянется к свету,
 // теряет вершину, и лидером становится боковая ветка — так набираются изгибы и смещённая вершина,
 // на месте старой вершины остаётся сухой пенёк. Почти у половины деревьев ствол раздваивается.

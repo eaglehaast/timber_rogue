@@ -276,12 +276,25 @@ export function getLeafMaterial() {
   leafMaterial.customProgramCacheKey = () => 'maple-leaf';
   return leafMaterial;
 }
-export const LEAVES = await (await fetch('assets/textures/maple-leaf.json')).json();
-export const leafAtlas = { get map() { return getLeafTexture(); }, grid: LEAVES.grid };
+let leaves, leavesLoading;
+export function loadLeafAtlas() {
+  if (!leavesLoading) leavesLoading = (async () => {
+    const response = await fetch('assets/textures/maple-leaf.json');
+    if (!response.ok) throw new Error('Не удалось загрузить описание атласа листвы (' + response.status + ')');
+    leaves = await response.json();
+    return leaves;
+  })();
+  return leavesLoading;
+}
+function leafData() {
+  if (!leaves) throw new Error('leafData: описание атласа листвы не загружено');
+  return leaves;
+}
+export const leafAtlas = { get map() { return getLeafTexture(); }, get grid() { return leafData().grid; } };
 // Листья cards одним куском. cloud — середина кроны: от неё смотрят нормали. У листа две стороны —
 // два треугольника на каждую, со своим обходом: лицо видно со стороны face, изнанка — с обратной.
 export function leafMesh(cards, cloud) {
-  const { grid: [cols, rows], base } = LEAVES;
+  const { grid: [cols, rows], base } = leafData();
   const pos = [], normal = [], uv = [], lift = [], back = [], index = [];
   for (const { at, up, face, cell, h } of cards) {
     const u0 = (cell % cols) / cols, v0 = 1 - (Math.floor(cell / cols) + 1) / rows, [bu, bv] = base[cell];

@@ -12,18 +12,22 @@ globalThis.document = {
     createRadialGradient: () => ({ addColorStop() {} }), fillRect() {},
   }) }),
 };
-globalThis.fetch = async file => String(file).endsWith('maple-leaf.json')
-  ? { json: async () => JSON.parse(await readFile(file)) }
+const requests = [];
+globalThis.fetch = async file => {
+  requests.push(String(file));
+  return String(file).endsWith('maple-leaf.json')
+  ? { ok: true, json: async () => JSON.parse(await readFile(file)) }
   : { ok: true, json: async () => [{
     positions: [0, 0, 0, 1, 0, 0, 0, 1, 0], uv: [0, 0, 1, 0, 0, 1], index: [0, 1, 2],
   }] };
-const requests = [];
+};
 THREE.TextureLoader.prototype.load = url => { requests.push(String(url)); return new THREE.Texture(); };
 THREE.TextureLoader.prototype.loadAsync = async () => new THREE.Texture();
 const { decodeMaple, loadMaple, plantLimb } = await import('./src/maple-library.js');
 const { groupedTreeCrown } = await import('./src/crown-study.js');
 const { makeFallLeaves } = await import('./src/fall-leaves.js');
-const oldTextures = () => requests.filter(url => /maple-leaf(?:-back)?\.webp/.test(url)).map(url => url.split('/').at(-1));
+const { loadLeafAtlas } = await import('./src/maple.js');
+const oldTextures = () => requests.filter(url => /maple-leaf(?:-back)?\.(?:webp|json)/.test(url)).map(url => url.split('/').at(-1));
 assert.deepEqual(oldTextures(), []);
 
 async function resource(name, legacyLeaves) {
@@ -68,7 +72,8 @@ assert.ok(pieces.every(limb => !limb.group.children.some(child => child.isGroup)
 assert.deepEqual(oldTextures(), []);
 
 const compressed = await readFile('assets/maples/12-1.bin.gz');
-globalThis.fetch = async () => new Response(compressed);
+const originalFetch = globalThis.fetch;
+globalThis.fetch = async url => String(url).endsWith('.bin.gz') ? new Response(compressed) : originalFetch(url);
 const artLoaded = await loadMaple(0.12, 1, true, false);
 const oldLoaded = await loadMaple(0.12, 1, false, true);
 assert.equal(artLoaded.stems[0].crown.geometry.length, 1);
@@ -76,13 +81,18 @@ assert.equal(oldLoaded.stems[0].crown.geometry.length, 2);
 assert.equal(await loadMaple(0.12, 1, false, true), oldLoaded);
 assert.deepEqual(oldTextures(), []);
 
+await Promise.all([loadLeafAtlas(), loadLeafAtlas()]);
+assert.deepEqual(oldTextures(), ['maple-leaf.json']);
 makeFallLeaves(new THREE.Scene());
-assert.deepEqual(oldTextures(), ['maple-leaf.webp']);
+assert.deepEqual(oldTextures(), ['maple-leaf.json', 'maple-leaf.webp']);
 const legacy = plantLimb(standard.stems[0].crown, [], 0);
 const oldPart = legacy.parts.find(item => item.axis.id === part.axis.id);
 const oldPiece = legacy.split(oldPart.axis, oldPart.from + (oldPart.to - oldPart.from) * 0.5).dress();
 legacy.dress();
 assert.ok([legacy, oldPiece].every(limb => limb.legacyLeaves && limb.meshes.length === 2));
-assert.deepEqual(oldTextures(), ['maple-leaf.webp', 'maple-leaf-back.webp']);
+assert.deepEqual(oldTextures(), ['maple-leaf.json', 'maple-leaf.webp', 'maple-leaf-back.webp']);
 assert.throws(() => plantLimb(light.stems[0].crown, [], 0, true), /отсутствует сетка старой листвы/);
+const { loadLeafAtlas: loadMissingAtlas } = await import('./src/maple.js?missing-atlas');
+globalThis.fetch = async () => ({ ok: false, status: 404 });
+await assert.rejects(loadMissingAtlas(), /атласа листвы \(404\)/);
 console.log('Режим листвы сохраняется при разделении и восстановлении; текстуры загружаются только по потребности.');

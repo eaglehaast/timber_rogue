@@ -6,7 +6,7 @@ import * as THREE from 'three';
 globalThis.location = { search: '' };
 globalThis.document = { createElementNS: () => ({ addEventListener() {}, removeEventListener() {} }) };
 globalThis.matchMedia = () => ({ matches: true });
-globalThis.fetch = async file => ({ json: async () => JSON.parse(await readFile(file)) });
+globalThis.fetch = async file => ({ ok: true, json: async () => JSON.parse(await readFile(file)) });
 const { decodeMaple, plantLimb, mapleRadii, variantsPerRadius, mapleZone } = await import('./src/maple-library.js');
 const { trunkData, preparePlain } = await import('./tools/prepare-trunk.mjs');
 const { PlainTrunk, TrunkVoxels, readTrunkShape } = await import('./src/trunk.js');

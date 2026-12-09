@@ -14,7 +14,7 @@ import { Arms } from './arms.js';
 import { Chips } from './chips.js';
 import { loadMaple, mapleKey, mapleRadii, variantsPerRadius, plantLimb, mapleZone as ZONE_H } from './maple-library.js';
 import { disposeOwnedGeometry } from './shared-geometry.js';
-import { DENSITY } from './maple.js';
+import { DENSITY, loadLeafAtlas } from './maple.js';
 import { animateFall, coarseCapsules } from './art-fall.js';
 import { makeFallLeaves } from './fall-leaves.js';
 import { AUTO_BREAK_MIN_LENGTH, Kerf, combine, detachedAxisLength } from './limbs.js';
@@ -243,6 +243,7 @@ async function regrow(rnd = Math.random, progress) {
   const request = ++planting;
   const seeds = plots.map((_,slot) => mixedPlanting ? Math.floor(slot/mapleRadii.length)%variantsPerRadius : (rnd() * 2 ** 32) >>> 0);
   const legacyLeaves = plots.map((_, slot) => !fallStand?.artisticCrown?.(slot));
+  if (legacyLeaves.some(Boolean)) await loadLeafAtlas();
   const resources = await Promise.all(plots.map((plot, slot) => loadMaple(plot.r, seeds[slot], !legacyLeaves[slot], legacyLeaves[slot])));
   if (yardCrowns) await Promise.all(resources.map((resource,slot) =>
     yardCrowns.prepare(resource,mapleKey(plots[slot].r,seeds[slot]))));
@@ -2664,7 +2665,8 @@ function tick(now, dt) {
 }
 
 // Стенд владеет сценой, камерой и кадром. Игра добавляет в его двор клёны, пилу, хоздвор (поленницу и костёр) и управление.
-export function attachGame({ scene: yard, camera: eyes, ground: floor, groundNormal: normal, walkable: free, createWoodyard, treePlots = MAPLES, study, crowns, cameraObstacles }) {
+export async function attachGame({ scene: yard, camera: eyes, ground: floor, groundNormal: normal, walkable: free, createWoodyard, treePlots = MAPLES, study, crowns, cameraObstacles }) {
+  if (study?.fallLeavesTexture === undefined) await loadLeafAtlas();
   engineeringEnabled = Boolean(study?.engineering);
   yardCrowns = crowns;
   plots = treePlots;

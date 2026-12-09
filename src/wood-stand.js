@@ -6,6 +6,7 @@ import { dressWood } from './trunk.js';
 import { loadMaple, plantLimb, variantsPerRadius } from './maple-library.js';
 import { disposeOwnedGeometry } from './shared-geometry.js';
 import { Limb } from './limbs.js';
+import { loadLeafAtlas } from './maple.js';
 import { tiles, soften } from './surface.js';
 import {
   HOLD_DROP_LOW, PICK_RANGE, PAVING_POS, PAVING_HALF, PILE_POS, PILE_SIZE, FIRE_POS, FIRE_SIDE, BODY_RADIUS,
@@ -158,6 +159,7 @@ function spawnRealMapleBranches(world, scene, resource) {
 }
 
 export async function startWoodStand() {
+  await loadLeafAtlas();
   const el = (id) => document.getElementById(id);
   const canvas = el('scene'), renderer = new THREE.WebGLRenderer({ canvas, antialias: true });
   renderer.shadowMap.enabled = true;

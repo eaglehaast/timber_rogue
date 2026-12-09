@@ -6,10 +6,11 @@ import * as THREE from 'three';
 globalThis.location = { search: '' };
 globalThis.document = { createElementNS: () => ({ addEventListener() {}, removeEventListener() {} }) };
 globalThis.matchMedia = () => ({ matches: true });
-globalThis.fetch = async file => ({ json: async () => JSON.parse(await readFile(file)) });
+globalThis.fetch = async file => ({ ok: true, json: async () => JSON.parse(await readFile(file)) });
 
 const { decodeMaple, plantLimb } = await import('./src/maple-library.js');
-const { segments, pointAt } = await import('./src/maple.js');
+const { segments, pointAt, loadLeafAtlas } = await import('./src/maple.js');
+await loadLeafAtlas();
 
 const compressed = await readFile('assets/maples/12-1.bin.gz');
 const bytes = gunzipSync(compressed);
