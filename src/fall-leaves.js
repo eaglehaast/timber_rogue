@@ -5,11 +5,19 @@ import { generator } from './random.js';
 const FIRST_LEAVES = 8, IMPACT_LEAVES = 42;
 const COLORS = [0xb5c58a, 0xf5d894, 0xdebd72, 0xf1e5ad, 0xc6d691];
 
-export function makeFallLeaves(scene) {
+export function makeFallLeaves(scene, artisticTexture) {
   const shape = new THREE.PlaneGeometry(1, 1);
+  const artistic = artisticTexture !== undefined;
   const uv = shape.attributes.uv, [cols, rows] = leafAtlas.grid;
-  for (let i = 0; i < uv.count; i++) uv.setXY(i, (1 + uv.getX(i)) / cols, (rows - 1 + uv.getY(i)) / rows);
-  const paint = new THREE.MeshBasicMaterial({ map: leafAtlas.map, side: THREE.DoubleSide, alphaTest: 0.33 });
+  for (let i = 0; i < uv.count; i++) {
+    if (artistic) {
+      // Отдельный верхний лист на рисунке folded-dust, без соседних листьев.
+      uv.setXY(i, (235 + uv.getX(i) * 150) / 1024, (805 + uv.getY(i) * 214) / 1024);
+    } else {
+      uv.setXY(i, (1 + uv.getX(i)) / cols, (rows - 1 + uv.getY(i)) / rows);
+    }
+  }
+  const paint = new THREE.MeshBasicMaterial({ map: artistic ? artisticTexture : leafAtlas.map, side: THREE.DoubleSide, alphaTest: 0.33 });
   const wash = document.createElement('canvas');
   wash.width = wash.height = 64;
   const ink = wash.getContext('2d'), gradient = ink.createRadialGradient(32, 32, 1, 32, 32, 31);
@@ -31,7 +39,7 @@ export function makeFallLeaves(scene) {
     leaves.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
     leaves.frustumCulled = false;
     leaves.visible = false;
-    for (let i = 0; i < count; i++) leaves.setColorAt(i, new THREE.Color(COLORS[i % COLORS.length]));
+    if (!artistic) for (let i = 0; i < count; i++) leaves.setColorAt(i, new THREE.Color(COLORS[i % COLORS.length]));
     scene.add(leaves);
     let dust = null;
     if (impact) {

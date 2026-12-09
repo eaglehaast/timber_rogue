@@ -122,6 +122,7 @@ export async function startFallStand({ engineering = false } = {}) {
   if (engineering) {
     const { loadCrownSample, groupedTreeCrown } = await import('./crown-study.js');
     drawCrowns = await groupedTreeCrown(await loadCrownSample(mapleKey(radius, supportFixture ? 0 : seed)));
+    if (!drawCrowns.fallLeavesTexture) throw new Error('Для осыпания художественной кроны нужен её рисунок');
   }
   const view = { yaw: 0.12, pitch: 0.12, dist: 22.2, focus: new THREE.Vector3(0, 4.35, 0) };
   const target = view.focus.clone(), direction = new THREE.Vector3(1, 0, 0), fixtureDirection = new THREE.Vector3();
@@ -132,6 +133,7 @@ export async function startFallStand({ engineering = false } = {}) {
   const study = {
     compareCrowns,
     engineering,
+    fallLeavesTexture: engineering ? drawCrowns.fallLeavesTexture : undefined,
     onFall(u, separation) {
       direction.copy(u);
       stage = 'falling';

@@ -445,7 +445,7 @@ export async function crownStudy(fixedMode,sample,axisPlacements,{groupedTree = 
     });
     else art.geometry.dispose();
   }
-  return function update(limbs,time,trunk,groupedContext) {
+  function update(limbs,time,trunk,groupedContext) {
     const mode = fixedMode ?? select.value;
     const usesFarGrouped = yard && mode === 'grouped';
     if (usesFarGrouped && (!groupedContext || !(groupedContext.far instanceof Map))) {
@@ -483,7 +483,9 @@ export async function crownStudy(fixedMode,sample,axisPlacements,{groupedTree = 
       status.dataset.count = triangles;
       status.textContent = 'Листва · '+triangles.toLocaleString('ru')+' треугольников';
     }
-  };
+  }
+  if (groupedTree) update.fallLeavesTexture = materials.folded.map;
+  return update;
 }
 
 export function groupedTreeCrown(sample) {
