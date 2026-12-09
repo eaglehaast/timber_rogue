@@ -8,6 +8,54 @@ export const VOXEL = 0.02;
 const CHUNK = 10; // слоёв в одном куске сетки; при пилении перестраиваются только задетые куски
 const SMOOTH = 3 * VOXEL; // м — с такой округи кубиков берём, куда смотрит поверхность у твёрдого тела
 
+export function trackMeasure(voxels, mask, from, changed) {
+  const state = { mask, from, value: null };
+  const reset = (nextMask, nextFrom) => {
+    state.mask = nextMask;
+    state.from = nextFrom;
+    const measured = voxels.measure(nextMask, nextFrom);
+    const count = measured.volume / VOXEL ** 3;
+    state.value = { count, x: measured.center.x * count, y: measured.center.y * count, z: measured.center.z * count };
+    return state.value;
+  };
+  const inMask = (owner) => !voxels.owner || !state.mask || Boolean(owner & state.mask);
+  const adjustLayer = (j, sign) => {
+    for (let owner = 0; owner < 4; owner++) {
+      if (!inMask(owner)) continue;
+      const at = (j * 4 + owner) * 4;
+      state.value.count += sign * voxels.sums[at];
+      state.value.x += sign * voxels.sums[at + 1];
+      state.value.y += sign * voxels.sums[at + 2];
+      state.value.z += sign * voxels.sums[at + 3];
+    }
+  };
+  reset(mask, from);
+  voxels.onVoxelRemoved = (id) => {
+    const layer = voxels.n * voxels.m, j = Math.floor(id / layer);
+    if (j < state.from || !inMask(voxels.owner?.[id] ?? 0)) return;
+    const col = id % layer, i = col % voxels.n, k = Math.floor(col / voxels.n);
+    state.value.count--;
+    state.value.x -= voxels.x(i);
+    state.value.y -= (voxels.floor + j + 0.5) * VOXEL;
+    state.value.z -= voxels.z(k);
+    changed?.(state.value);
+  };
+  voxels.onCutRange = (oldFrom, newFrom) => {
+    const from = oldFrom === Infinity ? 0 : oldFrom, to = newFrom === Infinity ? 0 : newFrom;
+    const sign = from < to ? -1 : 1;
+    for (let j = Math.min(from, to); j < Math.max(from, to); j++) adjustLayer(j, sign);
+    state.from = to;
+    changed?.(state.value);
+  };
+  return {
+    voxels,
+    get value() { return state.value; },
+    reset(mask, from) {
+      return reset(mask, from);
+    },
+  };
+}
+
 // Срез — полоса колец в полярных координатах: по ширине один оборот вокруг оси, сверху сердцевина, снизу кора.
 // Поверх в середине — сердцевина: плоская картинка с прозрачным краем, квадрат в полрадиуса ствола.
 // У каждого дерева своя полоса и своя сердцевина.
@@ -353,6 +401,9 @@ export class TrunkVoxels extends TrunkGrid {
     this.gapHigh = new Int16Array(this.n * this.m).fill(-1);
     this.normals = new Float32Array(this.n * this.m * 3);
     this.version = 0;
+    this.sectionState = null;
+    this.onVoxelRemoved = null;
+    this.onCutRange = null;
     // Слои, где уже прошла пила: только в них что-то может отвалиться.
     this.cutLow = Infinity;
     this.cutHigh = -1;
@@ -427,6 +478,7 @@ export class TrunkVoxels extends TrunkGrid {
       band: snapshot.band,
       parted: snapshot.parted,
     });
+    this.sectionState = null;
     if (snapshot.chunks.length !== this.chunks.length) {
       throw new Error(`TrunkVoxels.restore: число чанков изменилось (${snapshot.chunks.length} → ${this.chunks.length})`);
     }
@@ -490,6 +542,7 @@ export class TrunkVoxels extends TrunkGrid {
     this.cutLow = Infinity;
     this.cutHigh = -1;
     this.standing = true;
+    this.sectionState = null;
   }
 
   // Слой, где ломается недопил стоящего ствола: середина полосы, где прошла пила.
@@ -510,6 +563,7 @@ export class TrunkVoxels extends TrunkGrid {
 
   empty(id) {
     const layer = this.n * this.m;
+    this.onVoxelRemoved?.(id);
     this.data[id] = 0;
     this.tally(id, -1);
     const col = id % layer;
@@ -549,11 +603,13 @@ export class TrunkVoxels extends TrunkGrid {
     const layer = this.n * this.m;
     const j = Math.floor(id / layer);
     const col = id - j * layer;
+    const oldGap = this.gap[col];
     this.gap[col]++;
     this.gapLow[col] = Math.min(this.gapLow[col], j);
     this.gapHigh[col] = Math.max(this.gapHigh[col], j);
     if (normal) this.normals.set([normal.x, normal.y, normal.z], col * 3);
     this.version++;
+    this.sectionState?.fibreCut(col, oldGap, id);
   }
 
   // Есть ли древесина в точке p.
@@ -635,11 +691,10 @@ export class TrunkVoxels extends TrunkGrid {
           const s = dx * along.x + dy * along.y + dz * along.z;
           const w = dx * side.x + dy * side.y + dz * side.z;
           if (s < from || s > to || Math.abs(w) > barLength / 2) continue;
+          this.setCutRange(j);
           this.empty(id);
           this.cutFibre(id, normal);
           this.touch(j);
-          this.cutLow = Math.min(this.cutLow, j);
-          this.cutHigh = Math.max(this.cutHigh, j);
           this.removed.push(id);
           this.carved = id;
           cut++;
@@ -647,6 +702,70 @@ export class TrunkVoxels extends TrunkGrid {
       }
     }
     return cut * VOXEL ** 3;
+  }
+
+  // Пила проходит плоскость последовательно: одновременно срабатывают только кубики,
+  // центры которых лежат на одной координате вдоль хода кромки.
+  carveSweep({ origin, along, side, normal }, from, to, barLength, progress) {
+    const halfT = 0.5 * VOXEL * (Math.abs(normal.x) + Math.abs(normal.y) + Math.abs(normal.z));
+    const up = normal.y < 0 ? -1 : 1;
+    const nx = normal.x * up, ny = normal.y * up, nz = normal.z * up;
+    const layers = (2 * halfT) / (ny * VOXEL);
+    const { n, m } = this;
+    const halfBar = barLength / 2;
+    const [i0, i1] = cutSpan(origin.x, along.x, side.x, normal.x, from, to, halfBar, halfT, this.x0, VOXEL, n);
+    const [k0, k1] = cutSpan(origin.z, along.z, side.z, normal.z, from, to, halfBar, halfT, this.z0, VOXEL, m);
+    const candidates = [];
+    for (let k = k0; k <= k1; k++) {
+      for (let i = i0; i <= i1; i++) {
+        const dx = this.x(i) - origin.x;
+        const dz = this.z(k) - origin.z;
+        const t = (origin.y - (halfT + dx * nx + dz * nz) / ny) / VOXEL - 0.5;
+        const j0 = Math.max(0, Math.ceil(t));
+        const j1 = Math.min(this.ny - 1, Math.ceil(t + layers) - 1);
+        for (let j = j0; j <= j1; j++) {
+          const id = (j * m + k) * n + i;
+          if (!this.data[id]) continue;
+          const dy = this.y(j) - origin.y;
+          const s = dx * along.x + dy * along.y + dz * along.z;
+          const w = dx * side.x + dy * side.y + dz * side.z;
+          if (s >= from && s <= to && Math.abs(w) <= halfBar) candidates.push({ id, s });
+        }
+      }
+    }
+    candidates.sort((a, b) => a.s - b.s || a.id - b.id);
+    let cut = 0;
+    for (let i = 0; i < candidates.length;) {
+      const s = candidates[i].s, event = [];
+      while (i < candidates.length && candidates[i].s === s) {
+        const { id } = candidates[i++];
+        if (!this.data[id]) continue;
+        const j = Math.floor(id / (n * m));
+        this.setCutRange(j);
+        this.empty(id);
+        this.cutFibre(id, normal);
+        this.touch(j);
+        this.removed.push(id);
+        this.carved = id;
+        event.push(id);
+        cut++;
+      }
+      if (event.length && progress?.({ s, ids: event }) === false) {
+        return { volume: cut * VOXEL ** 3, stopped: true, position: s };
+      }
+    }
+    return { volume: cut * VOXEL ** 3, stopped: false, position: to };
+  }
+
+  setCutRange(j) {
+    const oldLow = this.cutLow, oldHigh = this.cutHigh;
+    const oldMiddle = oldHigh < 0 ? 0 : this.middle;
+    this.cutLow = Math.min(oldLow, j);
+    this.cutHigh = Math.max(oldHigh, j);
+    if (this.cutLow !== oldLow || this.cutHigh !== oldHigh) {
+      this.sectionState?.rangeChanged(oldLow, oldHigh, this.cutLow, this.cutHigh);
+      this.onCutRange?.(oldMiddle, this.middle);
+    }
   }
 
   // Куски, которые пропилы отрезали от всего: ни с пнём снизу, ни со стволом сверху не связаны.

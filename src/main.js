@@ -4,9 +4,9 @@ import { findResumableCut } from './cut-resume.js';
 import { makeHeldSaw } from './held-saw.js';
 import { showAction } from './hud-layout.js';
 import * as THREE from 'three';
-import { TrunkVoxels, PlainTrunk, VOXEL, dressWood } from './trunk.js';
+import { TrunkVoxels, PlainTrunk, VOXEL, trackMeasure, dressWood } from './trunk.js';
 import { hitLog, LogCut } from './log-cut.js';
-import { section, leaning, fallDirection, kerfGap, torn, slope, FRICTION, SLIDING } from './physics.js';
+import { section, sectionSummary, leaning, fallDirection, kerfGap, torn, slope, FRICTION, SLIDING } from './physics.js';
 import { EYE, MOUSE, FOV_MIN, FOV_MAX, PITCH_LIMIT, fieldOfView, makePlayer, forwardOf, turnHead, walkInput, walkSpeed, stepEyes, eyeCamera, bindStick } from './player.js';
 import { mode as screenMode, PHONE } from './device.js';
 import { makeSaw, dressSaw, lamp, runChain, PACKS, BAR_W } from './saw.js';
@@ -360,6 +360,8 @@ function carveable(tree) {
   tree.root.add(voxels.group);
   tree.upper.add(voxels.lift);
   tree.voxels = voxels;
+  weigh();
+  section(voxels);
   mapleCost.carved++;
   mapleCost.carve += performance.now() - t0;
   return voxels;
@@ -476,11 +478,30 @@ function hold(mask) {
 // Момент инерции вокруг вертикали через сгибы: у каждой кроны свой вокруг её центра тяжести плюс m·d².
 function weigh() {
   const { voxels, stems, body } = round;
+  const zoneFrom = voxels.cutHigh >= 0 ? voxels.middle : 0;
+  if (voxels instanceof TrunkVoxels) {
+    if (round.zoneMeasure?.voxels !== voxels)
+      round.zoneMeasure = trackMeasure(voxels, body, zoneFrom, updateWeightFromZone);
+    else round.zoneMeasure.reset(body, zoneFrom);
+    round.zoneStats = round.zoneMeasure.value;
+  } else {
+    const zone = voxels.measure(body, zoneFrom);
+    const count = zone.volume / VOXEL ** 3;
+    round.zoneStats = { count, x: zone.center.x * count, y: zone.center.y * count, z: zone.center.z * count };
+    round.zoneMeasure = null;
+  }
+  round.zoneFrom = zoneFrom;
+  updateWeightFromZone();
+  round.weightVersion = voxels.version;
+}
+
+function updateWeightFromZone() {
+  const { stems, body, zoneStats } = round;
   const own = stems.filter((s, i) => body & (1 << i));
-  const zone = voxels.measure(body, voxels.cutHigh >= 0 ? voxels.middle : 0);
-  const zoneMass = DENSITY * zone.volume;
+  const zoneMass = DENSITY * zoneStats.count * VOXEL ** 3;
   round.mass = own.reduce((m, s) => m + s.mass, zoneMass);
-  round.com = own.reduce((c, s) => c.addScaledVector(s.com, s.mass), zone.center.multiplyScalar(zoneMass)).divideScalar(round.mass);
+  const weighted = new THREE.Vector3(zoneStats.x, zoneStats.y, zoneStats.z).multiplyScalar(DENSITY * VOXEL ** 3);
+  round.com = own.reduce((c, s) => c.addScaledVector(s.com, s.mass), weighted).divideScalar(round.mass);
   round.weight = round.mass * G;
   const at = own.reduce((p, s) => p.add(s.bend.position), new THREE.Vector3()).divideScalar(own.length);
   round.spin = own.reduce((m, s) => {
@@ -729,13 +750,61 @@ function inWorld(cut) {
   return { origin: origin.clone().applyMatrix4(m), along: along.transformDirection(m), side: side.transformDirection(m) };
 }
 
-// Цепь выпиливает полосу от from до кромки по ходу пилы, а выпиленное летит щепками.
-function bite(from) {
-  const volume = (saw.kerf ?? carveable(round)).carve(basis(saw), from, 0, barL());
-  if (volume) {
-    if (!saw.kerf) supportTreeMoved(round);
-    spray(saw, volume);
+function cutProgress(voxels, cut, step, oldDepth, event) {
+  const loose = voxels.breakLoose();
+  loose.forEach((part) => dropPiece(part));
+  if (loose.length) supportTreeMoved(round);
+  const body = voxels.cutStems(round.standing);
+  if (body && body !== round.body) {
+    hold(body);
+    lift();
   }
+  round.weightVersion = voxels.version;
+  const stats = sectionSummary(voxels);
+  if (!stats.allCount) return null;
+  const g = gust(round.base);
+  round.sway.copy(wind.dir).multiplyScalar(g * wind.max);
+  const y = (voxels.middle + 0.5) * VOXEL;
+  const winchOffset = winch?.tree === round
+    ? winch.offset(round.root.localToWorld(new THREE.Vector3(
+      stats.intactCount ? stats.intactX / stats.intactCount : 0,
+      y,
+      stats.intactCount ? stats.intactZ / stats.intactCount : 0,
+    )), round.weight)
+    : new THREE.Vector3();
+  const center = round.com.clone().add(round.sway).add(winchOffset);
+  const lean = leaning({ summary: stats }, center, voxels.radius, false);
+  const slide = !stats.intactCount && slope({ summary: stats }).tilt > Math.atan(FRICTION);
+  if (!slide && lean.load < 1) return null;
+  const sec = section(voxels);
+  const detailed = leaning(sec, center, voxels.radius);
+  round.sec = sec;
+  round.secVersion = voxels.version;
+  round.lean = detailed;
+  poseUpper(sec, detailed);
+  const consumed = THREE.MathUtils.clamp(step + event.s, 0, step);
+  cut.edge.addScaledVector(basis(cut).along, consumed - step);
+  cut.depth = oldDepth + consumed;
+  return { sec, lean: detailed, slide: slide && slope(sec), hinge: stats.intactCount > 0 };
+}
+
+// Цепь выпиливает полосу, останавливаясь на первом критическом состоянии ствола.
+function bite(from, step, oldDepth) {
+  const cut = saw;
+  const voxels = cut.kerf ? null : carveable(round);
+  let critical = null, volume;
+  if (voxels) {
+    volume = voxels.carveSweep(basis(cut), from, 0, barL(), (event) => {
+      critical = cutProgress(voxels, cut, step, oldDepth, event);
+      return critical ? false : true;
+    }).volume;
+    voxels.remesh();
+  } else volume = cut.kerf.carve(basis(cut), from, 0, barL());
+  if (volume) {
+    if (voxels) supportTreeMoved(round);
+    spray(cut, volume);
+  }
+  return critical;
 }
 
 // Щепки вылетают там, где цепь выходит из древесины, и летят по её ходу: по режущей кромке цепь бежит
@@ -1277,8 +1346,18 @@ function crackTrunk(power) {
   crack(power);
 }
 
-// Стоящее дерево: качает ветром, а когда в нём есть пропил — после каждого кубика пересчитываем
-// по правилу leaning (physics.js), куда и насколько оно клонится и не пора ли ему падать.
+function poseUpper(sec, lean) {
+  const y = (round.voxels.middle + 0.5) * VOXEL;
+  const q = new THREE.Quaternion().setFromAxisAngle(UP.clone().cross(lean.u).normalize(), lean.tilt);
+  const at = lean.u.clone().multiplyScalar(lean.p).setY(y);
+  const oldPosition = round.upper.position.clone(), oldRotation = round.upper.quaternion.clone();
+  round.upper.quaternion.copy(q);
+  round.upper.position.copy(at).negate().applyQuaternion(q).add(at);
+  round.upper.position.y -= sec.sink;
+  if (!round.upper.position.equals(oldPosition) || !round.upper.quaternion.equals(oldRotation)) supportTreeMoved(round);
+}
+
+// Стоящее дерево: качает ветром, а когда в нём есть пропил — обновляем сечение и устойчивость.
 function stand(dt) {
   round.time += dt;
   const g = gust(round.base);
@@ -1299,7 +1378,7 @@ function stand(dt) {
   if (round.secVersion !== v.version) {
     const body = v.cutStems(round.standing);
     if (body && body !== round.body) hold(body);
-    else weigh();
+    else if (round.weightVersion !== v.version) weigh();
     round.sec = section(v);
     lift();
     round.secVersion = v.version;
@@ -1314,13 +1393,7 @@ function stand(dt) {
 
   // Верх над пропилом наклонён на lean.tilt вокруг оси недопила: щель видно раскрытой позади оси
   // и сомкнутой там, где верх сел на пропил. Перерезанный насквозь верх ещё и осел на щель.
-  const q = new THREE.Quaternion().setFromAxisAngle(UP.clone().cross(lean.u).normalize(), lean.tilt);
-  const at = lean.u.clone().multiplyScalar(lean.p).setY(y);
-  const oldPosition = round.upper.position.clone(), oldRotation = round.upper.quaternion.clone();
-  round.upper.quaternion.copy(q);
-  round.upper.position.copy(at).negate().applyQuaternion(q).add(at);
-  round.upper.position.y -= sec.sink;
-  if (!round.upper.position.equals(oldPosition) || !round.upper.quaternion.equals(oldRotation)) supportTreeMoved(round);
+  poseUpper(sec, lean);
 
   if (g > 0.8) say('gust', 'Порыв ветра качнул крону');
   else if (g < 0.4) unsay('gust');
@@ -1985,8 +2058,8 @@ function update(dt) {
 
   if (mode === 'cut' && saw.limb && saw.kerf.closed.length && saw.kerf.onBlade(saw.kerf.closed, basis(saw), barL(), BAR_W)) stopCrosscut();
   if (mode === 'cut') {
-    const { kerf, limb } = saw;
-    if (!kerf && !round.cuts.includes(saw)) round.cuts.push(saw);
+    const cut = saw, { kerf, limb } = cut;
+    if (!kerf && !round.cuts.includes(cut)) round.cuts.push(cut);
     if (limb && !limb.kerfs.includes(kerf)) {
       limb.kerfs.push(kerf);
       limb.group.add(kerf.mark);
@@ -1997,22 +2070,20 @@ function update(dt) {
     saw.blocked = step < reach;
     if (saw.blocked) say('body', 'Пила упёрлась корпусом в древесину. Смени сторону реза или поверни пилу');
     else unsay('body');
-    saw.edge.addScaledVector(basis(saw).along, step);
-    saw.depth += step;
-    bite(-step - VOXEL);
-    if (saw.log) {
-      if (kerf.through) { splitLog(saw.log, kerf.row); crack(0.3); }
+    const oldDepth = cut.depth;
+    cut.edge.addScaledVector(basis(cut).along, step);
+    cut.depth += step;
+    const critical = bite(-step - VOXEL, step, oldDepth);
+    if (critical?.slide) startSlide(critical.slide);
+    else if (critical) startFall(critical.lean, critical.hinge);
+    else if (cut.log) {
+      if (kerf.through) { splitLog(cut.log, kerf.row); crack(0.3); }
     } else if (limb) {
       if (kerf.through) {
         part(limb, kerf);
         crack(0.3);
       } else bear(limb, kerf, ...pressing(limb), 0);
-    } else {
-      const loose = round.voxels.breakLoose();
-      loose.forEach(part => dropPiece(part));
-      if (loose.length) supportTreeMoved(round);
-      round.voxels.remesh();
-    }
+    } else round.voxels.remesh();
   }
   if (saw?.loose) rest(saw);
   if (grasp) carry(dt);
