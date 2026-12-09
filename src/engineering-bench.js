@@ -3,6 +3,7 @@ import { ENGINEERING_RING_STEP, ringHeights, pointAzimuth, wrapPointIndex, trunk
 import { pointKeys, stepAngle } from './engineering-input.js';
 import { pointAt, girth } from './maple.js';
 import { crownEnvelope, paintDrawing, drawPlan, drawSection } from './engineering-drawing.js';
+import { fallDirection } from './physics.js';
 
 const $ = name => document.getElementById('eng-' + name);
 const heights = ringHeights();
@@ -282,7 +283,7 @@ export function engineeringBench({game,camera,canvas,scene,reset}) {
   function read(force=false) {
     const {saw,player}=state();
     if(bodyMask!==tree.body) {envelope=crownEnvelope(tree);bodyMask=tree.body;}
-    const direction=tree.lean?.u.clone()??tree.com.clone().add(tree.sway).setY(0).normalize();
+    const direction=tree.lean?fallDirection(tree.lean):tree.com.clone().add(tree.sway).setY(0).normalize();
     const reach=Math.max(.1,envelope.height-(tree.voxels.cutHigh>=0 ? (tree.voxels.middle+.5)*.01 : station?.kind==='branch'?0:point?.y??0));
     forecast={dir:direction,reach,half:Math.atan2(envelope.spread,reach)};
     if(phase!=='done')sector.update(tree,forecast);

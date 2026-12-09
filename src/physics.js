@@ -2,9 +2,8 @@ import * as THREE from 'three';
 import { VOXEL } from './trunk.js';
 
 // Механика стоящего дерева — игровое правило, а не модель волокон. Колонка кубиков, которую пропил задел
-// хоть где-то, перерезана; целые колонки — недопил. Дерево падает туда, куда смещён его вес от середины пня
-// (наклон, крона, ветер, лебёдка), и тогда, когда недопила осталось меньше, чем нужно, чтобы держать это плечо.
-// Форма подпила и недопила на направление не влияет.
+// хоть где-то, перерезана; целые колонки — недопил. Направление задаёт результирующее влияние веса и
+// оставшегося сечения; дерево падает, когда недопила осталось меньше, чем нужно, чтобы держать плечо веса.
 
 const THIN = 3;               // столько выпиленных кубиков в колонке — тонкий пропил, а не вырез (для косого среза)
 // Числа — сырой клён ясенелистный (Acer negundo): справочник Alden, колонка Green. Трение и разрыв
@@ -82,7 +81,17 @@ export function leaning(sec, c, radius) {
   const u = new THREE.Vector3(c.x - cx, 0, c.z - cz);
   const lever = u.length();
   if (lever < 1e-6) throw new Error(`leaning: вес ровно над серединой пня (${c.x}, ${c.z})`);
-  u.divideScalar(lever);
+  if (sec.intact.length) {
+    let hx = 0, hz = 0;
+    for (const f of sec.intact) { hx += f.x; hz += f.z; }
+    // Недопил направляет падение к пропилу; его вклад ослабевает по мере потери целых колонок.
+    const share = sec.intact.length / sec.all.length;
+    u.x += (cx - hx / sec.intact.length) * share;
+    u.z += (cz - hz / sec.intact.length) * share;
+  }
+  const direction = u.length();
+  if (direction < 1e-6) throw new Error(`leaning: вес и геометрия пропила взаимно компенсированы (${c.x}, ${c.z})`);
+  u.divideScalar(direction);
   const keep = HOLD * Math.min(1, lever / radius);
   const load = (1 - sec.intact.length / sec.all.length) / (1 - keep);
   const cut = sec.all.filter((f) => f.gap);
@@ -94,6 +103,15 @@ export function leaning(sec, c, radius) {
     return { u, lever, keep, load, front, p, tilt: (seated(load) * VOXEL) / reach };
   }
   return { u, lever, keep, load, front, p: Math.max(...hinge), tilt: OPEN_TILT * Math.min(1, load) ** 2 };
+}
+
+// Прогноз текущего пропила и запуск падения получают один горизонтальный единичный вектор.
+export function fallDirection(lean) {
+  const { u } = lean;
+  if (!u?.isVector3 || !Number.isFinite(u.lengthSq()) || Math.abs(u.y) > 1e-6 || Math.abs(u.lengthSq() - 1) > 1e-6) {
+    throw new Error(`fallDirection: ожидался горизонтальный единичный вектор, получено ${u}`);
+  }
+  return u.clone();
 }
 
 // Насколько верх сел на пропил спереди: 0 — щель как выпилили, 1 — сомкнулась.
