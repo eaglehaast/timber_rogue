@@ -134,6 +134,7 @@ export async function startFallStand({ engineering = false } = {}) {
   const study = {
     compareCrowns,
     engineering,
+    artisticCrown: engineering ? slot => slot === 0 : undefined,
     fallLeavesTexture: engineering ? drawCrowns.fallLeavesTexture : undefined,
     onFall(u, separation) {
       direction.copy(u);

@@ -303,6 +303,7 @@ export async function startWoodStand() {
         skin: body.limb.skin,
         cloud: body.limb.cloud,
         zone: 0,
+        legacyLeaves: body.limb.legacyLeaves,
       }).dress();
       const twigBody = createLimbBody(world, scene, twigLimb, body.position.clone(), body.quaternion.clone());
       sendToCampfire(twigBody);

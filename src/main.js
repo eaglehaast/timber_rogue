@@ -199,16 +199,16 @@ const barL = () => sawModel.userData.bar;
 // Крона каждого ствола и каждая его нижняя ветвь — ветки (limbs.js), от них можно отпиливать.
 // Крона качается на своём сгибе bend — над осью ствола у верха зоны. Торец ветки — те же кольца, что на срезе,
 // стенки раскола — те же рваные волокна, что у отщепа.
-function plantTree(resource, bark) {
+function plantTree(resource, bark, legacyLeaves) {
   const { shape, skeleton } = resource;
   const wood = bark[1];
   const skin = [dressLimbs(bark[0]), new THREE.MeshLambertMaterial({ map: wood.map }), new THREE.MeshLambertMaterial({ map: wood.userData.fibres })];
   const stems = resource.stems.map((c, i) => {
     const bend = new THREE.Group();
     bend.position.copy(shape.stems[i].center(ZONE_H)).setY(ZONE_H - 0.03);
-    const crown = plantLimb(c.crown, skin, i);
+    const crown = plantLimb(c.crown, skin, i, legacyLeaves);
     const branches = engineeringEnabled ? c.lows.filter(low => low.y >= 1.65) : c.lows;
-    const lows = branches.map(low => ({ ...low, limb: plantLimb(low.limb, skin, i) }));
+    const lows = branches.map(low => ({ ...low, limb: plantLimb(low.limb, skin, i, legacyLeaves) }));
     for (const low of lows) if (low.crownBranch) crown.group.add(low.limb.group);
     crown.group.position.copy(bend.position).negate();
     for (const { at, r } of c.knots) {
@@ -222,7 +222,7 @@ function plantTree(resource, bark) {
     bend.updateMatrixWorld(true);
     return { bend, crown, lows, ...(branches === c.lows ? c.weight : heft({ crown, lows })) };
   });
-  return { skeleton, stems, skin, stillGeometry: resource.still };
+  return { skeleton, stems, skin, legacyLeaves, stillGeometry: resource.still };
 }
 
 // Вес ствола над зоной — кроны и всех его нижних ветвей: { mass, com, inertia }.
@@ -242,7 +242,8 @@ let planting = 0;
 async function regrow(rnd = Math.random, progress) {
   const request = ++planting;
   const seeds = plots.map((_,slot) => mixedPlanting ? Math.floor(slot/mapleRadii.length)%variantsPerRadius : (rnd() * 2 ** 32) >>> 0);
-  const resources = await Promise.all(plots.map((plot, slot) => loadMaple(plot.r, seeds[slot], engineeringEnabled)));
+  const legacyLeaves = plots.map((_, slot) => !fallStand?.artisticCrown?.(slot));
+  const resources = await Promise.all(plots.map((plot, slot) => loadMaple(plot.r, seeds[slot], !legacyLeaves[slot], legacyLeaves[slot])));
   if (yardCrowns) await Promise.all(resources.map((resource,slot) =>
     yardCrowns.prepare(resource,mapleKey(plots[slot].r,seeds[slot]))));
   if (request !== planting) return;
@@ -279,7 +280,7 @@ async function regrow(rnd = Math.random, progress) {
     woodyard.reset();
   }
   for (let slot = 0; slot < plots.length; slot++) {
-    newRound(slot, seeds[slot], resources[slot]);
+    newRound(slot, seeds[slot], resources[slot], legacyLeaves[slot]);
     if (progress) await progress(slot + 1, plots.length);
   }
   if (yardCrowns) updateYardCrowns();
@@ -292,7 +293,7 @@ async function regrow(rnd = Math.random, progress) {
 
 // Вырастить заново дерево на месте slot делянки. treeSeed — зерно, из которого оно растёт
 // (по нему его можно вырастить заново из отчёта).
-function newRound(slot, treeSeed, resource) {
+function newRound(slot, treeSeed, resource, legacyLeaves) {
   const { x, z } = plots[slot];
 
   const t0 = performance.now();
@@ -300,7 +301,7 @@ function newRound(slot, treeSeed, resource) {
   const t1 = performance.now();
   const plain = new PlainTrunk(shape, ZONE_H, bark[0], resource.plain);
   const t2 = performance.now();
-  const tree = plantTree(resource, bark);
+  const tree = plantTree(resource, bark, legacyLeaves);
   mapleCost.shape += t1 - t0;
   mapleCost.plain += t2 - t1;
   mapleCost.grow += performance.now() - t2;
@@ -333,7 +334,7 @@ function newRound(slot, treeSeed, resource) {
   // Склейка нетронутого клёна (still-maple.js): кора остаётся на дереве, дальняя листва входит в общую сетку.
   const limbs = limbsOf(round);
   round.dressing = new Map(limbs.map((l) => [l, l.meshes[0]]));
-  if (!engineeringEnabled) {
+  if (!engineeringEnabled && tree.legacyLeaves) {
     round.stillLeafSource = limbs[0].meshes[1].material;
     round.spread = Math.max(...limbs.map((l) => {
       const { center, radius } = l.meshes[1].geometry.boundingSphere ?? (l.meshes[1].geometry.computeBoundingSphere(), l.meshes[1].geometry.boundingSphere);
@@ -341,7 +342,7 @@ function newRound(slot, treeSeed, resource) {
     }));
   }
   round.still = null;
-  if (!engineeringEnabled && !fallStand?.compareCrowns && !yardCrowns) glue(round);
+  if (!engineeringEnabled && tree.legacyLeaves && !fallStand?.compareCrowns && !yardCrowns) glue(round);
 
 }
 
@@ -2717,7 +2718,9 @@ export function attachGame({ scene: yard, camera: eyes, ground: floor, groundNor
     // Та же геометрия пропила и тот же вход в падение, что у пилы. Для повтора стенд
     // прорезает весь ряд на заданной высоте и задаёт направление одного толчка.
     if (study.compareCrowns) study.trunkBark = () => round.bark[0];
-    study.limbs = () => limbsOf(round);
+    study.limbs = () => study.artisticCrown
+      ? trees.filter(tree => !tree.legacyLeaves).flatMap(limbsOf)
+      : limbsOf(round);
     if (study.compareCrowns) study.cutBranch = () => {
       const candidates = round.stems.flatMap(stem => [stem.crown, ...stem.lows.map(low => low.limb)])
         .flatMap(limb => limb.parts.filter(part => part.axis.level === 1 && part.to-part.from > .8 && limb.cards.length)

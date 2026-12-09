@@ -246,29 +246,38 @@ function clip(poly, [nx, ny, c]) {
 // к небу и чуть наружу кроны. Лист — одна плоскость с двумя сторонами: сверху видно лицо, снизу — изнанку.
 // Нормаль — от середины кроны наружу: крона освещена как одно облако, а не как горсть плоскостей.
 // Ветер треплет лист сильнее к кончику (lift — от 0 у черешка до 1 на кончике).
-const [leafTexture, leafBack] = tiles(['assets/textures/maple-leaf.webp', 'assets/textures/maple-leaf-back.webp']);
-export const leafMaterial = new THREE.MeshLambertMaterial({ map: leafTexture, alphaTest: 0.5 });
-leafMaterial.onBeforeCompile = (shader) => {
-  Object.assign(shader.uniforms, windUniforms, { leafBack: { value: leafBack } });
-  shader.vertexShader = shader.vertexShader
-    .replace('#include <common>', `#include <common>
+let leafTexture, leafMaterial;
+function getLeafTexture() {
+  if (!leafTexture) [leafTexture] = tiles(['assets/textures/maple-leaf.webp']);
+  return leafTexture;
+}
+export function getLeafMaterial() {
+  if (leafMaterial) return leafMaterial;
+  const [leafBack] = tiles(['assets/textures/maple-leaf-back.webp']);
+  leafMaterial = new THREE.MeshLambertMaterial({ map: getLeafTexture(), alphaTest: 0.5 });
+  leafMaterial.onBeforeCompile = (shader) => {
+    Object.assign(shader.uniforms, windUniforms, { leafBack: { value: leafBack } });
+    shader.vertexShader = shader.vertexShader
+      .replace('#include <common>', `#include <common>
       attribute float lift, back;
       varying float vBack;
       ${GUST_GLSL}`)
-    .replace('#include <begin_vertex>', `#include <begin_vertex>
+      .replace('#include <begin_vertex>', `#include <begin_vertex>
       vBack = back;
       float flutter = (0.02 + windMax * 0.3 * gust(transformed.xz)) * sin(7.0 * windTime + dot(transformed, vec3(5.3, 3.7, 4.1)));
       transformed.xz += windDir * flutter * lift;`);
-  shader.fragmentShader = shader.fragmentShader
-    .replace('#include <common>', `#include <common>
+    shader.fragmentShader = shader.fragmentShader
+      .replace('#include <common>', `#include <common>
       uniform sampler2D leafBack;
       varying float vBack;`)
-    .replace('#include <map_fragment>', THREE.ShaderChunk.map_fragment
-      .replace('texture2D( map, vMapUv )', 'vBack > 0.5 ? texture2D( leafBack, vMapUv ) : texture2D( map, vMapUv )'));
-};
-leafMaterial.customProgramCacheKey = () => 'maple-leaf';
+      .replace('#include <map_fragment>', THREE.ShaderChunk.map_fragment
+        .replace('texture2D( map, vMapUv )', 'vBack > 0.5 ? texture2D( leafBack, vMapUv ) : texture2D( map, vMapUv )'));
+  };
+  leafMaterial.customProgramCacheKey = () => 'maple-leaf';
+  return leafMaterial;
+}
 export const LEAVES = await (await fetch('assets/textures/maple-leaf.json')).json();
-export const leafAtlas = { map: leafTexture, grid: LEAVES.grid };
+export const leafAtlas = { get map() { return getLeafTexture(); }, grid: LEAVES.grid };
 // Листья cards одним куском. cloud — середина кроны: от неё смотрят нормали. У листа две стороны —
 // два треугольника на каждую, со своим обходом: лицо видно со стороны face, изнанка — с обратной.
 export function leafMesh(cards, cloud) {
@@ -298,5 +307,5 @@ export function leafMesh(cards, cloud) {
   geometry.setAttribute('lift', new THREE.Float32BufferAttribute(lift, 1));
   geometry.setAttribute('back', new THREE.Float32BufferAttribute(back, 1));
   geometry.setIndex(index);
-  return new THREE.Mesh(geometry, leafMaterial);
+  return new THREE.Mesh(geometry, getLeafMaterial());
 }

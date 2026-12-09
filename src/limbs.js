@@ -24,12 +24,13 @@ export function detachedAxisLength(limb, axis, s) {
 export class Limb {
   // skin — материалы коры и торца, cloud — середина кроны (от неё смотрят нормали листвы),
   // zone — высота зоны пиления: ствол ниже неё — кубики, в весе и форме ветки его нет.
-  constructor(parts, cards, { skin, cloud, zone }) {
+  constructor(parts, cards, { skin, cloud, zone, legacyLeaves = true }) {
     this.parts = parts;
     this.cards = cards;
     this.skin = skin;
     this.cloud = cloud;
     this.zone = zone;
+    this.legacyLeaves = legacyLeaves;
     this.kerfs = [];
     this.meshes = [];
     this.group = new THREE.Group();
@@ -43,7 +44,8 @@ export class Limb {
       disposeOwnedGeometry(mesh.geometry);
       mesh.removeFromParent();
     }
-    this.meshes = [new THREE.Mesh(barkGeometry(this.parts), this.skin), leafMesh(this.cards, this.cloud)];
+    this.meshes = [new THREE.Mesh(barkGeometry(this.parts), this.skin)];
+    if (this.legacyLeaves) this.meshes.push(leafMesh(this.cards, this.cloud));
     for (const mesh of this.meshes) mesh.castShadow = mesh.receiveShadow = true;
     this.group.add(...this.meshes);
     this.shape = this.capsules();
