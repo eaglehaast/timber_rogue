@@ -21,7 +21,11 @@ export function decodeMaple(buffer) {
     if (value?.inertiaMatrix) return new THREE.Matrix3().fromArray(value.inertiaMatrix);
     return value;
   });
-  if (data.version !== 1 || data.trunk.height !== mapleZone) throw new Error('Несовместимый формат клёна');
+  if (![1, 2].includes(data.version) || data.trunk.height !== mapleZone) throw new Error('Несовместимый формат клёна');
+  const geometryCount = data.version === 1 ? 2 : 1;
+  if (data.still.length !== geometryCount || data.stems.some(stem =>
+    [stem.crown, ...stem.lows.map(low => low.limb)].some(limb => limb.geometry.length !== geometryCount)))
+    throw new Error('Несовместимая геометрия клёна версии ' + data.version);
   const shape = readTrunkShape(data.trunk);
   const axes = data.axes.map(({ points, ...axis }) => {
     const samples = [];
@@ -66,7 +70,8 @@ export function decodeMaple(buffer) {
 export function plantLimb(resource, skin, stem) {
   const limb = new Limb(resource.parts, resource.cards, { skin, cloud: resource.cloud, zone: mapleZone });
   Object.assign(limb, { stem, weight: resource.weight, shape: resource.shape, tails: resource.tails });
-  limb.meshes = [new THREE.Mesh(resource.geometry[0], skin), new THREE.Mesh(resource.geometry[1], leafMaterial)];
+  limb.meshes = [new THREE.Mesh(resource.geometry[0], skin)];
+  if (resource.geometry.length === 2) limb.meshes.push(new THREE.Mesh(resource.geometry[1], leafMaterial));
   limb.group.add(...limb.meshes);
   return limb;
 }
@@ -75,8 +80,9 @@ const resources = new Map();
 
 export const mapleKey = (radius, seed) => radiusClass(radius) + '-' + (seed % variantsPerRadius);
 
-export function loadMaple(radius, seed) {
-  const key = mapleKey(radius,seed);
+export function loadMaple(radius, seed, engineering = false) {
+  const sample = mapleKey(radius,seed);
+  const key = engineering && sample === '12-0' ? sample + '-engineering' : sample;
   if (!resources.has(key)) {
     const load = async () => {
       const response = await fetch(new URL('../assets/maples/' + key + '.bin.gz', import.meta.url));

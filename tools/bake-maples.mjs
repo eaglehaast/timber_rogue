@@ -94,10 +94,25 @@ function encode(data) {
 
 const directory = new URL('../assets/maples/', import.meta.url);
 await mkdir(directory, { recursive: true });
-for (const cm of mapleRadii) {
-  for (let variant = 0; variant < variantsPerRadius; variant++) {
-    const name = cm + '-' + variant + '.bin.gz';
-    const bytes = encode(bake(cm, variant));
+const engineering = process.argv.slice(2);
+if (engineering.length && (engineering.length !== 1 || engineering[0] !== '--engineering-12-0'))
+  throw new Error('Неизвестные параметры bake-maples: ' + engineering.join(' '));
+for (const cm of engineering.length ? [12] : mapleRadii) {
+  for (let variant = 0; variant < (engineering.length ? 1 : variantsPerRadius); variant++) {
+    const data = bake(cm, variant);
+    if (engineering.length) {
+      data.version = 2;
+      for (const stem of data.stems) {
+        for (const limb of [stem.crown, ...stem.lows.map(low => low.limb)]) {
+          if (limb.geometry.length !== 2) throw new Error('bake-maples: ожидались сетки древесины и листвы');
+          limb.geometry.pop();
+        }
+      }
+      if (data.still.length !== 2) throw new Error('bake-maples: ожидались дальние сетки древесины и листвы');
+      data.still.pop();
+    }
+    const name = cm + '-' + variant + (engineering.length ? '-engineering' : '') + '.bin.gz';
+    const bytes = encode(data);
     await writeFile(new URL(name, directory), bytes);
     console.log(name, bytes.length);
   }
