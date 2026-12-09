@@ -22,37 +22,125 @@ export const SPLIT_MIN = 0.02;       // м: отщеп короче этого �
 // Срез ствола по колонкам: все и целые волокна, центр целых. Перерезанный насквозь ствол оседает на самую узкую щель (sink, м),
 // у каждой колонки open — сколько её щели осталось после этого.
 export function section(voxels) {
+  const state = sectionState(voxels);
+  if (state.section) return state.section;
+  const { n, members, summary } = state;
+  const all = [...members.values()];
+  const intact = all.filter((f) => !f.gap);
+  const sink = intact.length ? 0 : Math.min(...all.map((f) => f.gap)) * VOXEL;
+  for (const f of all) f.open = f.gap * VOXEL - sink;
+  state.section = {
+    n, all, intact, sink,
+    x0: summary.intactCount ? summary.intactX / summary.intactCount : 0,
+    z0: summary.intactCount ? summary.intactZ / summary.intactCount : 0,
+    summary,
+  };
+  return state.section;
+}
+
+export function sectionSummary(voxels) {
+  return sectionState(voxels).summary;
+}
+
+function sectionState(voxels) {
   const { n, m } = voxels;
-  const all = [], intact = [];
-  for (let k = 0; k < m; k++) {
-    for (let i = 0; i < n; i++) {
-      const col = k * n + i;
-      const gap = voxels.gap[col];
-      // Держат только целые колонки тех стволов, что подпилены: у двойного дерева второй ствол сам по себе.
-      if ((!gap && !through(voxels, i, k)) || !voxels.held(voxels.middle * n * m + col)) continue;
+  const layer = n * m;
+  let state = voxels.sectionState;
+  if (!state || state.body !== voxels.body || state.middle !== voxels.middle) {
+    const missing = new Uint16Array(layer);
+    if (voxels.cutHigh >= 0) {
+      for (let j = voxels.cutLow; j <= voxels.cutHigh; j++) {
+        for (let col = 0; col < layer; col++) if (!voxels.data[j * layer + col]) missing[col]++;
+      }
+    }
+    state = {
+      n, m, body: voxels.body, middle: voxels.middle, low: voxels.cutLow, high: voxels.cutHigh,
+      active: voxels.cutHigh >= 0, missing, members: new Map(),
+      summary: { allCount: 0, allX: 0, allZ: 0, intactCount: 0, intactX: 0, intactZ: 0, slopeX: 0, slopeY: 0, slopeZ: 0 },
+      section: null,
+    };
+    state.add = (col) => {
+      const gap = voxels.gap[col], k = Math.floor(col / n), i = col - k * n;
       const f = {
         col, x: voxels.x(i), z: voxels.z(k), gap,
         mid: ((voxels.gapLow[col] + voxels.gapHigh[col] + 1) / 2) * VOXEL,
         normal: voxels.normals.subarray(col * 3, col * 3 + 3),
+        slopeNormal: voxels.normals.slice(col * 3, col * 3 + 3),
       };
-      all.push(f);
-      if (!gap) intact.push(f);
-    }
+      state.members.set(col, f);
+      state.summary.allCount++;
+      state.summary.allX += f.x;
+      state.summary.allZ += f.z;
+      if (!gap) {
+        state.summary.intactCount++;
+        state.summary.intactX += f.x;
+        state.summary.intactZ += f.z;
+      } else addSlope(state.summary, f, 1);
+    };
+    state.remove = (f) => {
+      state.summary.allCount--;
+      state.summary.allX -= f.x;
+      state.summary.allZ -= f.z;
+      if (!f.gap) {
+        state.summary.intactCount--;
+        state.summary.intactX -= f.x;
+        state.summary.intactZ -= f.z;
+      } else addSlope(state.summary, f, -1);
+      state.members.delete(f.col);
+    };
+    state.sync = (col) => {
+      const through = voxels.gap[col] > 0 || state.missing[col] === 0;
+      const held = state.active && voxels.held(state.middle * layer + col);
+      const current = state.members.get(col);
+      if ((!through || !held) && current) state.remove(current);
+      else if (through && held && !current) state.add(col);
+    };
+    state.rangeChanged = (oldLow, oldHigh, newLow, newHigh) => {
+      const changed = new Set();
+      const include = (j) => {
+        for (let col = 0; col < layer; col++) {
+          if (voxels.data[j * layer + col]) continue;
+          if (state.missing[col]++ === 0) changed.add(col);
+        }
+      };
+      if (oldHigh < 0) {
+        for (let j = newLow; j <= newHigh; j++) include(j);
+      } else {
+        for (let j = newLow; j < oldLow; j++) include(j);
+        for (let j = oldHigh + 1; j <= newHigh; j++) include(j);
+      }
+      const oldMiddle = state.middle;
+      state.low = newLow;
+      state.high = newHigh;
+      state.active = true;
+      state.middle = voxels.middle;
+      if (state.middle !== oldMiddle || oldHigh < 0) {
+        for (let col = 0; col < layer; col++) state.sync(col);
+      } else {
+        for (const col of changed) state.sync(col);
+      }
+      state.section = null;
+    };
+    state.fibreCut = (col, oldGap, id) => {
+      const current = state.members.get(col);
+      if (current) state.remove(current);
+      const j = Math.floor(id / layer);
+      if (state.active && j >= state.low && j <= state.high) state.missing[col]++;
+      state.sync(col);
+      state.section = null;
+    };
+    for (let col = 0; col < layer; col++) state.sync(col);
+    voxels.sectionState = state;
   }
-  const sink = intact.length ? 0 : Math.min(...all.map((f) => f.gap)) * VOXEL;
-  for (const f of all) f.open = f.gap * VOXEL - sink;
-  let x0 = 0, z0 = 0;
-  for (const f of intact) { x0 += f.x; z0 += f.z; }
-  x0 /= intact.length || 1;
-  z0 /= intact.length || 1;
-  return { n, all, intact, sink, x0, z0 };
+  return state;
 }
 
-// Колонка без пропила связывает пень с верхом, только если древесина в ней сплошная по всей высоте,
-// где прошла пила. Ствол кривой: у края косой рез может пройти там, где колонка уже вышла из ствола.
-function through(voxels, i, k) {
-  for (let j = voxels.cutLow; j <= voxels.cutHigh; j++) if (!voxels.at(i, j, k)) return false;
-  return true;
+function addSlope(summary, f, sign) {
+  if (!f.gap || f.gap > THIN) return;
+  const ny = f.slopeNormal[1] < 0 ? -1 : 1;
+  summary.slopeX += sign * ny * f.slopeNormal[0];
+  summary.slopeY += sign * ny * f.slopeNormal[1];
+  summary.slopeZ += sign * ny * f.slopeNormal[2];
 }
 
 const along = (f, u) => f.x * u.x + f.z * u.z;
@@ -72,31 +160,28 @@ export const OPEN_TILT = THREE.MathUtils.degToRad(2.5);
 // p — ось наклона по u, tilt — на сколько верх уже наклонился вокруг неё (рад).
 // Пропил сзади: верх клонится вокруг переднего края недопила, и щель за ним раскрывается.
 // Пропил спереди: верх садится на пропил, недопил проминается, ось — его задний край.
-export function leaning(sec, c, radius) {
-  if (!sec.all.length) throw new Error('leaning: в срезе нет ни одной колонки');
-  let cx = 0, cz = 0;
-  for (const f of sec.all) { cx += f.x; cz += f.z; }
-  cx /= sec.all.length;
-  cz /= sec.all.length;
+export function leaning(sec, c, radius, details = true) {
+  const stats = sec.summary ?? sectionSummaryFrom(sec);
+  if (!stats.allCount) throw new Error('leaning: в срезе нет ни одной колонки');
+  const cx = stats.allX / stats.allCount, cz = stats.allZ / stats.allCount;
   const u = new THREE.Vector3(c.x - cx, 0, c.z - cz);
   const lever = u.length();
   if (lever < 1e-6) throw new Error(`leaning: вес ровно над серединой пня (${c.x}, ${c.z})`);
-  if (sec.intact.length) {
-    let hx = 0, hz = 0;
-    for (const f of sec.intact) { hx += f.x; hz += f.z; }
+  if (stats.intactCount) {
     // Недопил направляет падение к пропилу; его вклад ослабевает по мере потери целых колонок.
-    const share = sec.intact.length / sec.all.length;
-    u.x += (cx - hx / sec.intact.length) * share;
-    u.z += (cz - hz / sec.intact.length) * share;
+    const share = stats.intactCount / stats.allCount;
+    u.x += (cx - stats.intactX / stats.intactCount) * share;
+    u.z += (cz - stats.intactZ / stats.intactCount) * share;
   }
   const direction = u.length();
   if (direction < 1e-6) throw new Error(`leaning: вес и геометрия пропила взаимно компенсированы (${c.x}, ${c.z})`);
   u.divideScalar(direction);
   const keep = HOLD * Math.min(1, lever / radius);
-  const load = (1 - sec.intact.length / sec.all.length) / (1 - keep);
+  const load = (1 - stats.intactCount / stats.allCount) / (1 - keep);
+  if (!details) return { u, lever, keep, load };
   const cut = sec.all.filter((f) => f.gap);
   const front = cut.reduce((s, f) => s + along(f, u), 0) / (cut.length || 1) > cx * u.x + cz * u.z;
-  const hinge = (sec.intact.length ? sec.intact : sec.all).map((f) => along(f, u));
+  const hinge = (stats.intactCount ? sec.intact : sec.all).map((f) => along(f, u));
   if (front) {
     const p = Math.min(...hinge);
     const reach = Math.max(VOXEL, ...cut.map((f) => along(f, u) - p));
@@ -135,6 +220,11 @@ export function torn(sec, lean) {
 
 // Наклон поверхности, на которой стоит перерезанный верх: средняя нормаль тонких пропилов.
 export function slope(sec) {
+  if (sec.summary) {
+    const { slopeX: x, slopeY: y, slopeZ: z } = sec.summary;
+    const flat = Math.hypot(x, z);
+    return { tilt: Math.atan2(flat, y), dir: new THREE.Vector3(x / flat, 0, z / flat) };
+  }
   const m = new THREE.Vector3();
   for (const f of sec.all) {
     if (!f.gap || f.gap > THIN) continue;
@@ -145,4 +235,20 @@ export function slope(sec) {
   }
   const flat = Math.hypot(m.x, m.z);
   return { tilt: Math.atan2(flat, m.y), dir: new THREE.Vector3(m.x / flat, 0, m.z / flat) };
+}
+
+function sectionSummaryFrom(sec) {
+  const summary = {
+    allCount: sec.all.length, allX: 0, allZ: 0,
+    intactCount: sec.intact.length, intactX: 0, intactZ: 0,
+  };
+  for (const f of sec.all) {
+    summary.allX += f.x;
+    summary.allZ += f.z;
+    if (!f.gap) {
+      summary.intactX += f.x;
+      summary.intactZ += f.z;
+    }
+  }
+  return summary;
 }
