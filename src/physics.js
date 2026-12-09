@@ -1,9 +1,8 @@
 import * as THREE from 'three';
 import { VOXEL } from './trunk.js';
 
-// Механика стоящего дерева — игровое правило, а не модель волокон. Колонка кубиков, которую пропил задел
-// хоть где-то, перерезана; целые колонки — недопил. Направление задаёт результирующее влияние веса и
-// оставшегося сечения; дерево падает, когда недопила осталось меньше, чем нужно, чтобы держать плечо веса.
+// Жёсткий верх опирается на целые колонки около пропила. Их вторые моменты задают сопротивление
+// наклону, а момент веса — нагрузку. Это условная локальная модель, не симуляция волокон.
 
 const THIN = 3;               // столько выпиленных кубиков в колонке — тонкий пропил, а не вырез (для косого среза)
 // Числа — сырой клён ясенелистный (Acer negundo): справочник Alden, колонка Green. Трение и разрыв
@@ -56,9 +55,13 @@ function sectionState(voxels) {
     state = {
       n, m, body: voxels.body, middle: voxels.middle, low: voxels.cutLow, high: voxels.cutHigh,
       active: voxels.cutHigh >= 0, missing, members: new Map(),
-      summary: { allCount: 0, allX: 0, allZ: 0, intactCount: 0, intactX: 0, intactZ: 0, slopeX: 0, slopeY: 0, slopeZ: 0 },
+      summary: {
+        allCount: 0, allX: 0, allZ: 0, intactCount: 0, intactX: 0, intactZ: 0,
+        intactXX: 0, intactXZ: 0, intactZZ: 0, slopeX: 0, slopeY: 0, slopeZ: 0,
+      },
       section: null,
     };
+    state.summary.fibres = state.members;
     state.add = (col) => {
       const gap = voxels.gap[col], k = Math.floor(col / n), i = col - k * n;
       const f = {
@@ -75,6 +78,7 @@ function sectionState(voxels) {
         state.summary.intactCount++;
         state.summary.intactX += f.x;
         state.summary.intactZ += f.z;
+        addMoment(state.summary, f, 1);
       } else addSlope(state.summary, f, 1);
     };
     state.remove = (f) => {
@@ -85,6 +89,7 @@ function sectionState(voxels) {
         state.summary.intactCount--;
         state.summary.intactX -= f.x;
         state.summary.intactZ -= f.z;
+        addMoment(state.summary, f, -1);
       } else addSlope(state.summary, f, -1);
       state.members.delete(f.col);
     };
@@ -143,55 +148,91 @@ function addSlope(summary, f, sign) {
   summary.slopeZ += sign * ny * f.slopeNormal[2];
 }
 
+function addMoment(summary, f, sign) {
+  summary.intactXX += sign * f.x * f.x;
+  summary.intactXZ += sign * f.x * f.z;
+  summary.intactZZ += sign * f.z * f.z;
+}
+
 const along = (f, u) => f.x * u.x + f.z * u.z;
 
-// Недопил держит, пока его доля сечения не меньше HOLD · (плечо веса / радиус ствола), но не больше HOLD:
-// клонящееся дерево надо допиливать меньше, ровное — почти насквозь.
-export const HOLD = 0.3;
 // Рез с той стороны, куда клонится дерево: щель над шиной смыкается целиком, когда пропил прошёл такую долю
 // пути до падения. Дальше вес лежит на шине.
 export const SEAT = 0.9;
 // Рез с обратной стороны: перед самым падением верх раскрывает щель на такой угол вокруг недопила.
 export const OPEN_TILT = THREE.MathUtils.degToRad(2.5);
 
-// Что делает дерево с этим срезом sec, если его вес приложен в точке c (координаты ствола, по горизонтали).
-// u — куда клонится и упадёт, lever — плечо веса от середины пня, keep — какая доля недопила держит,
-// load — сколько пройдено до падения (1 — падает), front — пропил с той стороны, куда клонится,
-// p — ось наклона по u, tilt — на сколько верх уже наклонился вокруг неё (рад).
-// Пропил сзади: верх клонится вокруг переднего края недопила, и щель за ним раскрывается.
-// Пропил спереди: верх садится на пропил, недопил проминается, ось — его задний край.
-export function leaning(sec, c, radius, details = true) {
+// weight — вес в Н, c — место приложения веса с учётом ветра и тяги. После исключения осадки
+// центральные вторые моменты опоры связывают наклон с моментом веса. Конечная ширина колонки
+// входит в её собственный второй момент; даже одна колонка не превращается в точечную опору.
+export function leaning(sec, c, weight, details = true) {
   const stats = sec.summary ?? sectionSummaryFrom(sec);
   if (!stats.allCount) throw new Error('leaning: в срезе нет ни одной колонки');
-  const cx = stats.allX / stats.allCount, cz = stats.allZ / stats.allCount;
-  const u = new THREE.Vector3(c.x - cx, 0, c.z - cz);
-  const lever = u.length();
-  if (lever < 1e-6) throw new Error(`leaning: вес ровно над серединой пня (${c.x}, ${c.z})`);
-  if (stats.intactCount) {
-    // Недопил направляет падение к пропилу; его вклад ослабевает по мере потери целых колонок.
-    const share = stats.intactCount / stats.allCount;
-    u.x += (cx - stats.intactX / stats.intactCount) * share;
-    u.z += (cz - stats.intactZ / stats.intactCount) * share;
+  if (!(weight > 0) || !Number.isFinite(weight)) throw new Error(`leaning: неверный вес ${weight} Н`);
+  const n = stats.intactCount;
+  let cx = n ? stats.intactX / n : 0, cz = n ? stats.intactZ / n : 0, contactGap = Infinity;
+  if (!n) {
+    for (const f of stats.fibres.values()) contactGap = Math.min(contactGap, f.gap);
+    let contacts = 0;
+    for (const f of stats.fibres.values()) {
+      if (f.gap !== contactGap) continue;
+      cx += f.x; cz += f.z; contacts++;
+    }
+    cx /= contacts; cz /= contacts;
   }
-  const direction = u.length();
-  if (direction < 1e-6) throw new Error(`leaning: вес и геометрия пропила взаимно компенсированы (${c.x}, ${c.z})`);
-  u.divideScalar(direction);
-  const keep = HOLD * Math.min(1, lever / radius);
-  const load = (1 - stats.intactCount / stats.allCount) / (1 - keep);
-  if (!details) return { u, lever, keep, load };
+  const ex = c.x - cx, ez = c.z - cz, lever = Math.hypot(ex, ez);
+  // Только погрешность суммирования координат, не порог игрового наклона.
+  const roundoff = Number.EPSILON * stats.allCount * Math.max(Math.abs(c.x), Math.abs(c.z), Math.abs(cx), Math.abs(cz), VOXEL);
+  const balanced = lever <= roundoff;
+  const u = new THREE.Vector3();
+  let load = 0;
+  if (n) {
+    const own = n * VOXEL ** 2 / 12;
+    const xx = stats.intactXX - stats.intactX * cx + own;
+    const xz = stats.intactXZ - stats.intactX * cz;
+    const zz = stats.intactZZ - stats.intactZ * cz + own;
+    const determinant = xx * zz - xz * xz;
+    if (!(determinant > 0)) throw new Error(`leaning: вырожденная опора (${xx}, ${xz}, ${zz}), колонок ${n}`);
+    const vx = balanced ? 0 : (zz * ex - xz * ez) / determinant;
+    const vz = balanced ? 0 : (xx * ez - xz * ex) / determinant;
+    if (!balanced) u.set(vx, 0, vz).normalize();
+    const edge = VOXEL / 2 * (Math.abs(vx) + Math.abs(vz));
+    for (const f of stats.fibres.values()) {
+      if (f.gap) continue;
+      const bending = vx * (f.x - cx) + vz * (f.z - cz);
+      load = Math.max(load,
+        weight * (1 / n + bending + edge) / CRUSH,
+        -weight * (1 / n + bending - edge) / TENSION);
+    }
+  } else if (!balanced) {
+    // Без связных волокон верх уже сел на спил: опора держит только сжатие.
+    u.set(ex, 0, ez).normalize();
+    let reach = 0;
+    for (const f of stats.fibres.values()) {
+      if (f.gap === contactGap) reach = Math.max(reach, (f.x - cx) * u.x + (f.z - cz) * u.z);
+    }
+    reach += VOXEL / 2 * (Math.abs(u.x) + Math.abs(u.z));
+    load = lever / reach;
+  }
+  const state = { u, lever, load, balanced };
+  if (!details) return state;
+  if (balanced) return { ...state, front: false, p: 0, tilt: 0 };
+  if (!n && load < 1) return { ...state, front: false, p: cx * u.x + cz * u.z, tilt: 0 };
   const cut = sec.all.filter((f) => f.gap);
-  const front = cut.reduce((s, f) => s + along(f, u), 0) / (cut.length || 1) > cx * u.x + cz * u.z;
-  const hinge = (stats.intactCount ? sec.intact : sec.all).map((f) => along(f, u));
+  const front = cut.length > 0 && cut.reduce((s, f) => s + along(f, u), 0) / cut.length
+    > stats.allX / stats.allCount * u.x + stats.allZ / stats.allCount * u.z;
+  const hinge = (n ? sec.intact : sec.all.filter(f => f.gap === contactGap)).map((f) => along(f, u));
   if (front) {
     const p = Math.min(...hinge);
     const reach = Math.max(VOXEL, ...cut.map((f) => along(f, u) - p));
-    return { u, lever, keep, load, front, p, tilt: (seated(load) * VOXEL) / reach };
+    return { ...state, front, p, tilt: (seated(load) * VOXEL) / reach };
   }
-  return { u, lever, keep, load, front, p: Math.max(...hinge), tilt: OPEN_TILT * Math.min(1, load) ** 2 };
+  return { ...state, front, p: Math.max(...hinge), tilt: OPEN_TILT * Math.min(1, load) ** 2 };
 }
 
 // Прогноз текущего пропила и запуск падения получают один горизонтальный единичный вектор.
 export function fallDirection(lean) {
+  if (lean.balanced) throw new Error('fallDirection: равновесие не задаёт направления падения');
   const { u } = lean;
   if (!u?.isVector3 || !Number.isFinite(u.lengthSq()) || Math.abs(u.y) > 1e-6 || Math.abs(u.lengthSq() - 1) > 1e-6) {
     throw new Error(`fallDirection: ожидался горизонтальный единичный вектор, получено ${u}`);
@@ -205,6 +246,7 @@ const seated = (load) => Math.min(1, load / SEAT);
 // Щель (м) над точкой x пропила. Спереди она сужается вся сразу — верх сел на шину; сзади раскрывается
 // тем шире, чем дальше от оси. Перерезанный насквозь ствол ещё и осел на sec.sink.
 export function kerfGap(sec, lean, x) {
+  if (lean.balanced) return Math.max(0, VOXEL - sec.sink);
   const gap = lean.front ? VOXEL * (1 - seated(lean.load)) : VOXEL + lean.tilt * (lean.p - along(x, lean.u));
   return Math.max(0, gap - sec.sink);
 }
@@ -241,6 +283,7 @@ function sectionSummaryFrom(sec) {
   const summary = {
     allCount: sec.all.length, allX: 0, allZ: 0,
     intactCount: sec.intact.length, intactX: 0, intactZ: 0,
+    intactXX: 0, intactXZ: 0, intactZZ: 0, fibres: sec.all,
   };
   for (const f of sec.all) {
     summary.allX += f.x;
@@ -248,6 +291,7 @@ function sectionSummaryFrom(sec) {
     if (!f.gap) {
       summary.intactX += f.x;
       summary.intactZ += f.z;
+      addMoment(summary, f, 1);
     }
   }
   return summary;

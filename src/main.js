@@ -773,14 +773,15 @@ function cutProgress(voxels, cut, step, oldDepth, event) {
     )), round.weight)
     : new THREE.Vector3();
   const center = round.com.clone().add(round.sway).add(winchOffset);
-  const lean = leaning({ summary: stats }, center, voxels.radius, false);
+  const lean = leaning({ summary: stats }, center, round.weight, false);
   const slide = !stats.intactCount && slope({ summary: stats }).tilt > Math.atan(FRICTION);
-  if (!slide && lean.load < 1) return null;
+  if (!slide && (lean.balanced || lean.load < 1)) return null;
   const sec = section(voxels);
-  const detailed = leaning(sec, center, voxels.radius);
+  const detailed = leaning(sec, center, round.weight);
   round.sec = sec;
   round.secVersion = voxels.version;
   round.lean = detailed;
+  round.supportInput = { section: sec, center: center.clone(), weight: round.weight };
   poseUpper(sec, detailed);
   const consumed = THREE.MathUtils.clamp(step + event.s, 0, step);
   cut.edge.addScaledVector(basis(cut).along, consumed - step);
@@ -1389,7 +1390,13 @@ function stand(dt) {
   const winchOffset = winch?.tree === round
     ? winch.offset(round.root.localToWorld(new THREE.Vector3(sec.x0, y, sec.z0)), round.weight)
     : new THREE.Vector3();
-  const lean = round.lean = leaning(sec, round.com.clone().add(round.sway).add(winchOffset), v.radius);
+  const center = round.com.clone().add(round.sway).add(winchOffset);
+  const input = round.supportInput;
+  if (!input || input.section !== sec || !input.center.equals(center) || input.weight !== round.weight) {
+    round.lean = leaning(sec, center, round.weight);
+    round.supportInput = { section: sec, center: center.clone(), weight: round.weight };
+  }
+  const lean = round.lean;
 
   // Верх над пропилом наклонён на lean.tilt вокруг оси недопила: щель видно раскрытой позади оси
   // и сомкнутой там, где верх сел на пропил. Перерезанный насквозь верх ещё и осел на щель.
@@ -1404,7 +1411,7 @@ function stand(dt) {
     const s = slope(sec);
     if (s.tilt > Math.atan(FRICTION)) return startSlide(s);
   }
-  if (lean.load >= 1) return startFall(lean, sec.intact.length > 0);
+  if (!lean.balanced && lean.load >= 1) return startFall(lean, sec.intact.length > 0);
 
   if (!sec.intact.length) say('free', 'Ствол перерезан насквозь, но стоит: вес пока над пнём');
   else if (lean.load > 0.8) {
@@ -1473,6 +1480,9 @@ function slideTop(dt) {
   round.upper.position.copy(sl.dir).multiplyScalar(sl.s * Math.cos(sl.tilt)).setY(-sl.s * Math.sin(sl.tilt));
   if (sl.s * Math.cos(sl.tilt) < round.voxels.radius) return;
   round.slide = null;
+  const center = round.supportInput.center.clone().sub(round.com)
+    .add(round.com.clone().applyQuaternion(round.upper.quaternion)).add(round.upper.position);
+  round.lean = leaning(round.sec, center, round.weight);
   startFall(round.lean, false);
 }
 
@@ -1536,6 +1546,7 @@ function supportTreeMoved(tree) {
 // Дерево пошло туда, куда клонилось (lean.u). Недопил (если цел — hinge) рвётся: его волокна позади
 // переднего края отщепляются вверх и остаются рваным следом на пне. Дальше падение ведёт animateFall.
 function startFall(lean, hinge) {
+  const direction = fallDirection(lean);
   fellingAttempt = null;
   const began = fallStand && performance.now();
   const { sec } = round;
@@ -1553,7 +1564,7 @@ function startFall(lean, hinge) {
   pivot.position.copy(lean.u).multiplyScalar(lean.p).setY(h);
   round.root.add(pivot);
   pivot.attach(round.upper);
-  round.fall = { pivot, u: fallDirection(lean), angle: 0, len: TREE_H - h };
+  round.fall = { pivot, u: direction, angle: 0, len: TREE_H - h };
   const fallingTree = round;
   round.fall.motion = animateFall(round, round.fall, {
     floor: ground, query: fallStand?.query, supports: bounds => supportCapsules(fallingTree, bounds), effects: fallLeaves,

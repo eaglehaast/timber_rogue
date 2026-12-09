@@ -32,7 +32,7 @@ export function captureFellingAttempt(tree, cut, held, under) {
     throw new Error(`captureFellingAttempt: у дерева ${tree.slot} неожиданная сетка ствола`);
   }
   const fields = [
-    'upper', 'standing', 'body', 'sway', 'gap', 'squeeze', 'sec', 'secVersion', 'lean',
+    'upper', 'standing', 'body', 'sway', 'gap', 'squeeze', 'sec', 'secVersion', 'lean', 'supportInput',
     'mass', 'com', 'weight', 'spin', 'top', 'slide', 'fall', 'done', 'said', 'stumps',
   ];
   const nodes = [...treeNodes(tree)].map((object) => ({
