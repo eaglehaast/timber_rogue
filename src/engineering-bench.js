@@ -5,6 +5,7 @@ import { pointAt, girth } from './maple.js';
 import { crownEnvelope, paintDrawing, drawPlan, drawSection } from './engineering-drawing.js';
 import { fallDirection } from './physics.js';
 import { engineeringMassShadow } from './engineering-mass-shadow.js';
+import { gapSides } from './engineering-gap.js';
 
 const $ = name => document.getElementById('eng-' + name);
 const heights = ringHeights();
@@ -13,6 +14,14 @@ const decimal = n => n.toLocaleString('ru', { maximumFractionDigits: 1 });
 const V = (x=0,y=0,z=0) => new THREE.Vector3(x,y,z);
 const TAU = 2*Math.PI;
 const closest = (items, value) => items.reduce((a,b) => Math.abs(b-value)<Math.abs(a-value)?b:a);
+
+export function supportStatus(lean, sec) {
+  if (!lean) return null;
+  const label=sec.intact.length
+    ? lean.balanced?'Равновесие':lean.load>=.8?'Близко к пределу':lean.load>=.6?'Опора ослаблена':'Опора устойчива'
+    : lean.balanced?'Равновесие на спиле':'Опора на спиле';
+  return label+' · '+decimal(Math.floor(lean.load*1000)/10)+'% предела';
+}
 
 // Кольца одной доступной ветви. Высота и толщина проверяются на живой древесине.
 function branchStations(tree, range, player) {
@@ -111,8 +120,49 @@ function makeSector() {
   }};
 }
 
-export function engineeringBench({game,camera,canvas,scene,reset}) {
-  const grid=makeGrid(), sector=makeSector(), shadow=engineeringMassShadow(scene), history=new Map(), drawing=$('drawing'), pin=$('pin');
+function makeGapArrows(scene) {
+  const group = new THREE.Group();
+  const shapes = [false,true].map(opening=>[-1,1].map(sign=>{
+    const from=sign*(opening?.025:.075), to=sign*(opening?.075:.025);
+    return new THREE.BufferGeometry().setFromPoints([V(0,0,from),V(0,0,to),V(0,0,to),V(.012,0,to-sign*.012),
+      V(0,0,to),V(-.012,0,to-sign*.012)]);
+  }));
+  const sides = [0,1].map(() => {
+    const arrows = [-1,1].map(() => {
+      const line = new THREE.LineSegments(shapes[0][0],
+        new THREE.LineBasicMaterial({ depthTest: false, depthWrite: false }));
+      line.renderOrder = 1000;
+      group.add(line);
+      return line;
+    });
+    return arrows;
+  });
+  scene.add(group);
+  return {
+    update(tree,saw,samples,active) {
+      group.visible=active;
+      if(!active)return;
+      tree.root.updateWorldMatrix(true,false);
+      const rotation=tree.root.getWorldQuaternion(new THREE.Quaternion()).multiply(saw.q);
+      samples.forEach((sample,i)=>{
+        const visible=Boolean(sample && Math.abs(sample.change)>=.001);
+        for(const [j,line] of sides[i].entries()) {
+          line.visible=visible;
+          if(!visible)continue;
+          const opening=sample.change>0;
+          line.geometry=shapes[Number(opening)][j];
+          line.material.color.setHex(opening?0x218b50:0xc52f25);
+          line.position.copy(tree.root.localToWorld(sample.point.clone()));
+          line.quaternion.copy(rotation);
+        }
+      });
+    },
+    hide() { group.visible=false; },
+  };
+}
+
+export function engineeringBench({game,camera,canvas,scene,reset,obstacles}) {
+  const grid=makeGrid(), sector=makeSector(), shadow=engineeringMassShadow(scene), arrows=makeGapArrows(scene), history=new Map(), drawing=$('drawing'), plan=$('plan'), pin=$('pin');
   scene.add(grid.group,sector.group);
   const stand=document.getElementById('engineering-stand');
   let tree, envelope, bodyMask, stations=[], station, row, side, point, tilt=0;
@@ -140,7 +190,7 @@ export function engineeringBench({game,camera,canvas,scene,reset}) {
     view=name;
     $('cut-tab').setAttribute('aria-pressed',String(name==='cut'));
     $('plan-tab').setAttribute('aria-pressed',String(name==='plan'));
-    drawing.setAttribute('aria-label',name==='cut'?'Разрез выбранного участка с существующими пропилами':'Вид сверху, центр масс и ожидаемый сектор падения');
+    $('section').hidden=name!=='cut';
     previousDrawing='';
   }
   function sync() {
@@ -272,6 +322,7 @@ export function engineeringBench({game,camera,canvas,scene,reset}) {
   addEventListener('blur',stop); document.addEventListener('visibilitychange',()=>{if(document.hidden)stop();});
   function start() {
     tree=state().trees[0]; phase='survey'; history.clear(); point=orbit=null; bodyMask=null;
+    $('plan-legend').textContent=(obstacles.some(o=>o.kind==='fence')?'Дом и забор':'Дом')+' · штриховка — сектор · ▲ — игрок';
     shadow.update(tree);
     game.enter({x:tree.base.x,z:tree.base.z+4.4},0,document.body.classList.contains('touch'),false);
     game.setEngineeringCrouch(false);game.setEngineeringPose(state().player.pos,0,.12);
@@ -279,11 +330,11 @@ export function engineeringBench({game,camera,canvas,scene,reset}) {
     $('message').textContent=''; sector.group.visible=true;sync();read(true);
   }
   function finish(title) {
-    phase='done';stop();look=point=orbit=null;sector.group.visible=false;shadow.hide();sync();status(title,'');
+    phase='done';stop();look=point=orbit=null;sector.group.visible=false;shadow.hide();arrows.hide();sync();status(title,'');
     $('message').textContent='Сбрось стенд, чтобы повторить опыт.';if(forecast) read(true);
   }
   function read(force=false) {
-    const {saw,player}=state();
+    const {saw,player,trees}=state();
     if(bodyMask!==tree.body) {envelope=crownEnvelope(tree);bodyMask=tree.body;}
     const direction=tree.lean
       ? tree.lean.balanced ? tree.lean.u.clone() : fallDirection(tree.lean)
@@ -291,24 +342,33 @@ export function engineeringBench({game,camera,canvas,scene,reset}) {
     const reach=Math.max(.1,envelope.height-(tree.voxels.cutHigh>=0 ? (tree.voxels.middle+.5)*.01 : station?.kind==='branch'?0:point?.y??0));
     forecast={dir:direction,reach,half:Math.atan2(envelope.spread,reach)};
     if(phase!=='done')sector.update(tree,forecast);
+    paintDrawing(plan,g=>drawPlan(g,tree,envelope,forecast,player,obstacles,trees));
     const section=view==='cut'&&saw;
     const a=section?decimal(saw.depth*100)+' см':Math.round(tree.mass)+' кг';
     const b=section?signed(tilt):decimal(THREE.MathUtils.radToDeg(Math.atan2(Math.hypot(tree.com.x,tree.com.z),tree.com.y)))+'°';
     $('label-a').textContent=section?'Глубина пропила':'Расчётная масса';$('value-a').textContent=a;
     $('label-b').textContent=section?(station.kind==='branch'?'Поворот шины':'Наклон шины'):'Наклон к центру масс';$('value-b').textContent=b;
+    const support=$('support'), status=supportStatus(tree.lean,tree.sec);
+    support.hidden=status===null || phase==='done';
+    if(!support.hidden) support.textContent=status;
     const stamp=section?[key(),tree.voxels.version,saw.kerf?.left,saw.depth,tilt].join('|'):'';
     if(section&&!force&&stamp===previousDrawing) return;
     previousDrawing=stamp;
-    paintDrawing(drawing,g=>section?drawSection(g,tree,point,saw):drawPlan(g,tree,envelope,forecast,player));
-    $('legend').textContent=section?'Стрелка — подача шины · разрывы — пропилы':'Штриховка — ожидаемый сектор · ▲ — игрок';
+    if(section) paintDrawing(drawing,g=>drawSection(g,tree,point,saw));
     if(phase==='work') {
       $('new').disabled=!saw?.depth;
-      if(saw?.narrow||tree.squeeze) $('message').textContent='Щель сужается под весом древесины.';
+      if(!saw?.limb && tree.squeeze) $('message').textContent='Щель сужается под весом древесины.';
+      else if($('message').textContent==='Щель сужается под весом древесины.') $('message').textContent='';
     }
   }
   function tick(dt) {
     shadow.update(tree);
-    const {player}=state();
+    const {player,saw}=state();
+    const bar=game.engineeringBar();
+    const show=phase==='work' && owner!==null && saw && !saw.limb;
+    const samples=show?gapSides(tree,saw,bar.length,bar.width):[];
+    arrows.update(tree,saw,samples,show);
+    $('gap-legend').hidden=!samples.some(sample=>sample && Math.abs(sample.change)>=.001);
     if(phase==='survey' && Math.hypot(player.pos.x-tree.base.x,player.pos.z-tree.base.z)<1.76) approach();
     if(phase==='work'&&!state().saw) {leave('Участок отделился.');bodyMask=null;return;}
     if(phase==='work') {

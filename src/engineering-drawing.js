@@ -48,9 +48,28 @@ export function paintDrawing(canvas, draw) {
   draw(g);
 }
 
-export function drawPlan(g, tree, envelope, forecast, player) {
+export function drawPlan(g, tree, envelope, forecast, player, obstacles, trees) {
   const { dir, reach, half } = forecast, scale = 66 / Math.max(reach, envelope.spread, 1);
   const x = 138, y = 81;
+  const at = (px, pz) => [x + (px - tree.base.x)*scale, y + (pz - tree.base.z)*scale];
+  g.strokeStyle = '#526b64'; g.lineWidth = 1.4;
+  for (const obstacle of obstacles) {
+    let points;
+    if (obstacle.kind === 'house') {
+      const {x: hx, z: hz, w, d, yaw} = obstacle, c = Math.cos(yaw), s = Math.sin(yaw);
+      points = [[-w/2,-d/2], [w/2,-d/2], [w/2,d/2], [-w/2,d/2], [-w/2,-d/2]]
+        .map(([a,b]) => [hx + a*c + b*s, hz - a*s + b*c]);
+    } else if (obstacle.kind === 'fence') points = obstacle.points;
+    else throw new Error(`drawPlan: неизвестное препятствие ${obstacle.kind}`);
+    g.beginPath();
+    points.forEach(([px,pz],i) => g[i ? 'lineTo' : 'moveTo'](...at(px,pz)));
+    g.stroke();
+  }
+  for (const other of trees) {
+    if (other === tree) continue;
+    const [ox,oz] = at(other.base.x,other.base.z);
+    g.beginPath(); g.arc(ox,oz,other.shape.radius*scale,0,TAU); g.stroke();
+  }
   g.strokeStyle = '#6f837980'; g.lineWidth = .75;
   for (const line of envelope.traces) {
     g.beginPath(); line.forEach((p,i) => g[i ? 'lineTo' : 'moveTo'](x+p.x*scale, y+p.z*scale)); g.stroke();
