@@ -2912,6 +2912,7 @@ export async function attachGame({ scene: yard, camera: eyes, ground: floor, gro
   };
   return { get active() { return playing; }, setSpawn: (p) => { spawnPoint = p; }, spawn, placeWoodyard: woodyard?.placeByGate, regrow, canStand, enter, leave, tick, look, touchWalk, cost,
     setEngineeringPose, setEngineeringCrouch, engineeringAccessRange, setEngineeringCut, clearEngineeringCut, tiltEngineeringCut,
+    engineeringBar: () => ({ length: barL(), width: BAR_W }),
     get engineeringStick() { return stick; },
     // Для сценариев на стенде (files/scenario.mjs): нажать и отпустить курок, посмотреть внутреннее состояние.
     press: pressSaw, release: releaseSaw, probe: () => ({ round, saw, mode, player, trees, held, woodyard }) };

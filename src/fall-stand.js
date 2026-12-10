@@ -56,6 +56,7 @@ export async function startFallStand({ engineering = false } = {}) {
   const scene = new THREE.Scene(), camera = new THREE.PerspectiveCamera(40, 1, 0.07, 150);
   const compareCrowns = new URLSearchParams(location.search).has('crowns');
   let houseBounds;
+  const obstacles = [];
   if (compareCrowns) {
     const [{planHouse,buildHouse},{makeWorld,RINGS},{driftClouds}] = await Promise.all([
       import('./house.js'),import('./world.js'),import('./sky.js')]);
@@ -66,19 +67,27 @@ export async function startFallStand({ engineering = false } = {}) {
     driftClouds(0);
     world.light(camera);
     addLawn(scene,2*RINGS.far[1]);
-    const house = buildHouse(planHouse(1,{doorWall:'right'}), { Smoke });
+    const plan = planHouse(1,{doorWall:'right'});
+    const house = buildHouse(plan, { Smoke });
     house.position.set(5,0,-11);
     house.rotation.y = -.35;
     scene.add(house);
+    obstacles.push({ kind: 'house', x: house.position.x, z: house.position.z, yaw: house.rotation.y, w: plan.w, d: plan.d });
     houseBounds = new THREE.Box3().setFromObject(house).expandByScalar(.3);
   } else {
     clearing(scene);
     if (engineering) {
-      const [{ planHouse, buildHouse }, { makeFence }] = await Promise.all([import('./house.js'), import('./fence.js')]);
-      const house = buildHouse(planHouse(1, { doorWall: 'right' }));
+      const [{ planHouse, buildHouse }, { makeFence, YARD }] = await Promise.all([import('./house.js'), import('./fence.js')]);
+      const plan = planHouse(1, { doorWall: 'right' });
+      const house = buildHouse(plan);
       house.position.set(5, 0, -11);
       house.rotation.y = -0.35;
       scene.add(house, makeFence({ open: () => false }));
+      obstacles.push({ kind: 'house', x: house.position.x, z: house.position.z, yaw: house.rotation.y, w: plan.w, d: plan.d });
+      // open: () => false заканчивает обе боковые стороны при z=0 и убирает заднюю.
+      obstacles.push({ kind: 'fence', points: [
+        [-YARD.w/2, 0], [-YARD.w/2, YARD.d/2], [YARD.w/2, YARD.d/2], [YARD.w/2, 0],
+      ] });
     }
   }
   const query = new URLSearchParams(location.search);
@@ -178,7 +187,7 @@ export async function startFallStand({ engineering = false } = {}) {
     walkable: (x, z) => Math.hypot(x, z) < 25 && !(houseBounds && x >= houseBounds.min.x && x <= houseBounds.max.x && z >= houseBounds.min.z && z <= houseBounds.max.z),
     treePlots: supportFixture ? [{ x: 0, z: 0, r: radius }, { x: 4.4, z: 10.7, r: 0.2 }] : [{ x: 0, z: 0, r: radius }], study });
   const bench = engineering ? (await import('./engineering-bench.js')).engineeringBench({
-    game, camera, canvas, scene, reset,
+    game, camera, canvas, scene, reset, obstacles,
   }) : null;
   function observe() {
     if (game.active) game.leave();

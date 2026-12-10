@@ -165,8 +165,12 @@
           <div class="eng-readings">
             <div class="eng-species">Клён ясенелистный</div>
             <div class="eng-tabs" role="group" aria-label="Вид чертежа"><button id="eng-plan-tab" aria-pressed="true">План падения</button><button id="eng-cut-tab" aria-pressed="false" disabled>Разрез</button></div>
-            <figure class="eng-figure"><canvas id="eng-drawing" width="640" height="312" role="img" aria-label="План падения дерева"></canvas><figcaption id="eng-legend"></figcaption></figure>
+          </div>
+          <figure class="eng-figure eng-plan"><canvas id="eng-plan" width="640" height="312" role="img" aria-label="План падения дерева"></canvas><figcaption id="eng-plan-legend"></figcaption></figure>
+          <div class="eng-readings">
+            <figure class="eng-figure" id="eng-section" hidden><canvas id="eng-drawing" width="640" height="312" role="img" aria-label="Разрез выбранного участка с существующими пропилами"></canvas><figcaption>Стрелка — подача шины · разрывы — пропилы</figcaption></figure>
             <dl class="eng-values"><div><dt id="eng-label-a"></dt><dd id="eng-value-a"></dd></div><div><dt id="eng-label-b"></dt><dd id="eng-value-b"></dd></div></dl>
+            <p id="eng-support" hidden></p>
           </div>
           <div class="eng-tools">
             <div id="eng-survey"><button id="eng-approach" class="eng-primary">Подойти к стволу <span>→</span></button><button id="eng-crouch">Присесть</button></div>
@@ -178,6 +182,7 @@
                 <div><span class="eng-label" id="eng-angle-label">Наклон шины</span><div class="eng-angle"><button id="eng-minus" aria-label="Уменьшить угол">−</button><output id="eng-angle">0°</output><button id="eng-plus" aria-label="Увеличить угол">+</button></div></div>
               </div>
               <button id="eng-saw" class="eng-primary">Пилить <small>удерживай</small></button>
+              <p id="eng-gap-legend" hidden>Красный — сжатие · зелёный — раскрытие щели</p>
               <div class="eng-history"><button id="eng-new" disabled>Новый пропил</button><button id="eng-previous" hidden>Предыдущий пропил</button></div>
             </div>
             <p id="eng-message" role="status"></p>
