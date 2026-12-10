@@ -17,7 +17,6 @@ function arrow(g, x, y, dx, dy, length) {
 
 // Размер поля берём из оставшейся древесины выбранного падающего тела.
 export function crownEnvelope(tree) {
-  const traces = [];
   let height = 0, spread = 0;
   tree.stems.forEach((stem, i) => {
     if (!(tree.body & (1 << i))) return;
@@ -28,11 +27,10 @@ export function crownEnvelope(tree) {
           height = Math.max(height, p.y);
           spread = Math.max(spread, Math.hypot(p.x, p.z));
         }
-        if (part.axis.level <= 2 && points.length) traces.push(points.map(q => q.p));
       }
     }
   });
-  return { height, spread, traces };
+  return { height, spread };
 }
 
 export function paintDrawing(canvas, draw) {
@@ -70,30 +68,21 @@ export function drawPlan(g, tree, envelope, forecast, player, obstacles, trees) 
     const [ox,oz] = at(other.base.x,other.base.z);
     g.beginPath(); g.arc(ox,oz,other.shape.radius*scale,0,TAU); g.stroke();
   }
-  g.strokeStyle = '#6f837980'; g.lineWidth = .75;
-  for (const line of envelope.traces) {
-    g.beginPath(); line.forEach((p,i) => g[i ? 'lineTo' : 'moveTo'](x+p.x*scale, y+p.z*scale)); g.stroke();
-  }
-  g.strokeStyle = '#455f615c'; g.setLineDash([3,4]);
-  segment(g, x-84, y, x+84, y); segment(g,x,y-70,x,y+70); g.setLineDash([]);
   const a = Math.atan2(dir.z, dir.x), r = reach*scale;
   if (dir.lengthSq()) {
     g.beginPath(); g.moveTo(x,y); g.arc(x,y,r,a-half,a+half); g.closePath();
-    g.fillStyle='#bc634326'; g.fill(); g.strokeStyle='#ad523d'; g.stroke();
+    g.fillStyle='#bc634355'; g.fill(); g.strokeStyle='#ad523d'; g.lineWidth=1.5; g.stroke();
     g.save(); g.clip(); g.strokeStyle='#a54f3460';
     for (let i=x-160;i<x+160;i+=7) segment(g,i,y+80,i+100,y-80);
-    g.restore(); arrow(g,x,y,dir.x,dir.z,r);
+    g.restore();
   }
-  g.fillStyle=ink; g.beginPath(); g.arc(x,y,3,0,TAU); g.fill();
-  const mx=x+tree.com.x*scale, my=y+tree.com.z*scale;
-  g.strokeStyle=red; g.lineWidth=1.2; g.beginPath(); g.arc(mx,my,3.8,0,TAU); g.stroke();
-  segment(g,mx+3,my-3,210,29); text(g,'центр масс',213,29,red);
+  g.fillStyle=ink; g.beginPath(); g.arc(x,y,Math.max(3,tree.shape.radius*scale),0,TAU); g.fill();
   const px=x+(player.pos.x-tree.base.x)*scale, py=y+(player.pos.z-tree.base.z)*scale;
   g.save(); g.translate(px,py); g.rotate(-player.yaw); g.fillStyle=blue;
   g.beginPath(); g.moveTo(0,-5); g.lineTo(3.5,4); g.lineTo(-3.5,4); g.closePath(); g.fill(); g.restore();
   g.strokeStyle=ink; g.lineWidth=1; segment(g,13,137,13+2*scale,137);
   for (const at of [13,13+2*scale]) segment(g,at,134,at,140);
-  text(g,'2 м',15,130); text(g,'С ↑',278,18);
+  text(g,'2 м',15,130);
 }
 
 function drawBranchSection(g, saw) {

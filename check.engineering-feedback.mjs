@@ -12,7 +12,7 @@ const { decodeMaple, mapleZone } = await import('./src/maple-library.js');
 const { TrunkVoxels } = await import('./src/trunk.js');
 const { section } = await import('./src/physics.js');
 const { gapSides } = await import('./src/engineering-gap.js');
-const { supportStatus } = await import('./src/engineering-bench.js');
+const { remainingStrength } = await import('./src/engineering-bench.js');
 const { drawPlan } = await import('./src/engineering-drawing.js');
 const bytes = gunzipSync(await readFile('assets/maples/20-0.bin.gz'));
 const maple = decodeMaple(bytes.buffer.slice(bytes.byteOffset, bytes.byteOffset + bytes.byteLength));
@@ -56,13 +56,17 @@ for (const azimuth of [0, Math.PI / 4, Math.PI / 2]) {
 }
 
 const intact = { intact: [{}] }, cut = { intact: [] };
-assert.equal(supportStatus(null, null), null);
-assert.match(supportStatus({ load: .599, balanced: false }, intact), /^Опора устойчива/);
-assert.match(supportStatus({ load: .6, balanced: false }, intact), /^Опора ослаблена/);
-assert.match(supportStatus({ load: .8, balanced: false }, intact), /^Близко к пределу/);
-assert.match(supportStatus({ load: 1.1, balanced: true }, intact), /^Равновесие/);
-assert.match(supportStatus({ load: .8, balanced: false }, cut), /^Опора на спиле/);
-assert.match(supportStatus({ load: .9999, balanced: false }, intact), /99,9%/);
+assert.equal(remainingStrength(null, null), null);
+assert.equal(remainingStrength({ load: null }, intact), null);
+assert.deepEqual(remainingStrength({ load: 0, balanced: true }, intact), { percent: 100, color: 'green' });
+assert.equal(remainingStrength({ load: .599 }, intact).color, 'green');
+assert.equal(remainingStrength({ load: .6 }, intact).color, 'ochre');
+assert.equal(remainingStrength({ load: .8 }, intact).color, 'red');
+assert.equal(remainingStrength({ load: 1 }, intact).percent, 0);
+assert.equal(remainingStrength({ load: 1.1 }, intact).percent, 0);
+assert.equal(remainingStrength({ load: -.1 }, intact).percent, 100);
+assert.equal(remainingStrength({ load: .8 }, cut), null);
+assert.throws(() => remainingStrength({ load: NaN }, intact), /неверная нагрузка/);
 
 const paths = [], context = new Proxy({}, { get(target, key) {
   if (key === 'moveTo' || key === 'lineTo') return (...args) => paths.push([key, ...args]);
