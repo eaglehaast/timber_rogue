@@ -13,6 +13,13 @@ HALF = TEXTURES / 'half'
 SMALL = 256
 
 
+def webp_is_lossless(source):
+    """True, если WebP сжат без потерь: способ кодирования определяется по содержимому файла — chunk VP8L
+    (без потерь) или VP8  (с потерями), — а не по расширению и не по наличию прозрачности."""
+    with open(source, 'rb') as file:
+        return b'VP8L' in file.read(40)
+
+
 def shrink(image, size):
     """Уменьшает картинку. С прозрачностью цвет и прозрачность уменьшаются порознь: иначе Pillow умножает цвет на
     прозрачность и делит обратно, и под совсем прозрачными точками вместо цвета травинки остаётся чёрный — вдали
@@ -33,11 +40,13 @@ def main():
         image = Image.open(source)
         if min(image.size) > SMALL:
             image = shrink(image, (image.width // 2, image.height // 2))
-        alpha = image.mode in ('RGBA', 'LA', 'P')
         if source.suffix.lower() == '.webp':
-            # С прозрачностью — без потерь: края листьев и травинок по альфе, артефакты сжатия там видны;
-            # exact — цвет под прозрачными точками не обнуляется.
-            image.save(target, lossless=alpha, exact=alpha, quality=90, method=6)
+            # Способ сжатия цвета наследуется от оригинала (VP8L/VP8  в файле), а не от наличия альфы:
+            # для lossy-оригиналов lossless-копия выходила больше полноразмерного оригинала.
+            # exact — цвет под прозрачными точками не обнуляется; альфа остаётся без потерь в любом случае.
+            lossless = webp_is_lossless(source)
+            image.save(target, lossless=lossless, exact=True,
+                       quality=90 if lossless else 95, method=6)
         elif source.suffix.lower() == '.png':
             image.save(target, optimize=True)
         else:
