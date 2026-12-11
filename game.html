@@ -6,7 +6,7 @@
   <meta name="theme-color" content="#18231f">
   <title>Игра · Timber Rogue</title>
   <link rel="stylesheet" href="style.css?v=engineering-sheet">
-  <link rel="stylesheet" href="engineering.css">
+  <link rel="stylesheet" href="engineering.css?v=gap-vector">
   <script type="importmap">
     { "imports": {
       "three": "./vendor/three.module.min.js",
@@ -33,6 +33,7 @@
       "./src/maple-library.js": "./src/maple-library.js?v=mixed-yard",
       "./src/main.js": "./src/main.js?v=engineering-sheet",
       "./src/fall-stand.js": "./src/fall-stand.js?v=engineering-grouped-crown",
+      "./src/engineering-bench.js": "./src/engineering-bench.js?v=gap-vector",
       "./src/crown-study.js": "./src/crown-study.js?v=grouped-engineering"
     } }
   </script>
@@ -158,7 +159,21 @@
       <section id="engineering-stand" aria-label="Стенд инженерного пиления" hidden>
         <header class="eng-head"><a href="./stands.html#stands">← Стенды</a><h1>Инженерное пиление</h1><span>Timber Rogue</span><button id="eng-reset">Сбросить стенд</button></header>
         <div class="eng-view"><div class="eng-caption"><b id="eng-status" role="status">Осмотр дерева</b><span id="eng-hint"></span></div>
-          <div id="eng-gap-labels"><span hidden></span><span hidden></span></div>
+          <div id="eng-gap-labels">
+            <svg class="eng-gap-lines" aria-hidden="true"><line hidden></line><line hidden></line></svg>
+            <svg class="eng-gap-indicator" viewBox="0 0 80 152" hidden aria-hidden="true">
+              <path d="M36 8 H44 V32 H51 L40 52 L29 32 H36 Z"></path>
+              <path d="M36 8 H44 V32 H51 L40 52 L29 32 H36 Z"></path>
+              <rect x="4" y="62" width="72" height="28" rx="3" fill="#EEE9DC"></rect>
+              <text x="40" y="76" text-anchor="middle" dominant-baseline="central"></text>
+            </svg>
+            <svg class="eng-gap-indicator" viewBox="0 0 80 152" hidden aria-hidden="true">
+              <path d="M36 8 H44 V32 H51 L40 52 L29 32 H36 Z"></path>
+              <path d="M36 8 H44 V32 H51 L40 52 L29 32 H36 Z"></path>
+              <rect x="4" y="62" width="72" height="28" rx="3" fill="#EEE9DC"></rect>
+              <text x="40" y="76" text-anchor="middle" dominant-baseline="central"></text>
+            </svg>
+          </div>
           <div class="eng-adjust" id="eng-adjust" hidden>
             <div><span class="eng-label">Точка на коре</span><div class="eng-pad" role="group" aria-label="Перемещение по точкам">
               <button data-step="up" aria-label="Точкой выше">↑</button><button data-step="left" aria-label="Вокруг влево">←</button><button data-step="down" aria-label="Точкой ниже">↓</button><button data-step="right" aria-label="Вокруг вправо">→</button></div></div>
