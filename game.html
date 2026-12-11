@@ -64,6 +64,7 @@
         <button id="touch-saw" class="saw-trigger" type="button" aria-label="Газ"><img class="trigger-rest" alt="" draggable="false"><img class="trigger-down" data-art="pressedAsset" alt="" draggable="false"><span class="action-label"></span></button>
         <button id="winch-control" type="button" hidden></button>
         <div id="utility">
+          <button id="cleanup-fallen" type="button" hidden>Убрать сваленные деревья</button>
           <a id="back" href="./stands.html#stands">← Стенды</a>
           <details id="help"><summary aria-label="Управление">?</summary>
             <div id="help-body">
@@ -157,7 +158,7 @@
         </div>
       </section>
       <section id="engineering-stand" aria-label="Стенд инженерного пиления" hidden>
-        <header class="eng-head"><a href="./stands.html#stands">← Стенды</a><h1>Инженерное пиление</h1><span>Timber Rogue</span><button id="eng-reset">Сбросить стенд</button></header>
+        <header class="eng-head"><a href="./stands.html#stands">← Стенды</a><h1>Инженерное пиление</h1><span>Timber Rogue</span><button id="eng-cleanup-all" type="button" hidden>Убрать сваленные деревья</button><button id="eng-reset">Сбросить стенд</button></header>
         <div class="eng-view"><div class="eng-caption"><b id="eng-status" role="status">Осмотр дерева</b><span id="eng-hint"></span></div>
           <div id="eng-gap-labels">
             <svg class="eng-gap-lines" aria-hidden="true"><line hidden></line><line hidden></line></svg>
@@ -196,6 +197,11 @@
               <div class="eng-location"><span id="eng-station" aria-live="polite"></span></div>
               <button id="eng-saw" class="eng-primary">Пилить <small>удерживай</small></button>
               <div class="eng-history"><button id="eng-new" disabled>Новый пропил</button><button id="eng-previous" hidden>Предыдущий пропил</button></div>
+            </div>
+            <div id="eng-cleanup-choice" class="eng-cleanup" role="group" aria-label="Выбор уборки поваленного дерева" hidden>
+              <p>Дерево на земле. Убрать его или продолжить разделку?</p>
+              <button id="eng-cleanup-tree" type="button">Убрать дерево</button>
+              <button id="eng-cleanup-manual" type="button">Разделать самостоятельно</button>
             </div>
             <p id="eng-message" role="status"></p>
           </div>

@@ -179,7 +179,8 @@ export async function startFallStand({ engineering = false } = {}) {
     },
     onLand() {
       stage = 'down';
-      bench?.finish('Дерево на земле');
+      if (engineering) bench?.landed();
+      else bench?.finish('Дерево на земле');
       action.disabled = false; action.textContent = 'Повторить падение';
       label.textContent = broken === null ? 'Ствол на земле' : 'Ствол на земле · отломилось ветвей: ' + broken;
     },

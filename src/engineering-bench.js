@@ -320,6 +320,7 @@ export function engineeringBench({game,camera,canvas,scene,reset,obstacles}) {
     const working=phase==='work', saw=state().saw;
     stand.dataset.phase=phase;
     grid.group.visible=working;
+    $('cleanup-all').hidden=!game.hasFallenWood();
     $('back').hidden=$('work').hidden=$('adjust').hidden=$('section').hidden=!working;
     $('survey').hidden=phase!=='survey';
     $('crouch').textContent=state().player.crouch?'Встать':'Присесть';
@@ -417,6 +418,18 @@ export function engineeringBench({game,camera,canvas,scene,reset,obstacles}) {
   for(const button of stand.querySelectorAll('[data-step]')) button.onclick=()=>step(button.dataset.step);
   $('minus').onclick=()=>angle(-1);$('plus').onclick=()=>angle(1);
   $('back').onclick=()=>leave();$('approach').onclick=approach;
+  function cleanFallen() {
+    game.cleanFallenWood();
+    $('cleanup-choice').hidden=true;
+    status('У костра и поленницы','Можно вернуться к пню и продолжить разделку.');
+    sync();
+  }
+  $('cleanup-all').onclick=cleanFallen;
+  $('cleanup-tree').onclick=cleanFallen;
+  $('cleanup-manual').onclick=()=>{
+    $('cleanup-choice').hidden=true;
+    status('Дерево на земле','Продолжай самостоятельную разделку или убери его позже.');
+  };
   $('crouch').onclick=()=>{game.setEngineeringCrouch(!state().player.crouch);sync();};
   $('new').onclick=()=>{seat(station,row,side,false);$('message').textContent='Новая плоскость. Предыдущий пропил сохранён.';};
   $('previous').onclick=()=>{
@@ -442,6 +455,7 @@ export function engineeringBench({game,camera,canvas,scene,reset,obstacles}) {
   addEventListener('blur',stop); document.addEventListener('visibilitychange',()=>{if(document.hidden)stop();});
   function start() {
     arrows.hide();tree=state().trees[0]; phase='survey'; history.clear(); point=orbit=null; bodyMask=null;
+    $('cleanup-choice').hidden=true;
     shadow.update(tree);
     game.enter({x:tree.base.x,z:tree.base.z+4.4},0,document.body.classList.contains('touch'),false);
     game.setEngineeringCrouch(false);game.setEngineeringPose(state().player.pos,0,.12);
@@ -449,8 +463,15 @@ export function engineeringBench({game,camera,canvas,scene,reset,obstacles}) {
     $('message').textContent=''; sector.group.visible=true;sync();read(true);
   }
   function finish(title) {
-    phase='done';stop();look=point=orbit=null;sector.group.visible=false;shadow.hide();arrows.hide();sync();status(title,'');
+    phase='done';stop();look=point=orbit=null;sector.group.visible=false;shadow.hide();arrows.hide();$('cleanup-choice').hidden=true;sync();status(title,'');
     $('message').textContent='Сбрось стенд, чтобы повторить опыт.';if(forecast) read(true);
+  }
+  function landed() {
+    tree=state().trees[0]; phase='survey'; look=point=orbit=null; bodyMask=null;
+    sector.group.visible=true; shadow.update(tree); arrows.hide();
+    $('cleanup-choice').hidden=!game.hasFallenWood();
+    status('Дерево на земле','Выбери уборку или продолжай самостоятельную разделку.');
+    $('message').textContent=''; sync(); read(true);
   }
   function read(force=false) {
     const {saw,player,trees}=state();
@@ -509,7 +530,7 @@ export function engineeringBench({game,camera,canvas,scene,reset,obstacles}) {
     const {saw}=state(), bar=game.engineeringBar(), show=showGapArrows(phase,saw);
     const samples=show?gapSides(tree,saw,bar.length,bar.width):[];
     arrows.update(tree,saw,samples,show,dt);
-    clock+=dt;if(clock>=.1) {clock=0;read();}
+    clock+=dt;if(clock>=.1) {clock=0;read();$('cleanup-all').hidden=!game.hasFallenWood();}
   }
-  return {start,finish,tick};
+  return {start,finish,landed,tick};
 }

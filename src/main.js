@@ -73,6 +73,8 @@ const CHEW = 3;           // мм: цепь встаёт, пилу ещё мож
 const BIND = 1;           // мм: шину зажало в пропиле
 const STRAIN = 0.5;       // недопил ветки держит такую долю своей прочности — щель уже сужается или раскрывается
 const RESULT_SHOWN = 4000; // мс: столько итог раунда висит на экране
+const AUTO_LOG_LENGTH = 0.8; // м: попадает в существующий диапазон поленницы 50–100 см
+const CLEANUP_SYNC_INTERVAL = 100; // мс: обновление кнопки после ручного разделения дерева
 const OPEN = 14;          // мм: шире — щель раскрывается
 const LEAN = THREE.MathUtils.degToRad(0.4); // настолько наклонился ствол — это уже заметно
 const MAX_TILT = THREE.MathUtils.degToRad(60);
@@ -109,6 +111,7 @@ const hintEl = document.getElementById('hint');
 const depthEl = document.getElementById('depth');
 const depthFillEl = document.getElementById('depthFill');
 const resultEl = document.getElementById('result');
+const cleanupButton = document.getElementById('cleanup-fallen');
 const logEl = document.getElementById('log');
 const gapEl = document.getElementById('gap');
 const kitEl = document.getElementById('kit');
@@ -122,7 +125,7 @@ const winchControl = document.getElementById('winch-control');
 let scene, camera, ground, groundNormal, walkable, winch;
 let fallObserver = null, fallView = null, restoreFallCamera = false, fallCameraLayers = 0;
 let playing = false, touch = false;
-let resultTimer;
+let resultTimer, awaitingCleanupChoice = false, cleanupSyncAt = 0;
 let sawPointer = null;
 // Угол обзора по вертикали. Широкий угол у ствола растягивает картинку и укачивает,
 // поэтому по умолчанию он умеренный, а клавиши − и = его меняют.
@@ -241,6 +244,9 @@ const fallen = (tree, i) => !(tree.standing & (1 << i)) || (tree.done && Boolean
 let planting = 0;
 async function regrow(rnd = Math.random, progress) {
   const request = ++planting;
+  awaitingCleanupChoice = false;
+  clearTimeout(resultTimer);
+  resultEl.hidden = cleanupButton.hidden = true;
   const seeds = plots.map((_,slot) => mixedPlanting ? Math.floor(slot/mapleRadii.length)%variantsPerRadius : (rnd() * 2 ** 32) >>> 0);
   const legacyLeaves = plots.map((_, slot) => !fallStand?.artisticCrown?.(slot));
   if (legacyLeaves.some(Boolean)) await loadLeafAtlas();
@@ -289,6 +295,7 @@ async function regrow(rnd = Math.random, progress) {
   arm(0);
   clearTimeout(resultTimer);
   resultEl.hidden = true;
+  syncCleanupButton();
   logEl.replaceChildren();
 }
 
@@ -906,6 +913,7 @@ function take(i) {
 // Подсказка на пару секунд: почему не вышло то, что нажал.
 let noted = { text: '', until: 0 };
 const notice = (text) => { noted = { text, until: performance.now() + 2500 }; };
+cleanupButton.addEventListener('click', cleanAllFallenTrees);
 
 // Ячейки инвентаря: что в руках, где брошенные пилы.
 const kitCells = [...kitEl.querySelectorAll('button')];
@@ -1159,6 +1167,7 @@ function grab() {
     mass: body.wood.mass,
     worldPos,
   };
+  syncCleanupButton();
 }
 
 function regrip() {
@@ -1194,6 +1203,7 @@ function letGo(why) {
     body.wake();
   }
   if (why) notice(why);
+  syncCleanupButton();
 }
 
 // Лёгкие и средние куски плавно парят в воздухе перед игроком, а тяжёлые брёвна (до 1 м длиной) катятся по земле перед игроком как колесо.
@@ -1868,6 +1878,188 @@ function relay(old) {
   return body;
 }
 
+const isWoodBody = (body) => Boolean(body.limb || body.limbs?.length || body.logs?.length || body.voxels);
+
+function eligibleFallenTrees() {
+  if (!woodyard) return [];
+  return trees.filter((tree) => tree.done && tree.fall && !(tree.standing & ~tree.body)
+    && (tree.world.bodies.some(isWoodBody) || grasp?.tree === tree && isWoodBody(grasp.body)));
+}
+
+function syncCleanupButton() {
+  cleanupButton.hidden = eligibleFallenTrees().length === 0;
+}
+
+function cleanAllFallenTrees() {
+  const targets = eligibleFallenTrees();
+  if (!targets.length) {
+    syncCleanupButton();
+    return;
+  }
+  autoCleanFallenTrees(targets);
+}
+
+function cleanFallenTree(tree) {
+  if (!eligibleFallenTrees().includes(tree)) {
+    awaitingCleanupChoice = false;
+    clearTimeout(resultTimer);
+    resultEl.hidden = true;
+    syncCleanupButton();
+    return;
+  }
+  autoCleanFallenTrees([tree]);
+}
+
+function unfixHarvestSet(tree, set) {
+  if (set && tree.world.sets.includes(set)) tree.world.unfix(set);
+}
+
+function createBurnBatch() {
+  const object = new THREE.Group();
+  scene.add(object);
+  return { object, mass: 0, length: 0 };
+}
+
+function sendHarvestedBody(body, batch) {
+  if (!body.wood) classifyLimbBody(body);
+  if (body.wood.fitsPile) {
+    woodyard.acceptLogIntoWoodpile(body, false);
+    return;
+  }
+  batch.object.attach(body.object);
+  batch.mass += body.wood.mass;
+  batch.length = Math.max(batch.length, body.wood.length);
+}
+
+function harvestLimb(tree, limb, frame, batch) {
+  unfixHarvestSet(tree, limb.set);
+  const mainPart = limb.parts[0];
+  if (!mainPart) throw new Error('harvestLimb: у поваленной ветви нет частей');
+  const axis = mainPart.axis;
+  let current = limb;
+  if (axis.stem !== undefined) {
+    for (;;) {
+      const part = current.parts.find((piece) => piece.axis === axis);
+      if (!part) throw new Error('harvestLimb: ось ствола потеряна при разделении');
+      if (part.to - part.from <= AUTO_LOG_LENGTH) break;
+      const next = current.split(axis, part.from + AUTO_LOG_LENGTH).dress();
+      current.dress();
+      const body = limbBody(current, frame, true);
+      tree.world.remove(body);
+      sendHarvestedBody(body, batch);
+      current = next;
+    }
+  }
+  const body = limbBody(current, frame, true);
+  tree.world.remove(body);
+  sendHarvestedBody(body, batch);
+}
+
+function harvestLog(tree, log, source, batch) {
+  unfixHarvestSet(tree, log.set);
+  const frame = tree.world.frame(log.group, new THREE.Matrix4())
+    .multiply(new THREE.Matrix4().makeTranslation(0, -log.floor * VOXEL, 0));
+  const layer = log.n * log.m, rowsPerLog = Math.floor(AUTO_LOG_LENGTH / VOXEL);
+  if (rowsPerLog < 1) throw new Error(`harvestLog: шаг сетки ${VOXEL} м слишком крупный для секции`);
+  while (log.data.some(Boolean)) {
+    let first = 0;
+    while (first < log.ny && !log.data.subarray(first * layer, (first + 1) * layer).some(Boolean)) first++;
+    if (first === log.ny) throw new Error('harvestLog: сетка сообщает древесину без занятых слоёв');
+    const end = Math.min(log.ny, first + rowsPerLog), ids = [];
+    for (let id = first * layer; id < end * layer; id++) if (log.data[id]) ids.push(id);
+    if (!ids.length) throw new Error(`harvestLog: пустой фрагмент слоёв ${first}–${end}`);
+    const body = dropPiece(log.detach(ids), frame, source);
+    tree.world.remove(body);
+    sendHarvestedBody(body, batch);
+  }
+}
+
+function removeHarvestSource(tree, body, batch) {
+  tree.world.remove(body);
+  const limbs = new Set([...(body.limbs ?? []), ...(body.limb ? [body.limb] : [])]);
+  for (const limb of limbs) {
+    const frame = tree.world.frame(limb.group, new THREE.Matrix4());
+    harvestLimb(tree, limb, frame, batch);
+  }
+  const logs = new Set([...(body.logs ?? []), ...(body.voxels ? [body.voxels] : [])]);
+  for (const log of logs) harvestLog(tree, log, body, batch);
+  body.object.removeFromParent();
+  body.object.traverse((child) => { if (child.isMesh) disposeOwnedGeometry(child.geometry); });
+}
+
+function autoCleanFallenTrees(targets) {
+  const eligible = eligibleFallenTrees();
+  if (!Array.isArray(targets) || targets.some((tree) => !eligible.includes(tree)))
+    throw new Error('autoCleanFallenTrees: переданы деревья, не готовые к уборке');
+  const candidates = [...new Set(targets)];
+  if (!candidates.length) throw new Error('autoCleanFallenTrees: нет готовых поваленных деревьев');
+  if (!woodyard) throw new Error('autoCleanFallenTrees: в сцене не подключён хоздвор');
+  if (grasp && candidates.includes(grasp.tree)) {
+    const { tree, body } = grasp;
+    grasp = null;
+    tree.world.add(body);
+    body.velocity.set(0, 0, 0);
+    body.spin.set(0, 0, 0);
+    body.wake();
+  }
+  const previous = round, batch = createBurnBatch();
+  try {
+    for (const tree of candidates) {
+      round = tree;
+      const bodies = tree.world.bodies.filter(isWoodBody);
+      for (const body of bodies) {
+        removeHarvestSource(tree, body, batch);
+      }
+    }
+  } finally {
+    round = previous;
+  }
+  if (batch.mass) {
+    woodyard.sendToCampfire({
+      object: batch.object,
+      wood: {
+        kind: 'branch', mass: batch.mass, length: Math.max(batch.length, 0.1), radius: 0.05,
+        cutDir: new THREE.Vector3(0, 0, 1), title: 'Ветки и остатки кроны',
+      },
+    }, 'Ветки и остатки кроны отправлены в костёр');
+  } else batch.object.removeFromParent();
+  const { position, target } = woodyard.observationPoint();
+  player.pos.copy(position);
+  player.pos.y = ground(position.x, position.z);
+  const direction = target.sub(player.pos);
+  player.yaw = Math.atan2(-direction.x, -direction.z);
+  player.pitch = 0;
+  awaitingCleanupChoice = false;
+  resultEl.hidden = true;
+  clearTimeout(resultTimer);
+  frame(0);
+  syncCleanupButton();
+  notice(`Убрано поваленных деревьев: ${candidates.length}`);
+}
+
+function offerCleanupChoice(tree) {
+  if (engineeringEnabled || !playing || !eligibleFallenTrees().includes(tree)) return;
+  const choice = document.createElement('div');
+  choice.className = 'cleanup-choice';
+  const label = document.createElement('small');
+  label.textContent = 'Что делать с деревом?';
+  const clean = document.createElement('button');
+  clean.type = 'button';
+  clean.textContent = 'Убрать дерево';
+  clean.addEventListener('click', () => cleanFallenTree(tree));
+  const manual = document.createElement('button');
+  manual.type = 'button';
+  manual.textContent = 'Разделать самостоятельно';
+  manual.addEventListener('click', () => {
+    awaitingCleanupChoice = false;
+    clearTimeout(resultTimer);
+    resultEl.hidden = true;
+  });
+  choice.append(label, clean, manual);
+  resultEl.append(choice);
+  awaitingCleanupChoice = true;
+}
+
 // Нагрузки на ветку limb от касаний тела body — в осях ветки: { axis, s, f, p } — сила f, точка p на её линии
 // и где по оси она приложена (s — у точки капсулы, ближайшей к линии силы).
 function loadsOn(body, limb) {
@@ -1975,7 +2167,8 @@ function land(simple = false) {
   if (rest) {
     round.voxels.restand();
     standUp(rest);
-  }
+  } else offerCleanupChoice(round);
+  syncCleanupButton();
 }
 
 // Пилить можно стоящее дерево и всё, что осталось, когда оно легло: пень, отщеп, спинку. Раунд кончается только по R.
@@ -1984,11 +2177,12 @@ const canSaw = () => !round.top || round.done;
 function showResult(title, notes) {
   say('result', `${title} ${notes.join('. ')}`);
   if (!playing) return;
+  awaitingCleanupChoice = false;
   clearTimeout(resultTimer);
   resultEl.innerHTML = `${title}${notes.map((n) => `<small>${n}</small>`).join('')}<small>R — новые клёны</small>`;
   resultEl.hidden = false;
   // Итог висит недолго и остаётся в журнале: дальше можно кромсать пень, пока не нажмёшь R.
-  resultTimer = setTimeout(() => { resultEl.hidden = true; }, RESULT_SHOWN);
+  resultTimer = setTimeout(() => { if (!awaitingCleanupChoice) resultEl.hidden = true; }, RESULT_SHOWN);
 }
 
 // Ближайшее к игроку дерево по горизонтали.
@@ -2733,6 +2927,10 @@ function tick(now, dt) {
     else update(dt);
     beat(now);
   } else updateTrees(dt);
+  if (now >= cleanupSyncAt) {
+    cleanupSyncAt = now + CLEANUP_SYNC_INTERVAL;
+    syncCleanupButton();
+  }
   if (yardCrowns) updateYardCrowns();
   winch?.update();
   fallObserver?.update(now);
@@ -2787,6 +2985,7 @@ export async function attachGame({ scene: yard, camera: eyes, ground: floor, gro
     scene,
     origin: engineeringEnabled ? new THREE.Vector3(10, 0, 9) : undefined,
     withFence: false,
+    withPaving: !engineeringEnabled,
     onNotice: (msg) => {
       notice(msg);
       if (round) {
@@ -2913,7 +3112,12 @@ export async function attachGame({ scene: yard, camera: eyes, ground: floor, gro
     saw.loose = false;
     return degrees * fraction;
   };
-  return { get active() { return playing; }, setSpawn: (p) => { spawnPoint = p; }, spawn, placeWoodyard: woodyard?.placeByGate, regrow, canStand, enter, leave, tick, look, touchWalk, cost,
+  return {
+    get active() { return playing; },
+    setSpawn: (p) => { spawnPoint = p; },
+    spawn, placeWoodyard: woodyard?.placeByGate, regrow, canStand, enter, leave, tick, look, touchWalk, cost,
+    hasFallenWood: () => eligibleFallenTrees().length > 0,
+    cleanFallenWood: cleanAllFallenTrees,
     setEngineeringPose, setEngineeringCrouch, engineeringAccessRange, setEngineeringCut, clearEngineeringCut, tiltEngineeringCut,
     engineeringBar: () => ({ length: barL(), width: BAR_W }),
     get engineeringStick() { return stick; },
