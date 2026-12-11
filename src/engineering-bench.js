@@ -13,7 +13,6 @@ const heights = ringHeights();
 const signed = n => (n > 0 ? '+' : '') + Math.round(n) + '°';
 const decimal = n => n.toLocaleString('ru', { maximumFractionDigits: 1 });
 const V = (x=0,y=0,z=0) => new THREE.Vector3(x,y,z);
-const NAVIGATION_REACH = 3*ENGINEERING_RING_STEP;
 const NAVIGATION_TIE = 1e-6;
 
 export function remainingStrength(lean, sec) {
@@ -38,11 +37,26 @@ export function gapIndicator(sample, previous, dt) {
 function hasTrunkWood(tree, stem, point, azimuth) {
   const y=point.y-tree.base.y, radius=stem.outline(azimuth,y), center=stem.center(y);
   const direction=V(Math.cos(azimuth),0,Math.sin(azimuth));
-  for(let depth=VOXEL/2;depth<radius;depth+=2*VOXEL) {
-    const local=center.clone().addScaledVector(direction,radius-depth);
+  const tangent=V(-direction.z,0,direction.x);
+  for(const across of [-VOXEL,0,VOXEL]) for(let depth=VOXEL/2;depth<radius;depth+=VOXEL/2) {
+    const local=center.clone().addScaledVector(direction,radius-depth).addScaledVector(tangent,across);
     local.y=y;
     if(stem.contains(local.x,local.y,local.z)
       && (tree.voxels===tree.plain || tree.voxels.solid(local))) return true;
+  }
+  return false;
+}
+
+function hasTrunkSectionWood(tree, stem, point) {
+  const y=point.y-tree.base.y, sampleY=(Math.floor(y/VOXEL)+.5)*VOXEL;
+  const center=stem.center(y), extent=stem.extent, voxels=tree.voxels;
+  const i0=Math.max(0,Math.floor((center.x-extent-voxels.x0)/VOXEL));
+  const i1=Math.min(voxels.n-1,Math.ceil((center.x+extent-voxels.x0)/VOXEL));
+  const k0=Math.max(0,Math.floor((center.z-extent-voxels.z0)/VOXEL));
+  const k1=Math.min(voxels.m-1,Math.ceil((center.z+extent-voxels.z0)/VOXEL));
+  for(let k=k0;k<=k1;k++) for(let i=i0;i<=i1;i++) {
+    const x=voxels.x(i), z=voxels.z(k);
+    if(stem.contains(x,y,z) && (tree.voxels===tree.plain || voxels.solid(V(x,sampleY,z)))) return true;
   }
   return false;
 }
@@ -62,7 +76,12 @@ function spatialStations(tree, range) {
     for(const limb of [stem.crown,...stem.lows.map(low=>low.limb)]) {
       limb.group.updateWorldMatrix(true,false);
       for(const part of limb.parts) {
-        const axis=part.axis, first=Math.max(limb.root(axis),part.from)+.025, rows=[];
+        const axis=part.axis, attachment=limb.group.localToWorld(
+          pointAt(axis,Math.max(limb.root(axis),part.from)).p.clone());
+        const attachmentRow=heights.reduce((best,height,index)=>
+          Math.abs(height+tree.base.y-attachment.y)<Math.abs(heights[best]+tree.base.y-attachment.y)
+            ? index : best,0);
+        const first=Math.max(limb.root(axis),part.from)+.025, rows=[];
         for(let i=0;first+i*ENGINEERING_RING_STEP<part.to-.06;i++) {
           const s=first+i*ENGINEERING_RING_STEP,q=pointAt(axis,s);
           if(q.r<.025) break;
@@ -71,7 +90,7 @@ function spatialStations(tree, range) {
             || Math.hypot(world.x-tree.base.x,world.z-tree.base.z)>1.65) continue;
           rows.push(i);
         }
-        if(rows.length) stations.push({kind:'branch',stemIndex,axis,limb,part,rows,first});
+        if(rows.length) stations.push({kind:'branch',stemIndex,axis,limb,part,rows,first,attachmentRow});
       }
     }
   });
@@ -83,14 +102,19 @@ function pointKey(station,row,side,point) {
     station.axis?Math.round(point.s*1e6):row,side].join('/');
 }
 
-function spatialNodes(tree, range, history) {
+export function spatialNodes(tree, range, history) {
   const nodes=[];
   for(const station of spatialStations(tree,range)) {
     for(const row of station.rows) for(let side=0;side<8;side++) {
       const point=contact(tree,station,row,side);
-      if(station.kind==='trunk'
-        && !hasTrunkWood(tree,tree.shape.stems[station.stemIndex],point,point.azimuth)
-        && !history.has(pointKey(station,row,side,point))) continue;
+      if(station.kind==='trunk') {
+        const stem=tree.shape.stems[station.stemIndex];
+        const wood=hasTrunkWood(tree,stem,point,point.azimuth);
+        const saved=history.has(pointKey(station,row,side,point));
+        const section=saved&&hasTrunkSectionWood(tree,stem,point);
+        const resumable=saved&&section;
+        if(!wood&&!resumable) continue;
+      }
       nodes.push({station,row,side,point});
     }
   }
@@ -113,30 +137,52 @@ function sameStation(from,to) {
     && (a.kind==='trunk' || a.limb===b.limb && a.axis===b.axis && a.part===b.part);
 }
 
-export function chooseSpatialNeighbor(current,candidates,direction,camera) {
+export function chooseSpatialNeighbor(current,candidates,direction,camera,reach) {
   const commandX=direction==='left'?-1:direction==='right'?1:0;
   const commandY=direction==='up'?1:direction==='down'?-1:0;
   camera.updateWorldMatrix(true,false);
   const rotation=camera.getWorldQuaternion(new THREE.Quaternion());
   const right=V(1,0,0).applyQuaternion(rotation), up=V(0,1,0).applyQuaternion(rotation);
-  let best=null;
+  let best=null, bestBranch=null, bestCircumference=null;
   for(const node of candidates) {
     if(pointKey(node.station,node.row,node.side,node.point)
       ===pointKey(current.station,current.row,current.side,current.point)) continue;
+    if(current.station.kind==='trunk' && node.station.kind==='branch'
+      && node.station.attachmentRow!==current.row) continue;
     const delta=node.point.world.clone().sub(current.point.world), distance=delta.length();
-    if(distance<=1e-6 || distance>NAVIGATION_REACH
-      || sameStation(current,node) && !adjacentOnStation(current,node)) continue;
+    const same=sameStation(current,node);
+    if(distance<=1e-6 || !same && distance>reach
+      || same && !adjacentOnStation(current,node)) continue;
     const screenX=delta.dot(right), screenY=delta.dot(up), length=Math.hypot(screenX,screenY);
     if(length<=Number.EPSILON) continue;
     const alignment=(screenX*commandX+screenY*commandY)/length;
     if(alignment<=0) continue;
-    const branch=node.station.kind==='branch' && current.station.kind!=='branch';
+    const candidate={node,alignment,distance};
+    if(node.station.kind==='branch' && current.station.kind!=='branch') {
+      if(!bestBranch || alignment>bestBranch.alignment+NAVIGATION_TIE
+        || Math.abs(alignment-bestBranch.alignment)<=NAVIGATION_TIE && distance<bestBranch.distance)
+        bestBranch=candidate;
+      continue;
+    }
+    if(current.station.kind==='trunk' && node.station.kind==='trunk' && same
+      && node.row===current.row && node.side!==current.side
+      && (!bestCircumference || alignment>bestCircumference.alignment+NAVIGATION_TIE
+        || Math.abs(alignment-bestCircumference.alignment)<=NAVIGATION_TIE
+          && distance<bestCircumference.distance))
+      bestCircumference=candidate;
     if(!best || alignment>best.alignment+NAVIGATION_TIE
       || Math.abs(alignment-best.alignment)<=NAVIGATION_TIE
-        && (branch&&!best.branch || branch===best.branch && distance<best.distance))
-      best={node,alignment,distance,branch};
+        && distance<best.distance)
+      best=candidate;
   }
-  return best?.node??null;
+  if(bestBranch && best===bestCircumference) return bestBranch.node;
+  if(bestBranch && current.station.kind==='trunk' && best
+    && sameStation(current,best.node) && best.node.row!==current.row)
+    return best.node;
+  if(bestBranch && (!best || bestBranch.alignment>best.alignment+NAVIGATION_TIE
+    || Math.abs(bestBranch.alignment-best.alignment)<=NAVIGATION_TIE
+      && bestBranch.distance<best.distance)) return bestBranch.node;
+  return best?.node??bestBranch?.node??null;
 }
 
 function contact(tree, station, row, side, offset=0) {
@@ -352,7 +398,8 @@ export function engineeringBench({game,camera,canvas,scene,reset,obstacles}) {
     if(station.kind==='branch') station.limb.group.updateWorldMatrix(true,false);
     const current={station,row,side,point:contact(tree,station,row,side)};
     point=current.point;
-    const next=chooseSpatialNeighbor(current,nodes(),direction,camera);
+    const access=game.engineeringAccessRange();
+    const next=chooseSpatialNeighbor(current,spatialNodes(tree,access,history),direction,camera,access.reach);
     if(next) seat(next.station,next.row,next.side);
   }
   function angle(direction) {
