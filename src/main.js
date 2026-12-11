@@ -20,6 +20,7 @@ import { makeFallLeaves } from './fall-leaves.js';
 import { AUTO_BREAK_MIN_LENGTH, Kerf, combine, detachedAxisLength } from './limbs.js';
 import { Body, World, Grip, rayHit } from './bodies.js';
 import { eligibleFallenTrees as findEligibleFallenTrees, harvestFallenTreeBodies } from './fallen-wood-cleanup.js';
+import { occupiedAutoLogLayerRanges, partitionAutoHarvestLimb, planAutoLogLayerRanges } from './auto-harvest.js';
 import { enterFirstPerson } from './stand-view.js';
 import { dressBark, dressLimbs } from './bark.js';
 import { watch, note, beat, pauseWatch, tell } from './watch.js';
@@ -75,7 +76,6 @@ const CHEW = 3;           // мм: цепь встаёт, пилу ещё мож
 const BIND = 1;           // мм: шину зажало в пропиле
 const STRAIN = 0.5;       // недопил ветки держит такую долю своей прочности — щель уже сужается или раскрывается
 const RESULT_SHOWN = 4000; // мс: столько итог раунда висит на экране
-const AUTO_LOG_LENGTH = 0.8; // м: попадает в существующий диапазон поленницы 50–100 см
 const CLEANUP_SYNC_INTERVAL = 100; // мс: обновление кнопки после ручного разделения дерева
 const OPEN = 14;          // мм: шире — щель раскрывается
 const LEAN = THREE.MathUtils.degToRad(0.4); // настолько наклонился ствол — это уже заметно
@@ -1919,58 +1919,68 @@ function createBurnBatch() {
   return { object, mass: 0, length: 0 };
 }
 
-function sendHarvestedBody(body, batch) {
+function sendHarvestedBody(body, batch, forceFire) {
   if (!body.wood) classifyLimbBody(body);
-  if (body.wood.fitsPile) {
+  if (!Number.isFinite(body.harvestMass) || body.harvestMass <= 0)
+    throw new Error(`sendHarvestedBody: некорректная масса ${body.harvestMass}`);
+  if (!forceFire && body.wood.fitsPile) {
     woodyard.acceptLogIntoWoodpile(body, false);
     return;
   }
   batch.object.attach(body.object);
-  batch.mass += body.wood.mass;
+  batch.mass += body.harvestMass;
   batch.length = Math.max(batch.length, body.wood.length);
+}
+
+function harvestedLimbBody(limb, frame) {
+  const { mass, com } = limb.weight;
+  const object = new THREE.Group();
+  limb.group.position.copy(com).negate();
+  limb.group.quaternion.identity();
+  object.add(limb.group);
+  object.position.copy(com).applyMatrix4(frame);
+  object.quaternion.setFromRotationMatrix(frame);
+  round.root.add(object);
+  const body = { object, limb, harvestMass: mass };
+  classifyLimbBody(body);
+  return body;
+}
+
+function harvestedVoxelBody(part, frame) {
+  const { volume, center } = part.measure();
+  if (!(volume > 0)) throw new Error('harvestedVoxelBody: отделён пустой объём древесины');
+  const mass = DENSITY * volume, object = new THREE.Group();
+  part.group.position.set(0, part.floor * VOXEL, 0).sub(center);
+  object.add(part.group);
+  object.position.copy(center).applyMatrix4(frame);
+  object.quaternion.setFromRotationMatrix(frame);
+  round.root.add(object);
+  const body = { object, invMass: 1 / mass, harvestMass: mass };
+  classifyLimbBody(body);
+  return body;
 }
 
 function harvestLimb(tree, limb, frame, batch) {
   unfixHarvestSet(tree, limb.set);
-  const mainPart = limb.parts[0];
-  if (!mainPart) throw new Error('harvestLimb: у поваленной ветви нет частей');
-  const axis = mainPart.axis;
-  let current = limb;
-  if (axis.stem !== undefined) {
-    for (;;) {
-      const part = current.parts.find((piece) => piece.axis === axis);
-      if (!part) throw new Error('harvestLimb: ось ствола потеряна при разделении');
-      if (part.to - part.from <= AUTO_LOG_LENGTH) break;
-      const next = current.split(axis, part.from + AUTO_LOG_LENGTH).dress();
-      current.dress();
-      const body = limbBody(current, frame, true);
-      tree.world.remove(body);
-      sendHarvestedBody(body, batch);
-      current = next;
-    }
-  }
-  const body = limbBody(current, frame, true);
-  tree.world.remove(body);
-  sendHarvestedBody(body, batch);
+  const { logs, branches } = partitionAutoHarvestLimb(limb);
+  for (const branch of branches) sendHarvestedBody(harvestedLimbBody(branch, frame), batch, true);
+  for (const log of logs) sendHarvestedBody(harvestedLimbBody(log, frame), batch, false);
 }
 
-function harvestLog(tree, log, source, batch) {
+function harvestLog(tree, log, batch) {
   unfixHarvestSet(tree, log.set);
   const frame = tree.world.frame(log.group, new THREE.Matrix4())
     .multiply(new THREE.Matrix4().makeTranslation(0, -log.floor * VOXEL, 0));
-  const layer = log.n * log.m, rowsPerLog = Math.floor(AUTO_LOG_LENGTH / VOXEL);
-  if (rowsPerLog < 1) throw new Error(`harvestLog: шаг сетки ${VOXEL} м слишком крупный для секции`);
-  while (log.data.some(Boolean)) {
-    let first = 0;
-    while (first < log.ny && !log.data.subarray(first * layer, (first + 1) * layer).some(Boolean)) first++;
-    if (first === log.ny) throw new Error('harvestLog: сетка сообщает древесину без занятых слоёв');
-    const end = Math.min(log.ny, first + rowsPerLog), ids = [];
-    for (let id = first * layer; id < end * layer; id++) if (log.data[id]) ids.push(id);
-    if (!ids.length) throw new Error(`harvestLog: пустой фрагмент слоёв ${first}–${end}`);
-    const body = dropPiece(log.detach(ids), frame, source);
-    tree.world.remove(body);
-    sendHarvestedBody(body, batch);
+  const layer = log.n * log.m;
+  for (const [first, end] of occupiedAutoLogLayerRanges(log.data, layer)) {
+    for (const [start, stop] of planAutoLogLayerRanges(first, end, VOXEL)) {
+      const ids = [];
+      for (let id = start * layer; id < stop * layer; id++) if (log.data[id]) ids.push(id);
+      if (!ids.length) throw new Error(`harvestLog: пустой фрагмент слоёв ${start}–${stop}`);
+      sendHarvestedBody(harvestedVoxelBody(log.detach(ids), frame), batch, false);
+    }
   }
+  if (log.data.some(Boolean)) throw new Error('harvestLog: после разделения осталась древесина');
 }
 
 function removeHarvestSource(tree, body, batch) {
@@ -1980,7 +1990,7 @@ function removeHarvestSource(tree, body, batch) {
     harvestLimb(tree, limb, frame, batch);
   }
   const logs = new Set([...(body.logs ?? []), ...(body.voxels ? [body.voxels] : [])]);
-  for (const log of logs) harvestLog(tree, log, body, batch);
+  for (const log of logs) harvestLog(tree, log, batch);
 }
 
 function autoCleanFallenTrees(targets) {
