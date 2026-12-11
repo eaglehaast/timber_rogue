@@ -26,6 +26,14 @@ export function showGapArrows(phase, saw) {
   return phase==='work' && Boolean(saw && !saw.limb && saw.depth>0);
 }
 
+export function gapIndicator(sample, previous, dt) {
+  const change=sample?.change;
+  const state=change==null || Math.abs(change)<.001 ? 'neutral' : change>0 ? 'opening' : 'compression';
+  const pulse=state==='neutral' ? 0 : state!==previous.state ? .4 : Math.max(0,previous.pulse-dt);
+  const label=state==='neutral' ? '' : (change>0?'+':'−')+Math.round(Math.abs(change)*1000)+' мм';
+  return {state,pulse,label};
+}
+
 // Кольца одной доступной ветви. Высота и толщина проверяются на живой древесине.
 function branchStations(tree, range, player) {
   let nearest = Infinity, result;
@@ -123,11 +131,11 @@ function makeSector() {
   }};
 }
 
-function makeGapArrows(scene) {
+export function makeGapArrows(scene,camera,labels) {
   const group = new THREE.Group();
   const shapes = [false,true].map(opening=>[-1,1].map(sign=>{
-    const from=sign*(opening?.025:.10), to=sign*(opening?.10:.025);
-    const neck=to-sign*.025, half=.006, head=.018;
+    const from=sign*(opening?.025:.175), to=sign*.10;
+    const neck=to+sign*(opening?-.025:.025), half=.006, head=.018;
     const geometry=new THREE.BufferGeometry();
     geometry.setAttribute('position',new THREE.Float32BufferAttribute([
       -half,0,from, half,0,from, -half,0,neck, half,0,from, half,0,neck, -half,0,neck,
@@ -145,32 +153,52 @@ function makeGapArrows(scene) {
     });
     return arrows;
   });
+  const colors={opening:new THREE.Color(0x00ad4f),compression:new THREE.Color(0xe5241a)};
+  const white=new THREE.Color(0xffffff), projected=new THREE.Vector3();
+  let currentSaw=null, indicators=[{state:'neutral',pulse:0},{state:'neutral',pulse:0}];
   scene.add(group);
+  function hide() {
+    group.visible=false;
+    labels.forEach(label=>{label.hidden=true;});
+    currentSaw=null;
+    indicators=[{state:'neutral',pulse:0},{state:'neutral',pulse:0}];
+  }
   return {
-    update(tree,saw,samples,active) {
-      group.visible=active;
-      if(!active)return;
+    update(tree,saw,samples,active,dt) {
+      if(!active) {hide();return;}
+      if(saw!==currentSaw) {hide();currentSaw=saw;}
+      group.visible=true;
       tree.root.updateWorldMatrix(true,false);
       const rotation=tree.root.getWorldQuaternion(new THREE.Quaternion()).multiply(saw.q);
       samples.forEach((sample,i)=>{
-        const visible=Boolean(sample && Math.abs(sample.change)>=.001);
+        const indicator=indicators[i]=gapIndicator(sample,indicators[i],dt);
+        const visible=indicator.state!=='neutral', label=labels[i];
+        label.hidden=!visible;
+        if(visible) {
+          projected.copy(tree.root.localToWorld(sample.point.clone())).project(camera);
+          label.hidden=projected.z < -1 || projected.z > 1;
+          label.style.left=(projected.x+1)*50+'%';
+          label.style.top=(1-projected.y)*50+'%';
+          label.textContent=indicator.label;
+        }
         for(const [j,line] of sides[i].entries()) {
           line.visible=visible;
           if(!visible)continue;
-          const opening=sample.change>0;
+          const opening=indicator.state==='opening';
           line.geometry=shapes[Number(opening)][j];
-          line.material.color.setHex(opening?0x00ad4f:0xe5241a);
+          line.material.color.copy(colors[indicator.state]).lerp(white,indicator.pulse/.4*.55);
+          label.style.color='#'+line.material.color.getHexString();
           line.position.copy(tree.root.localToWorld(sample.point.clone()));
           line.quaternion.copy(rotation);
         }
       });
     },
-    hide() { group.visible=false; },
+    hide,
   };
 }
 
 export function engineeringBench({game,camera,canvas,scene,reset,obstacles}) {
-  const grid=makeGrid(), sector=makeSector(), shadow=engineeringMassShadow(scene), arrows=makeGapArrows(scene), history=new Map(), drawing=$('drawing'), plan=$('plan'), pin=$('pin');
+  const grid=makeGrid(), sector=makeSector(), shadow=engineeringMassShadow(scene), arrows=makeGapArrows(scene,camera,[...$('gap-labels').children]), history=new Map(), drawing=$('drawing'), plan=$('plan');
   scene.add(grid.group,sector.group);
   const stand=document.getElementById('engineering-stand');
   let tree, envelope, bodyMask, stations=[], station, row, side, point, tilt=0;
@@ -198,7 +226,6 @@ export function engineeringBench({game,camera,canvas,scene,reset,obstacles}) {
     const working=phase==='work', saw=state().saw;
     stand.dataset.phase=phase;
     grid.group.visible=working;
-    pin.hidden=!working;
     $('back').hidden=$('work').hidden=$('adjust').hidden=$('section').hidden=!working;
     $('survey').hidden=phase!=='survey';
     $('crouch').textContent=state().player.crouch?'Встать':'Присесть';
@@ -221,7 +248,7 @@ export function engineeringBench({game,camera,canvas,scene,reset,obstacles}) {
       distance:Math.hypot(player.pos.x-center.x,player.pos.z-center.z), t:0};
   }
   function seat(s, r, index, useSaved=true) {
-    stop(); if(phase==='work' && point) {storeCut();game.clearEngineeringCut();}
+    arrows.hide();stop(); if(phase==='work' && point) {storeCut();game.clearEngineeringCut();}
     station=s; row=r; side=index; point=contact(tree,s,r,index);
     const saved=useSaved && history.get(key())?.at(-1);
     tilt=saved?.tilt??tilt;
@@ -243,7 +270,7 @@ export function engineeringBench({game,camera,canvas,scene,reset,obstacles}) {
   }
   function leave(message='') {
     if(phase!=='work') return;
-    stop();storeCut();game.clearEngineeringCut();
+    arrows.hide();stop();storeCut();game.clearEngineeringCut();
     const p=state().player, a=Math.atan2(p.pos.z-tree.base.z,p.pos.x-tree.base.x);
     game.setEngineeringPose(V(tree.base.x+2.7*Math.cos(a),0,tree.base.z+2.7*Math.sin(a)), Math.PI/2-a,0);
     phase='survey';orbit=point=null;
@@ -302,7 +329,7 @@ export function engineeringBench({game,camera,canvas,scene,reset,obstacles}) {
   $('previous').onclick=()=>{
     const saved=(history.get(key())??[]).filter(c=>c.saw!==state().saw).at(-1);
     if(!saved)return;
-    stop();storeCut();game.clearEngineeringCut();tilt=saved.tilt;
+    arrows.hide();stop();storeCut();game.clearEngineeringCut();tilt=saved.tilt;
     game.setEngineeringCut({...point,tilt,resume:saved.saw});sync();previousDrawing='';
   };
   $('reset').onclick=async()=>{
@@ -321,7 +348,7 @@ export function engineeringBench({game,camera,canvas,scene,reset,obstacles}) {
   addEventListener('keyup',e=>{if(owner===e.code){stop();sync();}});
   addEventListener('blur',stop); document.addEventListener('visibilitychange',()=>{if(document.hidden)stop();});
   function start() {
-    tree=state().trees[0]; phase='survey'; history.clear(); point=orbit=null; bodyMask=null;
+    arrows.hide();tree=state().trees[0]; phase='survey'; history.clear(); point=orbit=null; bodyMask=null;
     shadow.update(tree);
     game.enter({x:tree.base.x,z:tree.base.z+4.4},0,document.body.classList.contains('touch'),false);
     game.setEngineeringCrouch(false);game.setEngineeringPose(state().player.pos,0,.12);
@@ -361,11 +388,7 @@ export function engineeringBench({game,camera,canvas,scene,reset,obstacles}) {
   }
   function tick(dt) {
     shadow.update(tree);
-    const {player,saw}=state();
-    const bar=game.engineeringBar();
-    const show=showGapArrows(phase,saw);
-    const samples=show?gapSides(tree,saw,bar.length,bar.width):[];
-    arrows.update(tree,saw,samples,show);
+    const {player}=state();
     if(phase==='survey' && Math.hypot(player.pos.x-tree.base.x,player.pos.z-tree.base.z)<1.76) approach();
     if(phase==='work'&&!state().saw) {leave('Участок отделился.');bodyMask=null;return;}
     if(phase==='work') {
@@ -388,10 +411,11 @@ export function engineeringBench({game,camera,canvas,scene,reset,obstacles}) {
       const focus=o.focus.clone().lerp(o.center,k), d=focus.sub(pos.clone().setY(player.eye));
       game.setEngineeringPose(pos,Math.atan2(-d.x,-d.z),Math.atan2(d.y,Math.hypot(d.x,d.z)));
       if(old<1&&o.t===1&&owner!==null)game.press();
-      camera.updateMatrixWorld();const anchor=o.center.clone().project(camera);
-      pin.style.left=(anchor.x+1)*50+'%';pin.style.top=(1-anchor.y)*50+'%';
-      pin.querySelector('span').textContent=decimal(point.y*100)+' см';
     }
+    camera.updateMatrixWorld();
+    const {saw}=state(), bar=game.engineeringBar(), show=showGapArrows(phase,saw);
+    const samples=show?gapSides(tree,saw,bar.length,bar.width):[];
+    arrows.update(tree,saw,samples,show,dt);
     clock+=dt;if(clock>=.1) {clock=0;read();}
   }
   return {start,finish,tick};
