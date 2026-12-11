@@ -44,6 +44,10 @@ body:is([data-mode="fly"], [data-mode="river"]) #stage { width: 100%; height: 10
 #depthFill { height: 100%; width: 0; background: var(--accent); }
 #result { font-size: 30px; font-weight: 760; }
 #result small { display: block; font-size: 14px; font-weight: 460; }
+.cleanup-choice { display: flex; justify-content: center; align-items: center; flex-wrap: wrap; gap: 6px; margin-top: 8px; }
+.cleanup-choice button { pointer-events: auto; padding: 5px 8px; font-size: 12px; }
+#cleanup-fallen { position: absolute; z-index: 5; top: 5px; left: 50%; transform: translateX(-50%); pointer-events: auto; padding: 5px 9px; font-size: 12px; }
+#cleanup-fallen[hidden] { display: none; }
 #stick { display: grid; place-items: center; pointer-events: auto; border: 1.5px solid #fff3cfa8; background: #1a27214f; border-radius: 50%; }
 #stick span { width: 44%; height: 44%; border: 1px solid #fff3cfc9; background: #efe8c865; border-radius: 50%; }
 #touch-saw { border-radius: 32px; font-size: 16px; }

@@ -33,6 +33,8 @@ body[data-mode="engineering"]:not(.touch) #stick { display: none; }
 }
 .eng-head h1 { margin: 0; font: bold clamp(18px,2.15vw,34px)/1 Georgia,serif; letter-spacing: -.045em; }
 .eng-head a { color: var(--ink); text-decoration: none; font-size: 13px; padding-block: 14px; }
+.eng-head #eng-cleanup-all { min-height: 34px; padding: 4px 8px; font-size: 12px; }
+.eng-head #eng-cleanup-all[hidden] { display: none; }
 .eng-head span { margin-left: auto; font: italic 19px/1 Georgia,serif; }
 #engineering-stand #eng-reset { border-width: 0 0 0 1px; border-radius: 0; padding-right: 0; font-size: 13px; }
 .eng-view { overflow: hidden; }
@@ -71,6 +73,9 @@ kbd { font: 11px ui-monospace,Menlo,monospace; color: var(--muted); }
 #engineering-stand .eng-primary:is(:hover,.pressed,:active) { background: #873020; }
 #engineering-stand .eng-primary.pressed { box-shadow: inset 0 0 0 2px #f4d899; }
 .eng-primary small { font: 12px Arial,sans-serif; }
+.eng-cleanup { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin: 14px 0; padding: 10px; border: 1px solid var(--edge); background: #e8e4d4; }
+.eng-cleanup[hidden] { display: none; }
+.eng-cleanup p { flex: 1 0 100%; margin: 0; font-size: 13px; }
 #eng-survey { display: grid; gap: 8px; }
 #eng-crouch { justify-self: start; }
 .eng-location { border-bottom: 1px solid var(--edge); padding-bottom: 6px; }
@@ -95,7 +100,8 @@ body[data-mode="engineering"].touch .eng-adjust { bottom: 108px; }
 @media (max-width: 740px) and (orientation: portrait) {
   body[data-mode="engineering"] { --side: 0px; --head: 48px; --bottom: clamp(238px, 45dvh, 354px); }
   .eng-head { gap: 10px; } .eng-head span { display: none; }
-  #engineering-stand #eng-reset { margin-left: auto; font-size: 11px; }
+  #engineering-stand #eng-cleanup-all { margin-left: auto; }
+  #engineering-stand #eng-reset { margin-left: 0; font-size: 11px; }
   .eng-caption { top: 10px; padding: 5px 8px; } .eng-caption span { font-size: 11px; }
   .eng-sheet { inset: auto 0 0; width: 100%; height: var(--bottom); padding: 8px 12px; border: 0; border-top: 3px double var(--ink); }
   .eng-species { margin: 0; padding: 0; border: 0; font-size: 13px; }

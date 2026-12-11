@@ -322,14 +322,14 @@ export function scorchLimb(limb, reach) {
 }
 
 // Единый контроллер хоздвора (плитняк + поленница + костёр) — работает одинаково на стенде (wood-stand.js) и в игре (main.js).
-export function createWoodyard({ scene, origin = new THREE.Vector3(), yaw = 0, withFence = true, rnd = generator(42), onNotice = () => {}, onPileCount = () => {} }) {
+export function createWoodyard({ scene, origin = new THREE.Vector3(), yaw = 0, withFence = true, withPaving = true, rnd = generator(42), onNotice = () => {}, onPileCount = () => {} }) {
   const root = new THREE.Group();
   root.position.copy(origin);
   root.rotation.y = yaw;
   scene.add(root);
 
-  const paving = makeYardPaving();
-  root.add(paving.mesh);
+  const paving = withPaving ? makeYardPaving() : null;
+  if (paving) root.add(paving.mesh);
   // Площадка для сдачи дров у лица поленницы: её край читается по кладке, на ней сортируются отпущенные поленья.
   const pad = makeDropPad();
   root.add(pad.mesh);
@@ -341,6 +341,7 @@ export function createWoodyard({ scene, origin = new THREE.Vector3(), yaw = 0, w
   let pileDirection = 1;
 
   function placeByGate(center, side, yaw = -Math.PI / 2) {
+    if (!paving) throw new Error('placeByGate: площадка не создана для этой сцены');
     root.rotation.y = yaw;
     pileDirection = side;
     paving.mesh.position.x = PAVING_POS.x * side;
@@ -431,6 +432,15 @@ export function createWoodyard({ scene, origin = new THREE.Vector3(), yaw = 0, w
     pos.copy(root.localToWorld(local));
   }
 
+  function observationPoint() {
+    root.updateMatrixWorld(true);
+    const target = campfire.group.getWorldPosition(new THREE.Vector3())
+      .add(root.localToWorld(piles[0].pos.clone()))
+      .multiplyScalar(0.5);
+    const outward = target.clone().sub(root.getWorldPosition(new THREE.Vector3())).setY(0).normalize();
+    return { position: target.clone().addScaledVector(outward, 2.4), target };
+  }
+
   function sendToCampfire(body, customNotice = null) {
     if (!body.wood) classifyLimbBody(body);
     root.updateMatrixWorld();
@@ -456,7 +466,7 @@ export function createWoodyard({ scene, origin = new THREE.Vector3(), yaw = 0, w
     onNotice(customNotice || `В костёр: ${body.wood.title}`);
   }
 
-  function acceptLogIntoWoodpile(body) {
+  function acceptLogIntoWoodpile(body, notify = true) {
     if (!body.wood) classifyLimbBody(body);
     root.updateMatrixWorld();
     root.attach(body.object);
@@ -498,16 +508,18 @@ export function createWoodyard({ scene, origin = new THREE.Vector3(), yaw = 0, w
     });
 
     updateCount();
-    onNotice(
-      spawnedNext
-        ? `Поленница #${pile.index} заполнена! Рядом появилась новая поленница #${pile.index + 1}`
-        : `Полено ${body.wood.cm} см уложено в поленницу #${pile.index} срезом к нам`,
-    );
+    if (notify) {
+      onNotice(
+        spawnedNext
+          ? `Поленница #${pile.index} заполнена! Рядом появилась новая поленница #${pile.index + 1}`
+          : `Полено ${body.wood.cm} см уложено в поленницу #${pile.index} срезом к нам`,
+      );
+    }
   }
 
   function acceptDroppedBody(body, zone) {
     if (!body.wood) classifyLimbBody(body);
-    if (zone === 'paving' && body.wood.fitsPile) acceptLogIntoWoodpile(body);
+    if (zone === 'paving' && body.wood.fitsPile) acceptLogIntoWoodpile(body, true);
     else sendToCampfire(body);
   }
 
@@ -568,6 +580,7 @@ export function createWoodyard({ scene, origin = new THREE.Vector3(), yaw = 0, w
     campfire,
     piles,
     placeByGate,
+    observationPoint,
     dropZoneAt,
     canWalk,
     clampPlayer,
