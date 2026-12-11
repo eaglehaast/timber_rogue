@@ -1,0 +1,25 @@
+<!doctype html>
+<html lang="ru">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <meta name="theme-color" content="#18231f">
+  <title>Timber Rogue</title>
+</head>
+<body>
+  <main>
+    <h1>Timber Rogue</h1>
+    <p>Переходим к основной сцене…</p>
+    <a href="game.html?stand=engineering">Запустить инженерное пиление</a>
+    <a href="stands.html#stands">Открыть стенды</a>
+  </main>
+  <script>
+    const showStands = location.hash === '#stands' || location.hash === '#home';
+    const target = new URL(showStands ? 'stands.html' : 'game.html', location.href);
+    target.search = location.search;
+    target.hash = location.hash;
+    if (!showStands && !target.searchParams.has('stand')) target.searchParams.set('stand', 'engineering');
+    location.replace(target.href);
+  </script>
+</body>
+</html>

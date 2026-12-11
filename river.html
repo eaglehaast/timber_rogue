@@ -1,0 +1,80 @@
+<!doctype html>
+<html lang="ru">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <meta name="theme-color" content="#18231f">
+  <title>Река · Timber Rogue</title>
+  <link rel="stylesheet" href="style.css?v=river-bed-study">
+  <script type="importmap">
+    { "imports": {
+      "three": "./vendor/three.module.min.js",
+      "./src/grass.js": "./src/grass.js?v=river-stand",
+      "./src/river-watercolor.js": "./src/river-watercolor.js?v=river-sky",
+      "./src/river.js": "./src/river.js?v=river-sand-and-pebbles",
+      "./src/river-bed-material.js": "./src/river-bed-material.js?v=river-sand-and-pebbles"
+    } }
+  </script>
+</head>
+<body data-mode="river">
+  <main id="desk"><div id="room"><div id="stage">
+    <canvas id="scene" tabindex="0" aria-label="Река и берега" aria-describedby="river-keys"></canvas>
+    <div id="river-controls" hidden>
+      <a href="./stands.html#stands">← Стенды</a>
+      <div id="river-water-options">
+        <label for="river-water-style">Вид воды</label>
+        <select id="river-water-style">
+          <option value="painted">Акварель</option>
+          <option value="shallows">Тёплая отмель</option>
+          <option value="ink">Тушь и бумага</option>
+          <option value="sky" selected>Отражённое небо</option>
+          <option value="previous">Прежняя вода</option>
+        </select>
+        <div id="river-water-settings">
+          <div class="river-setting">
+            <label for="river-current">Скорость течения</label>
+            <output for="river-current" aria-hidden="true"></output>
+            <input id="river-current" type="range" min="0" max="1.5" step="0.01" value="1.5">
+          </div>
+          <div class="river-setting">
+            <label for="river-darkness">Темнота воды</label>
+            <output for="river-darkness" aria-hidden="true"></output>
+            <input id="river-darkness" type="range" min="0" max="100" step="1" value="49">
+          </div>
+          <button type="button" id="river-reset-water">Сбросить параметры</button>
+        </div>
+        <div id="river-bed-options">
+          <label for="river-bed-style">Дно и берег</label>
+          <select id="river-bed-style">
+            <option value="pebbles">Мелкая галька</option>
+            <option value="cobbles">Каменистая отмель</option>
+            <option value="sand" selected>Песок и галечные россыпи</option>
+            <option value="original">Прежнее покрытие</option>
+          </select>
+        </div>
+      </div>
+      <div class="river-view-options">
+        <div class="river-options" role="group" aria-label="Ракурс">
+          <button type="button" data-river-view="bank" aria-pressed="true">С берега</button>
+          <button type="button" data-river-view="current" aria-pressed="false">Вдоль течения</button>
+          <button type="button" data-river-view="high" aria-pressed="false">Сверху</button>
+          <button type="button" data-river-view="pier" aria-pressed="false">С мостков</button>
+        </div>
+        <p id="river-keys">Зажми и веди мышь, чтобы осмотреться.</p>
+      </div>
+    </div>
+    <div id="loading" role="status"><span>Загружаем реку…</span><a href="./stands.html#stands">К стендам</a></div>
+  </div></div></main>
+  <script type="module">
+    const loading = document.querySelector('#loading');
+    try {
+      const { startRiverStand } = await import('./src/river-stand.js?v=river-sand-and-pebbles');
+      await startRiverStand();
+      loading.hidden = true;
+    } catch (error) {
+      loading.firstElementChild.textContent = 'Не удалось открыть стенд. ' + error.message;
+      throw error;
+    }
+  </script>
+</body>
+</html>

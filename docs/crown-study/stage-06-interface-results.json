@@ -1,0 +1,79 @@
+{
+  "baselineRevision": "51677e351def86e2269eae74d7946721cf5ccf80",
+  "testedRevision": "eaec8027fd1128f34ba360c75b4defd77bd6cb8c",
+  "scenario": "direct branch and trunk cut operations from the 12-1 maple fixture; no rendered browser or physical input",
+  "method": "Node.js v24.21.0 wall time, 10 warmups then 30 samples; interleaved old branch Kerf construction and current preview/contact operations; medians and p95",
+  "metrics": {
+    "baselineBranchHoverFullKerf": {
+      "medianMs": 0.0705,
+      "p95Ms": 0.136625,
+      "samples": 30
+    },
+    "currentBranchHoverPreviewMiss": {
+      "medianMs": 0.019542,
+      "p95Ms": 0.032166,
+      "samples": 30
+    },
+    "currentBranchHoverPreviewHit": {
+      "medianMs": 0.000333,
+      "p95Ms": 0.000417,
+      "samples": 30
+    },
+    "currentBranchFirstContactMaterialize": {
+      "medianMs": 0.026917,
+      "p95Ms": 0.050416,
+      "samples": 30
+    },
+    "currentBranchFirstBite": {
+      "medianMs": 0.062875,
+      "p95Ms": 0.0745,
+      "samples": 30
+    },
+    "baselineTrunkFirstContactDoubleRemesh": {
+      "medianMs": 66.303166,
+      "p95Ms": 74.618875,
+      "samples": 30
+    },
+    "currentTrunkFirstContactSingleRemesh": {
+      "medianMs": 53.464542,
+      "p95Ms": 63.539708,
+      "samples": 30
+    },
+    "currentTrunkFirstCarve": {
+      "medianMs": 0.016542,
+      "p95Ms": 0.05,
+      "samples": 30
+    },
+    "currentTrunkPostCutBreakAndRemesh": {
+      "medianMs": 15.181625,
+      "p95Ms": 17.0715,
+      "samples": 30
+    }
+  },
+  "branchTypedArrayAndGeometryStorage": {
+    "baselineBranchHover": {
+      "profileTypedArrayBytes": 192,
+      "damageMaskBytes": 128,
+      "slitGeometryBytes": 0
+    },
+    "currentBranchHover": {
+      "profileTypedArrayBytes": 192,
+      "damageMaskBytes": 0,
+      "slitGeometryBytes": 0
+    },
+    "currentBranchAfterFirstContact": {
+      "profileTypedArrayBytes": 192,
+      "damageMaskBytes": 128,
+      "slitGeometryBytes": 0
+    },
+    "currentBranchFirstContactDelta": {
+      "damageMaskBytes": 128,
+      "slitGeometryBytes": 0
+    }
+  },
+  "limits": [
+    "These are direct CPU operation timings, not total game-frame, browser-event or GPU timings.",
+    "JS heap size and GPU memory bytes are not measured; listed bytes are only typed arrays and rendered geometry buffers.",
+    "The trunk data structure was unchanged; its first-touch timings are current-path reference measurements."
+  ]
+}
