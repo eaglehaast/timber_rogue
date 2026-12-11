@@ -323,7 +323,10 @@ export function engineeringBench({game,camera,canvas,scene,reset,obstacles}) {
     $('cleanup-all').hidden=!game.hasFallenWood();
     $('back').hidden=$('work').hidden=$('adjust').hidden=$('section').hidden=!working;
     $('survey').hidden=phase!=='survey';
+    $('manual-controls').hidden=phase==='done'||phase==='reset';
     $('crouch').textContent=state().player.crouch?'Встать':'Присесть';
+    $('manual-action').disabled=state().held!==2;
+    $('hands').textContent=state().held===2?'Свободные руки ✓':'Выбрать свободные руки';
     if(!working) return;
     $('station').textContent=decimal(point.y*100)+' см · '+(side+1)+'/8';
     $('angle').textContent=signed(tilt);
@@ -418,6 +421,22 @@ export function engineeringBench({game,camera,canvas,scene,reset,obstacles}) {
   for(const button of stand.querySelectorAll('[data-step]')) button.onclick=()=>step(button.dataset.step);
   $('minus').onclick=()=>angle(-1);$('plus').onclick=()=>angle(1);
   $('back').onclick=()=>leave();$('approach').onclick=approach;
+  $('hands').onclick=()=>{
+    if(phase==='work') storeCut();
+    game.selectEngineeringHands();
+    if(phase==='work') leave('Выбраны свободные руки.');
+    $('message').textContent='Подойди к древесине и нажми «Взять / отпустить».';
+    sync();
+  };
+  $('manual-action').onclick=()=>{
+    if(state().held!==2) return;
+    const wasHolding=Boolean(state().grasp);
+    game.press();game.release();
+    $('message').textContent=state().grasp
+      ? 'Древесина в руках. Перенеси её к поленнице или костру и отпусти.'
+      : wasHolding?'Древесина отпущена.':'Рядом нет доступной древесины.';
+    sync();
+  };
   function cleanFallen() {
     game.cleanFallenWood();
     $('cleanup-choice').hidden=true;
