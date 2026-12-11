@@ -47,20 +47,6 @@ function hasTrunkWood(tree, stem, point, azimuth) {
   return false;
 }
 
-function hasTrunkSectionWood(tree, stem, point) {
-  const y=point.y-tree.base.y, sampleY=(Math.floor(y/VOXEL)+.5)*VOXEL;
-  const center=stem.center(y), extent=stem.extent, voxels=tree.voxels;
-  const i0=Math.max(0,Math.floor((center.x-extent-voxels.x0)/VOXEL));
-  const i1=Math.min(voxels.n-1,Math.ceil((center.x+extent-voxels.x0)/VOXEL));
-  const k0=Math.max(0,Math.floor((center.z-extent-voxels.z0)/VOXEL));
-  const k1=Math.min(voxels.m-1,Math.ceil((center.z+extent-voxels.z0)/VOXEL));
-  for(let k=k0;k<=k1;k++) for(let i=i0;i<=i1;i++) {
-    const x=voxels.x(i), z=voxels.z(k);
-    if(stem.contains(x,y,z) && (tree.voxels===tree.plain || voxels.solid(V(x,sampleY,z)))) return true;
-  }
-  return false;
-}
-
 function spatialStations(tree, range) {
   const stations=[];
   tree.shape.stems.forEach((stem,stemIndex) => {
@@ -102,19 +88,13 @@ function pointKey(station,row,side,point) {
     station.axis?Math.round(point.s*1e6):row,side].join('/');
 }
 
-export function spatialNodes(tree, range, history) {
+export function spatialNodes(tree, range) {
   const nodes=[];
   for(const station of spatialStations(tree,range)) {
     for(const row of station.rows) for(let side=0;side<8;side++) {
       const point=contact(tree,station,row,side);
-      if(station.kind==='trunk') {
-        const stem=tree.shape.stems[station.stemIndex];
-        const wood=hasTrunkWood(tree,stem,point,point.azimuth);
-        const saved=history.has(pointKey(station,row,side,point));
-        const section=saved&&hasTrunkSectionWood(tree,stem,point);
-        const resumable=saved&&section;
-        if(!wood&&!resumable) continue;
-      }
+      if(station.kind==='trunk'
+        && !hasTrunkWood(tree,tree.shape.stems[station.stemIndex],point,point.azimuth)) continue;
       nodes.push({station,row,side,point});
     }
   }
@@ -327,7 +307,7 @@ export function engineeringBench({game,camera,canvas,scene,reset,obstacles}) {
   let stickDirection='', repeatIn=0;
   const state=()=>game.probe();
   const key=()=>pointKey(station,row,side,point);
-  const nodes=()=>spatialNodes(tree,game.engineeringAccessRange(),history);
+  const nodes=()=>spatialNodes(tree,game.engineeringAccessRange());
   function status(title,hint='') { $('status').textContent=title; $('hint').textContent=hint; }
   function stop() { if(owner!==null) game.release(); owner=null; $('saw').classList.remove('pressed'); }
   function storeCut() {
@@ -399,7 +379,7 @@ export function engineeringBench({game,camera,canvas,scene,reset,obstacles}) {
     const current={station,row,side,point:contact(tree,station,row,side)};
     point=current.point;
     const access=game.engineeringAccessRange();
-    const next=chooseSpatialNeighbor(current,spatialNodes(tree,access,history),direction,camera,access.reach);
+    const next=chooseSpatialNeighbor(current,spatialNodes(tree,access),direction,camera,access.reach);
     if(next) seat(next.station,next.row,next.side);
   }
   function angle(direction) {

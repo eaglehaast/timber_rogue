@@ -185,19 +185,12 @@ get('eng-approach').onclick();
 tick(50);
 assert.strictEqual(game.probe().saw, branchResumeSaw);
 get('eng-back').onclick();
-const oldCutNode = spatialNodes(singleTree, game.engineeringAccessRange(), new Map()).find(node =>
+const oldCutNode = spatialNodes(singleTree, game.engineeringAccessRange()).find(node =>
   node.station.kind === 'trunk'
     && node.station.stemIndex === singleInitialTarget.stemIndex
     && Math.abs(node.point.y - singleInitialTarget.y) < 1e-6
     && Math.abs(node.point.azimuth - singleInitialTarget.azimuth) < 1e-6);
 assert.ok(oldCutNode, 'частичный пропил оставляет доступную точку для возобновления');
-const savedHistory = new Map([[
-  `${oldCutNode.station.stemIndex}/trunk/${oldCutNode.row}/${oldCutNode.side}`, [],
-]]);
-assert.ok(spatialNodes(singleTree, game.engineeringAccessRange(), savedHistory)
-  .some(node => node.station.stemIndex === oldCutNode.station.stemIndex
-    && node.row === oldCutNode.row && node.side === oldCutNode.side),
-'история возобновления сохраняет точку, пока в сечении осталось дерево');
 const outward = new THREE.Vector3(Math.cos(singleInitialTarget.azimuth), 0, Math.sin(singleInitialTarget.azimuth));
 const cutAlong = outward.clone().negate();
 const cutSide = new THREE.Vector3().crossVectors(new THREE.Vector3(0, 1, 0), outward);
@@ -208,7 +201,7 @@ const removedVolume = singleTree.voxels.carve({
   along: cutAlong, side: cutSide, normal: cutNormal,
 }, 0, 2, game.engineeringBar().length);
 assert.ok(removedVolume > 0, 'публичная операция геометрии удаляет древесину у старого пропила');
-const removedCutNodes = spatialNodes(singleTree, game.engineeringAccessRange(), savedHistory);
+const removedCutNodes = spatialNodes(singleTree, game.engineeringAccessRange());
 assert.ok(!removedCutNodes.some(node =>
   node.station.kind === 'trunk'
     && node.station.stemIndex === singleInitialTarget.stemIndex
@@ -241,7 +234,7 @@ const splitAt = branchTransition.next.s + Math.min(.15, (branchTransition.next.p
 const detachedPart = branchLimb.split(branchAxis, splitAt).dress();
 branchLimb.dress();
 assert.ok(detachedPart.parts.length > 0, 'публичная операция отделяет ветвевую часть');
-const afterSplitNodes = spatialNodes(game.probe().trees[0], game.engineeringAccessRange(), new Map());
+const afterSplitNodes = spatialNodes(game.probe().trees[0], game.engineeringAccessRange());
 assert.ok(!afterSplitNodes.some(node =>
   node.station.limb === branchLimb && node.station.axis === branchAxis && node.point.s >= splitAt),
 'отделённая часть исключена из доступных ветвевых точек');
