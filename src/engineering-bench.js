@@ -131,35 +131,29 @@ function makeSector() {
   }};
 }
 
-export function makeGapArrows(scene,camera,labels) {
-  const group = new THREE.Group();
-  const shapes = [false,true].map(opening=>[-1,1].map(sign=>{
-    const from=sign*(opening?.025:.175), to=sign*.10;
-    const neck=to+sign*(opening?-.025:.025), half=.006, head=.018;
-    const geometry=new THREE.BufferGeometry();
-    geometry.setAttribute('position',new THREE.Float32BufferAttribute([
-      -half,0,from, half,0,from, -half,0,neck, half,0,from, half,0,neck, -half,0,neck,
-      -head,0,neck, head,0,neck, 0,0,to,
-    ],3));
-    return geometry;
-  }));
-  const sides = [0,1].map(() => {
-    const arrows = [-1,1].map(() => {
-      const line = new THREE.Mesh(shapes[0][0],
-        new THREE.MeshBasicMaterial({ depthTest: false, depthWrite: false, side: THREE.DoubleSide }));
-      line.renderOrder = 1000;
-      group.add(line);
-      return line;
-    });
-    return arrows;
-  });
-  const colors={opening:new THREE.Color(0x00ad4f),compression:new THREE.Color(0xe5241a)};
-  const white=new THREE.Color(0xffffff), projected=new THREE.Vector3();
+export function separateGapIndicators(points,width,height) {
+  const result=points.map(point=>point && {...point});
+  if(!result[0] || !result[1]) return result;
+  const dx=result[1].x-result[0].x, dy=result[1].y-result[0].y;
+  const overlapX=width-Math.abs(dx), overlapY=height-Math.abs(dy);
+  if(overlapX<=0 || overlapY<=0) return result;
+  const axis=overlapX<=overlapY?'x':'y', delta=axis==='x'?dx:dy;
+  const shift=(axis==='x'?overlapX:overlapY)/2 * (delta<0?-1:1);
+  result[0][axis]-=shift; result[1][axis]+=shift;
+  return result;
+}
+
+export function makeGapArrows(camera,container) {
+  const labels=[...container.querySelectorAll('.eng-gap-indicator')];
+  const lines=[...container.querySelectorAll('.eng-gap-lines line')];
+  const paths=labels.map(label=>[...label.querySelectorAll('path')]);
+  const texts=labels.map(label=>label.querySelector('text'));
+  const projected=new THREE.Vector3();
   let currentSaw=null, indicators=[{state:'neutral',pulse:0},{state:'neutral',pulse:0}];
-  scene.add(group);
+  const setVisible=(element,visible)=>visible?element.removeAttribute('hidden'):element.setAttribute('hidden','');
   function hide() {
-    group.visible=false;
-    labels.forEach(label=>{label.hidden=true;});
+    labels.forEach(label=>setVisible(label,false));
+    lines.forEach(line=>setVisible(line,false));
     currentSaw=null;
     indicators=[{state:'neutral',pulse:0},{state:'neutral',pulse:0}];
   }
@@ -167,30 +161,34 @@ export function makeGapArrows(scene,camera,labels) {
     update(tree,saw,samples,active,dt) {
       if(!active) {hide();return;}
       if(saw!==currentSaw) {hide();currentSaw=saw;}
-      group.visible=true;
       tree.root.updateWorldMatrix(true,false);
-      const rotation=tree.root.getWorldQuaternion(new THREE.Quaternion()).multiply(saw.q);
+      const anchors=[null,null];
       samples.forEach((sample,i)=>{
-        const indicator=indicators[i]=gapIndicator(sample,indicators[i],dt);
-        const visible=indicator.state!=='neutral', label=labels[i];
-        label.hidden=!visible;
-        if(visible) {
+        const indicator=indicators[i]=gapIndicator(sample,indicators[i],dt), label=labels[i];
+        setVisible(label,indicator.state!=='neutral');
+        setVisible(lines[i],false);
+        if(indicator.state!=='neutral') {
           projected.copy(tree.root.localToWorld(sample.point.clone())).project(camera);
-          label.hidden=projected.z < -1 || projected.z > 1;
-          label.style.left=(projected.x+1)*50+'%';
-          label.style.top=(1-projected.y)*50+'%';
-          label.textContent=indicator.label;
-        }
-        for(const [j,line] of sides[i].entries()) {
-          line.visible=visible;
-          if(!visible)continue;
+          if(projected.z < -1 || projected.z > 1) {setVisible(label,false);return;}
+          anchors[i]={x:(projected.x+1)*container.clientWidth/2,y:(1-projected.y)*container.clientHeight/2};
           const opening=indicator.state==='opening';
-          line.geometry=shapes[Number(opening)][j];
-          line.material.color.copy(colors[indicator.state]).lerp(white,indicator.pulse/.4*.55);
-          label.style.color='#'+line.material.color.getHexString();
-          line.position.copy(tree.root.localToWorld(sample.point.clone()));
-          line.quaternion.copy(rotation);
+          paths[i][0].setAttribute('transform',opening?'rotate(180 40 30)':'');
+          paths[i][1].setAttribute('transform','translate(0 152) scale(1 -1)'+(opening?' rotate(180 40 30)':''));
+          for(const path of paths[i]) path.setAttribute('fill',opening?'#58BF83':'#ED6553');
+          texts[i].setAttribute('fill',opening?'#276A46':'#AD3D30');
+          texts[i].textContent=indicator.label;
+          label.style.filter=`brightness(${1+indicator.pulse/.4*.25})`;
         }
+      });
+      const positions=separateGapIndicators(anchors,80,152);
+      positions.forEach((point,i)=>{
+        if(!point)return;
+        labels[i].style.left=point.x+'px';labels[i].style.top=point.y+'px';
+        const anchor=anchors[i];
+        if(anchor.x===point.x && anchor.y===point.y)return;
+        const line=lines[i];setVisible(line,true);
+        line.setAttribute('x1',anchor.x);line.setAttribute('y1',anchor.y);
+        line.setAttribute('x2',point.x);line.setAttribute('y2',point.y);
       });
     },
     hide,
@@ -198,7 +196,7 @@ export function makeGapArrows(scene,camera,labels) {
 }
 
 export function engineeringBench({game,camera,canvas,scene,reset,obstacles}) {
-  const grid=makeGrid(), sector=makeSector(), shadow=engineeringMassShadow(scene), arrows=makeGapArrows(scene,camera,[...$('gap-labels').children]), history=new Map(), drawing=$('drawing'), plan=$('plan');
+  const grid=makeGrid(), sector=makeSector(), shadow=engineeringMassShadow(scene), arrows=makeGapArrows(camera,$('gap-labels')), history=new Map(), drawing=$('drawing'), plan=$('plan');
   scene.add(grid.group,sector.group);
   const stand=document.getElementById('engineering-stand');
   let tree, envelope, bodyMask, stations=[], station, row, side, point, tilt=0;
