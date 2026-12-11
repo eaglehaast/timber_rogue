@@ -44,10 +44,7 @@ body[data-mode="engineering"]:not(.touch) #stick { display: none; }
 .eng-caption span { display: block; margin-top: 3px; font-size: 12px; }
 #engineering-stand #eng-back { position: absolute; right: 12px; bottom: 12px; background: var(--paper); box-shadow: 0 1px 5px #1f382c35; }
 kbd { font: 11px ui-monospace,Menlo,monospace; color: var(--muted); }
-#eng-pin { position: absolute; color: #fff3c8; }
-#eng-pin i { display: block; position: absolute; left: -7px; top: -7px; width: 14px; height: 14px; border: 1.5px solid #fff3cc; border-radius: 50%; box-shadow: 0 0 0 1px #563d2a; }
-#eng-pin span { position: absolute; left: 30px; bottom: 18px; border-bottom: 1px solid #f4e7c2; background: #233832d9; padding: 2px 6px; white-space: nowrap; font: 12px ui-monospace,Menlo,monospace; }
-#eng-pin span::before { content: ''; position: absolute; bottom: -1px; right: 100%; width: 30px; height: 1px; background: #fff1ca; transform-origin: right center; transform: rotate(-32deg); }
+#eng-gap-labels span { position: absolute; transform: translate(-50%,calc(-100% - 8px)); background: #000; padding: 2px 5px; white-space: nowrap; font: bold 13px ui-monospace,Menlo,monospace; }
 .eng-sheet {
   position: absolute; inset: var(--head) 0 0 auto; width: var(--side); overflow: auto; overscroll-behavior: contain;
   padding: clamp(14px,2vw,28px); border-left: 1px solid var(--ink); background: var(--paper);
