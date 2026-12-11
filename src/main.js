@@ -2271,21 +2271,23 @@ function setFlying(on) {
 // Из плоскости шина упирается в стенки щели: едва вошла — крути как хочешь, вошла целиком — чуть-чуть.
 // На ходу из плоскости не повернуть: иначе бегущая цепь шаг за шагом расширяет щель под новый угол
 // и закручивает пропил винтом. Зажатую шину не повернуть никак.
+// Возвращает выполненную долю поворота: стенки могут остановить его на промежуточном шаге.
 function steer(axis, angle) {
-  if (saw.pinched || ((mode === 'cut' || saw.kerf) && axis !== TURN)) return;
+  if (saw.pinched || ((mode === 'cut' || saw.kerf) && axis !== TURN)) return 0;
   // Шагами, чтобы конец шины за шаг сдвигался не больше чем на полкубика: так цепь не оставит
   // недопиленных клиньев, а шина не проскочит сквозь стенку щели.
   const steps = saw.depth > 0 ? Math.ceil((Math.abs(angle) * barL()) / VOXEL) : 1;
   for (let i = 0; i < steps; i++) {
     const q = saw.q.clone().multiply(new THREE.Quaternion().setFromAxisAngle(axis, angle / steps));
     saw.stuck = (!saw.kerf && (!aimable(q) || !fitsKerf(q))) || (saw.depth > 0 && bodyRoom({ ...saw, q }, 0, woodOf(saw)) < 0);
-    if (saw.stuck) return;
+    if (saw.stuck) return i / steps;
     saw.q.copy(q);
     saw.blocked = false;
     if (mode === 'cut') bite(-VOXEL);
   }
   // Мышь шлёт сотни событий в секунду, а кромку на кору кладём раз за кадр (rest в update).
   if (!saw.depth) saw.loose = true;
+  return 1;
 }
 
 // Пила ещё не в древесине: повёрнутая кромка не может войти в ствол (ветку) сама и не висит в воздухе,
@@ -2904,11 +2906,10 @@ export async function attachGame({ scene: yard, camera: eyes, ground: floor, gro
     if (!engineeringEnabled || !playing || !saw) throw new Error('tiltEngineeringCut: пила не приложена');
     if (!Number.isFinite(degrees)) throw new Error(`tiltEngineeringCut: некорректный угол ${degrees}`);
     const axis = saw.limb ? TURN : TILT;
-    const before = saw.q.clone();
-    steer(axis, THREE.MathUtils.degToRad(degrees));
-    const change = before.invert().multiply(saw.q);
+    // Угол сохраняем по выполненным шагам, без обратного пересчёта из поворота в градусы.
+    const fraction = steer(axis, THREE.MathUtils.degToRad(degrees));
     saw.loose = false;
-    return THREE.MathUtils.radToDeg(2 * Math.atan2(new THREE.Vector3(change.x, change.y, change.z).dot(axis), change.w));
+    return degrees * fraction;
   };
   return { get active() { return playing; }, setSpawn: (p) => { spawnPoint = p; }, spawn, placeWoodyard: woodyard?.placeByGate, regrow, canStand, enter, leave, tick, look, touchWalk, cost,
     setEngineeringPose, setEngineeringCrouch, engineeringAccessRange, setEngineeringCut, clearEngineeringCut, tiltEngineeringCut,
