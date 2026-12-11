@@ -7,6 +7,7 @@ import { crownEnvelope, paintDrawing, drawPlan, drawSection } from './engineerin
 import { fallDirection } from './physics.js';
 import { engineeringMassShadow } from './engineering-mass-shadow.js';
 import { gapSides } from './engineering-gap.js';
+import { updateCleanupVisibility } from './stand-view.js';
 
 const $ = name => document.getElementById('eng-' + name);
 const heights = ringHeights();
@@ -298,7 +299,7 @@ export function makeGapArrows(camera,container) {
   };
 }
 
-export function engineeringBench({game,camera,canvas,scene,reset,obstacles}) {
+export function engineeringBench({game,camera,canvas,scene,reset,obstacles,resumeAtTree}) {
   const grid=makeGrid(), sector=makeSector(), shadow=engineeringMassShadow(scene), arrows=makeGapArrows(camera,$('gap-labels')), history=new Map(), drawing=$('drawing'), plan=$('plan');
   scene.add(grid.group,sector.group);
   const stand=document.getElementById('engineering-stand');
@@ -320,7 +321,7 @@ export function engineeringBench({game,camera,canvas,scene,reset,obstacles}) {
     const working=phase==='work', saw=state().saw;
     stand.dataset.phase=phase;
     grid.group.visible=working;
-    $('cleanup-all').hidden=!game.hasFallenWood();
+    updateCleanupVisibility($('cleanup-all'), game.hasFallenWood);
     $('back').hidden=$('work').hidden=$('adjust').hidden=$('section').hidden=!working;
     $('survey').hidden=phase!=='survey';
     $('manual-controls').hidden=phase==='done'||phase==='reset';
@@ -448,6 +449,7 @@ export function engineeringBench({game,camera,canvas,scene,reset,obstacles}) {
   $('cleanup-manual').onclick=()=>{
     $('cleanup-choice').hidden=true;
     status('Дерево на земле','Продолжай самостоятельную разделку или убери его позже.');
+    resumeAtTree();
   };
   $('crouch').onclick=()=>{game.setEngineeringCrouch(!state().player.crouch);sync();};
   $('new').onclick=()=>{seat(station,row,side,false);$('message').textContent='Новая плоскость. Предыдущий пропил сохранён.';};
@@ -549,7 +551,7 @@ export function engineeringBench({game,camera,canvas,scene,reset,obstacles}) {
     const {saw}=state(), bar=game.engineeringBar(), show=showGapArrows(phase,saw);
     const samples=show?gapSides(tree,saw,bar.length,bar.width):[];
     arrows.update(tree,saw,samples,show,dt);
-    clock+=dt;if(clock>=.1) {clock=0;read();$('cleanup-all').hidden=!game.hasFallenWood();}
+    clock+=dt;if(clock>=.1) {clock=0;read();updateCleanupVisibility($('cleanup-all'), game.hasFallenWood);}
   }
   return {start,finish,landed,tick};
 }
