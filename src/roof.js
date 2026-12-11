@@ -19,9 +19,14 @@ export const COVERS = {
 const THICK = 0.006;                         // м — толщина листа на срезах
 const CAP = { half: 0.17, rise: 0.025, tile: 2.4 }; // конёк: от гребня вниз по скату, выше кровли на гребне, повтор
 const LOOK = { contrast: 0.8, saturation: 0.75, scales: [0.4, 1.3], low: [0.86, 0.86, 0.86], high: [1.05, 1.04, 1.02] };
-const coverMaterials = Object.fromEntries(Object.keys(COVERS).map((name) => [name,
-  soften(new THREE.MeshLambertMaterial({ map: atlas(name), color: new THREE.Color().setScalar(COVERS[name].tone) }), { ...LOOK, cells: KIT[name].grid })]));
-const ridgeMaterial = new THREE.MeshLambertMaterial({ map: atlas('ridge') });
+// Материал кровли kind — картинка набора грузится, только когда вариант впервые понадобится сцене (atlas кэширует
+// имя, так что повторной загрузки и второй текстуры нет).
+const coverMaterials = {};
+const coverMaterial = (kind) => (coverMaterials[kind] ??= soften(new THREE.MeshLambertMaterial(
+  { map: atlas(kind), color: new THREE.Color().setScalar(COVERS[kind].tone) }), { ...LOOK, cells: KIT[kind].grid }));
+// Лента конька берётся из набора один раз: загрузка откладывается до первой двускатной кровли с коньком.
+let ridge;
+const ridgeMaterial = () => (ridge ??= new THREE.MeshLambertMaterial({ map: atlas('ridge') }));
 
 // Труба: сечение (поперёк конька и вдоль), выше конька на above, оголовок шире на out и высотой height;
 // плитка кирпича — 2 кирпича (0,52 м) на 6 рядов (0,45 м). Копоть — картинка набора по верху трубы.
@@ -38,8 +43,9 @@ const flueMaterial = new THREE.MeshLambertMaterial({ color: 0x141211 });
 // Кровля kind на двускатной крыше: ridge — высота конька (линия скатов), pitch — уклон, length — длина ската
 // от конька до свеса, zEnd — полудлина крыши вдоль конька. sides — какие скаты класть (−1 к −x, 1 к +x):
 // у односкатной крыши (тамбур) один, от стены вниз, и конька нет.
-export function buildCover(kind, { ridge, pitch, length, zEnd, sides = [-1, 1] }, rnd) {
+export function buildCover(kind, { ridge: height, pitch, length, zEnd, sides = [-1, 1] }, rnd) {
   const { tile, lift, wave, ridge: caps } = COVERS[kind];
+  const cover = coverMaterial(kind); // картинка этого варианта грузится здесь, если ещё не загружена
   const group = new THREE.Group();
   const Z = new THREE.Vector3(0, 0, 1);
   // Волна шифера: высота над листом и её наклон вдоль z.
