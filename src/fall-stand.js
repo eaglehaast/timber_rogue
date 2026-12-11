@@ -3,6 +3,7 @@ import { mapleKey, mapleRadii, variantsPerRadius } from './maple-library.js';
 import { attachGame } from './main.js';
 import { tiles, soften } from './surface.js';
 import { blow, stepWind, wind } from './wind.js';
+import { createWoodyard } from './campfire.js';
 const $ = id => document.getElementById(id);
 const floor = () => 0;
 const [grass] = tiles(['assets/textures/grass-clover.jpg']);
@@ -185,6 +186,7 @@ export async function startFallStand({ engineering = false } = {}) {
   };
   const game = await attachGame({ scene, camera, ground: floor, groundNormal: (x, z, out) => out.set(0, 1, 0),
     walkable: (x, z) => Math.hypot(x, z) < 25 && !(houseBounds && x >= houseBounds.min.x && x <= houseBounds.max.x && z >= houseBounds.min.z && z <= houseBounds.max.z),
+    createWoodyard: engineering ? createWoodyard : undefined,
     treePlots: supportFixture ? [{ x: 0, z: 0, r: radius }, { x: 4.4, z: 10.7, r: 0.2 }] : [{ x: 0, z: 0, r: radius }], study });
   const bench = engineering ? (await import('./engineering-bench.js')).engineeringBench({
     game, camera, canvas, scene, reset, obstacles,

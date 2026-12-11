@@ -2785,6 +2785,7 @@ export async function attachGame({ scene: yard, camera: eyes, ground: floor, gro
   scene.add(ladderModel);
   woodyard = createWoodyard?.({
     scene,
+    origin: engineeringEnabled ? new THREE.Vector3(10, 0, 9) : undefined,
     withFence: false,
     onNotice: (msg) => {
       notice(msg);
