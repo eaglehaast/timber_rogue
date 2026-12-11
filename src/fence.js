@@ -48,9 +48,22 @@ function material(map, paint = true, color = COLOR) {
   material.customProgramCacheKey = () => (paint ? `fence-${color}` : 'fence-steel');
   return material;
 }
+// Картинки досок загружаются один раз на всю игру: забор и дощатые части избы (attic.js) красят
+// их в своих материалах по-разному, а текстуру тасуют общую. Разные модули задают параметрам
+// текстур одинаковые значения, так что второй загрузке остаётся только вернуть готовый экземпляр;
+// защита от dispose ниже не даёт одному объекту выбросить картинку из-под другого.
+const boardMaps = tiles(Array.from({ length: KINDS }, (_, i) => `assets/textures/fence-board-${i + 1}.jpg`))
+  .map((t) => {
+    let disposed = false;
+    t.addEventListener('dispose', () => { disposed = true; });
+    const image = t.image; // пока картинка не пришла, image — незавершённый Image: ждём on-load, чтобы не остаться без кадра
+    if (image && !image.complete) image.addEventListener('load', () => { if (disposed) t.image = image; }, { once: true });
+    return t;
+  });
+export const boardTiles = () => boardMaps;
 // Столбы красят теми же картинками, что и доски. Сталь от ChatGPT (набор ворот M12): воронёная —
 // трубы и петли, потёртая — то, за что берутся руками: засов, штырь, ручка.
-const maps = (name) => tiles(Array.from({ length: KINDS }, (_, i) => `assets/textures/fence-${name}-${i + 1}.jpg`)).map((m) => material(m));
+const maps = (name) => (name === 'board' ? boardMaps : tiles(Array.from({ length: KINDS }, (_, i) => `assets/textures/fence-${name}-${i + 1}.jpg`))).map((m) => material(m));
 const boards = maps('board');
 export const FENCE_BOARD_MATERIAL = boards[0];
 const BLACK = 0, WORN = 1;

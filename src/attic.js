@@ -1,7 +1,7 @@
 import * as THREE from 'three';
 import { tiles } from './surface.js';
 import { generator } from './random.js';
-import { KINDS, BOARD, BOARD_SPAN, PAINT } from './fence.js';
+import { KINDS, BOARD, BOARD_SPAN, PAINT, boardTiles } from './fence.js';
 import { buildCover, buildChimney } from './roof.js';
 import { buildCarving, trimColor } from './carving.js';
 import { TRIM_ABOVE, PAINTS, LINING } from './window.js';
@@ -25,7 +25,8 @@ const EAVE = 0.45, GABLE_OVER = 0.2;     // м — свес крыши за бо
 const ROOF_BOARD = 0.14, BARGE = 0.2;    // м — ширина доски тёса и причелины
 const DRIP = { length: 0.18, slope: 0.6, width: BOARD }; // отлив: вынос от стены, уклон (рад), ширина доски
 
-const boardMaps = tiles(Array.from({ length: KINDS }, (_, i) => `assets/textures/fence-board-${i + 1}.jpg`));
+// Картинки досок — те же экземпляры, что у забора: загрузку ведёт fence.js (boardTiles), здесь только берём их.
+const boardMaps = boardTiles();
 const [endMap] = tiles(['assets/textures/board-end.jpg']);
 
 // Краска доски забора → старое дерево цвета color: яркость картинки, делённая на яркость средней краски.
