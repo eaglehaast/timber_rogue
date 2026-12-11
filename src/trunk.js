@@ -1013,6 +1013,11 @@ export class TrunkVoxels extends TrunkGrid {
       const src = this.chunks[offset + i], dst = part.chunks[i];
       if (available[offset + i] && empty[i - 1] && empty[i + 1] && (src.state === 'lifted' || src.state === 'parted')) {
         const mesh = src.state === 'parted' ? src.top : src.mesh;
+        const other = src.state === 'parted' ? src.mesh : src.top;
+        // Обе геометрии делят данные вершин: их освобождает владелец перенесённой сетки.
+        for (const name of Object.keys(other.geometry.attributes)) {
+          if (other.geometry.getAttribute(name) === mesh.geometry.getAttribute(name)) other.geometry.deleteAttribute(name);
+        }
         const blank = dst.mesh.geometry;
         dst.mesh.geometry = mesh.geometry;
         mesh.geometry = blank;
