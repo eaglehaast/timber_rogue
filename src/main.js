@@ -2850,6 +2850,7 @@ export async function attachGame({ scene: yard, camera: eyes, ground: floor, gro
     return {
       min: eye - verticalReach,
       max: Math.min(player.pos.y + MAX_ENTRY, eye + verticalReach),
+      reach: REACH,
     };
   };
   const setEngineeringCut = (target) => {

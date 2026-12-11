@@ -1,7 +1,8 @@
 import * as THREE from 'three';
-import { ENGINEERING_RING_STEP, ringHeights, pointAzimuth, wrapPointIndex, trunkSurfacePoint } from './engineering-geometry.js';
+import { ENGINEERING_RING_STEP, ringHeights, pointAzimuth, trunkSurfacePoint } from './engineering-geometry.js';
 import { pointKeys, stepAngle } from './engineering-input.js';
 import { pointAt, girth } from './maple.js';
+import { VOXEL } from './trunk.js';
 import { crownEnvelope, paintDrawing, drawPlan, drawSection } from './engineering-drawing.js';
 import { fallDirection } from './physics.js';
 import { engineeringMassShadow } from './engineering-mass-shadow.js';
@@ -12,8 +13,7 @@ const heights = ringHeights();
 const signed = n => (n > 0 ? '+' : '') + Math.round(n) + '°';
 const decimal = n => n.toLocaleString('ru', { maximumFractionDigits: 1 });
 const V = (x=0,y=0,z=0) => new THREE.Vector3(x,y,z);
-const TAU = 2*Math.PI;
-const closest = (items, value) => items.reduce((a,b) => Math.abs(b-value)<Math.abs(a-value)?b:a);
+const NAVIGATION_TIE = 1e-6;
 
 export function remainingStrength(lean, sec) {
   if (!lean || !sec || !sec.intact.length || lean.load == null) return null;
@@ -34,32 +34,135 @@ export function gapIndicator(sample, previous, dt) {
   return {state,pulse,label};
 }
 
-// Кольца одной доступной ветви. Высота и толщина проверяются на живой древесине.
-function branchStations(tree, range, player) {
-  let nearest = Infinity, result;
+function hasTrunkWood(tree, stem, point, azimuth) {
+  const y=point.y-tree.base.y, radius=stem.outline(azimuth,y), center=stem.center(y);
+  const direction=V(Math.cos(azimuth),0,Math.sin(azimuth));
+  const tangent=V(-direction.z,0,direction.x);
+  for(const across of [-VOXEL,0,VOXEL]) for(let depth=VOXEL/2;depth<radius;depth+=VOXEL/2) {
+    const local=center.clone().addScaledVector(direction,radius-depth).addScaledVector(tangent,across);
+    local.y=y;
+    if(stem.contains(local.x,local.y,local.z)
+      && (tree.voxels===tree.plain || tree.voxels.solid(local))) return true;
+  }
+  return false;
+}
+
+function spatialStations(tree, range) {
+  const stations=[];
+  tree.shape.stems.forEach((stem,stemIndex) => {
+    const stump=tree.stumps[stemIndex], standing=Boolean(tree.standing & (1<<stemIndex));
+    if(!standing && stump===undefined) return;
+    const rows=heights.flatMap((height,index)=>
+      height+tree.base.y>=range.min && height+tree.base.y<=range.max
+        && (stump===undefined || height<=stump) ? [index] : []);
+    if(rows.length) stations.push({kind:'trunk',stemIndex,rows});
+  });
   tree.stems.forEach((stem,stemIndex) => {
-    for (const limb of [stem.crown, ...stem.lows.map(low=>low.limb)]) {
+    if(!(tree.standing & (1<<stemIndex))) return;
+    for(const limb of [stem.crown,...stem.lows.map(low=>low.limb)]) {
       limb.group.updateWorldMatrix(true,false);
-      for (const part of limb.parts) {
-        const axis=part.axis;
-        if (axis.level===0) continue;
-        const rows=[];
-        const first = Math.max(limb.root(axis), part.from) + .025;
-        for (let i=0; first+i*ENGINEERING_RING_STEP < part.to-.06; i++) {
-          const s=first+i*ENGINEERING_RING_STEP, q=pointAt(axis,s);
+      for(const part of limb.parts) {
+        const axis=part.axis, attachment=limb.group.localToWorld(
+          pointAt(axis,Math.max(limb.root(axis),part.from)).p.clone());
+        const attachmentRow=heights.reduce((best,height,index)=>
+          Math.abs(height+tree.base.y-attachment.y)<Math.abs(heights[best]+tree.base.y-attachment.y)
+            ? index : best,0);
+        const first=Math.max(limb.root(axis),part.from)+.025, rows=[];
+        for(let i=0;first+i*ENGINEERING_RING_STEP<part.to-.06;i++) {
+          const s=first+i*ENGINEERING_RING_STEP,q=pointAt(axis,s);
           if(q.r<.025) break;
           const world=limb.group.localToWorld(q.p.clone());
-          if(world.y<range.min || world.y>range.max || Math.hypot(world.x-tree.base.x,world.z-tree.base.z)>1.65) continue;
+          if(world.y<range.min || world.y>range.max
+            || Math.hypot(world.x-tree.base.x,world.z-tree.base.z)>1.65) continue;
           rows.push(i);
         }
-        if(!rows.length) continue;
-        const at=limb.group.localToWorld(pointAt(axis,first+rows[0]*ENGINEERING_RING_STEP).p.clone());
-        const distance=Math.hypot(at.x-player.pos.x,at.z-player.pos.z);
-        if(distance<nearest) {nearest=distance; result={kind:'branch',stemIndex,axis,limb,rows,first};}
+        if(rows.length) stations.push({kind:'branch',stemIndex,axis,limb,part,rows,first,attachmentRow});
       }
     }
   });
-  return result;
+  return stations;
+}
+
+function pointKey(station,row,side,point) {
+  return [station.stemIndex,station.axis?.id??'trunk',
+    station.axis?Math.round(point.s*1e6):row,side].join('/');
+}
+
+export function spatialNodes(tree, range) {
+  const nodes=[];
+  for(const station of spatialStations(tree,range)) {
+    for(const row of station.rows) for(let side=0;side<8;side++) {
+      const point=contact(tree,station,row,side);
+      if(station.kind==='trunk'
+        && !hasTrunkWood(tree,tree.shape.stems[station.stemIndex],point,point.azimuth)) continue;
+      nodes.push({station,row,side,point});
+    }
+  }
+  return nodes;
+}
+
+function adjacentOnStation(from,to) {
+  const a=from.station,b=to.station;
+  if(!sameStation(from,to)) return false;
+  const along=a.kind==='trunk'
+    ? Math.abs(from.point.y-to.point.y)
+    : Math.abs(from.point.s-to.point.s);
+  const around=Math.min((from.side-to.side+8)%8,(to.side-from.side+8)%8);
+  return along<=ENGINEERING_RING_STEP+1e-6 && around<=1 && (along>1e-6 || around>0);
+}
+
+function sameStation(from,to) {
+  const a=from.station,b=to.station;
+  return a.kind===b.kind && a.stemIndex===b.stemIndex
+    && (a.kind==='trunk' || a.limb===b.limb && a.axis===b.axis && a.part===b.part);
+}
+
+export function chooseSpatialNeighbor(current,candidates,direction,camera,reach) {
+  const commandX=direction==='left'?-1:direction==='right'?1:0;
+  const commandY=direction==='up'?1:direction==='down'?-1:0;
+  camera.updateWorldMatrix(true,false);
+  const rotation=camera.getWorldQuaternion(new THREE.Quaternion());
+  const right=V(1,0,0).applyQuaternion(rotation), up=V(0,1,0).applyQuaternion(rotation);
+  let best=null, bestBranch=null, bestCircumference=null;
+  for(const node of candidates) {
+    if(pointKey(node.station,node.row,node.side,node.point)
+      ===pointKey(current.station,current.row,current.side,current.point)) continue;
+    if(current.station.kind==='trunk' && node.station.kind==='branch'
+      && node.station.attachmentRow!==current.row) continue;
+    const delta=node.point.world.clone().sub(current.point.world), distance=delta.length();
+    const same=sameStation(current,node);
+    if(distance<=1e-6 || !same && distance>reach
+      || same && !adjacentOnStation(current,node)) continue;
+    const screenX=delta.dot(right), screenY=delta.dot(up), length=Math.hypot(screenX,screenY);
+    if(length<=Number.EPSILON) continue;
+    const alignment=(screenX*commandX+screenY*commandY)/length;
+    if(alignment<=0) continue;
+    const candidate={node,alignment,distance};
+    if(node.station.kind==='branch' && current.station.kind!=='branch') {
+      if(!bestBranch || alignment>bestBranch.alignment+NAVIGATION_TIE
+        || Math.abs(alignment-bestBranch.alignment)<=NAVIGATION_TIE && distance<bestBranch.distance)
+        bestBranch=candidate;
+      continue;
+    }
+    if(current.station.kind==='trunk' && node.station.kind==='trunk' && same
+      && node.row===current.row && node.side!==current.side
+      && (!bestCircumference || alignment>bestCircumference.alignment+NAVIGATION_TIE
+        || Math.abs(alignment-bestCircumference.alignment)<=NAVIGATION_TIE
+          && distance<bestCircumference.distance))
+      bestCircumference=candidate;
+    if(!best || alignment>best.alignment+NAVIGATION_TIE
+      || Math.abs(alignment-best.alignment)<=NAVIGATION_TIE
+        && distance<best.distance)
+      best=candidate;
+  }
+  if(bestBranch && best===bestCircumference) return bestBranch.node;
+  if(bestBranch && current.station.kind==='trunk' && best
+    && sameStation(current,best.node) && best.node.row!==current.row)
+    return best.node;
+  if(bestBranch && (!best || bestBranch.alignment>best.alignment+NAVIGATION_TIE
+    || Math.abs(bestBranch.alignment-best.alignment)<=NAVIGATION_TIE
+      && bestBranch.distance<best.distance)) return bestBranch.node;
+  return best?.node??bestBranch?.node??null;
 }
 
 function contact(tree, station, row, side, offset=0) {
@@ -199,19 +302,12 @@ export function engineeringBench({game,camera,canvas,scene,reset,obstacles}) {
   const grid=makeGrid(), sector=makeSector(), shadow=engineeringMassShadow(scene), arrows=makeGapArrows(camera,$('gap-labels')), history=new Map(), drawing=$('drawing'), plan=$('plan');
   scene.add(grid.group,sector.group);
   const stand=document.getElementById('engineering-stand');
-  let tree, envelope, bodyMask, stations=[], station, row, side, point, tilt=0;
+  let tree, envelope, bodyMask, station, row, side, point, tilt=0;
   let phase='survey', orbit=null, owner=null, look=null, clock=0, previousDrawing='', forecast;
   let stickDirection='', repeatIn=0;
   const state=()=>game.probe();
-  const key=()=>[station.stemIndex,station.axis?.id??'ствол',station.kind==='branch'?point.s:row,side].join('/');
-  function inventory() {
-    const range=game.engineeringAccessRange();
-    const rows=heights.flatMap((h,i)=>h>=range.min && h<=range.max?[i]:[]);
-    stations=tree.shape.stems.map((_,stemIndex)=>({stemIndex,rows}));
-    const branch=branchStations(tree,range,state().player);
-    if(branch) stations.push(branch);
-    $('target').replaceChildren(...stations.map((s,i)=>new Option(s.kind==='branch'?'Ветвь':'Ствол '+(s.stemIndex+1),i)));
-  }
+  const key=()=>pointKey(station,row,side,point);
+  const nodes=()=>spatialNodes(tree,game.engineeringAccessRange());
   function status(title,hint='') { $('status').textContent=title; $('hint').textContent=hint; }
   function stop() { if(owner!==null) game.release(); owner=null; $('saw').classList.remove('pressed'); }
   function storeCut() {
@@ -232,8 +328,6 @@ export function engineeringBench({game,camera,canvas,scene,reset,obstacles}) {
     $('angle').textContent=signed(tilt);
     $('angle-label').textContent=station.kind==='branch'?'Поворот в сечении':'Наклон шины';
     $('minus').disabled=tilt<=-44.99; $('plus').disabled=tilt>=44.99;
-    stand.querySelector('[data-step="up"]').disabled=row===station.rows.at(-1);
-    stand.querySelector('[data-step="down"]').disabled=row===station.rows[0];
     $('new').disabled=!saw?.depth;
     $('previous').hidden=!(history.get(key())??[]).some(c=>c.saw!==saw);
   }
@@ -247,22 +341,26 @@ export function engineeringBench({game,camera,canvas,scene,reset,obstacles}) {
   }
   function seat(s, r, index, useSaved=true) {
     arrows.hide();stop(); if(phase==='work' && point) {storeCut();game.clearEngineeringCut();}
+    if(s.kind==='branch') s.limb.group.updateWorldMatrix(true,false);
     station=s; row=r; side=index; point=contact(tree,s,r,index);
     const saved=useSaved && history.get(key())?.at(-1);
     tilt=saved?.tilt??tilt;
     game.setEngineeringCut({...point,tilt,resume:saved?.saw});
     phase='work'; grid.draw(tree,s,r,index);
-    $('target').value=String(stations.indexOf(s));
     $('message').textContent=''; startOrbit(); sync(); previousDrawing='';
   }
   function approach() {
     if(phase!=='survey') return;
-    inventory();
-    const {pos}=state().player;
-    const a=Math.atan2(pos.z-tree.base.z,pos.x-tree.base.x);
-    const nearestSide=wrapPointIndex(Math.round(a*8/TAU),0);
-    const s=stations[0]; tilt=0;
-    seat(s,closest(s.rows,7),nearestSide);
+    const {pos}=state().player, available=nodes().filter(node=>node.station.kind==='trunk');
+    if(!available.length) throw new Error('engineeringBench.approach: нет доступной точки на стоящем стволе');
+    const nearestHeight=available.reduce((best,node)=>
+      Math.abs(node.point.y-1.10)<Math.abs(best.point.y-1.10) ? node : best);
+    const starts=available.filter(node=>Math.abs(node.point.y-nearestHeight.point.y)<1e-6);
+    const start=starts.reduce((best,node)=>
+      Math.hypot(node.point.world.x-pos.x,node.point.world.z-pos.z)
+        < Math.hypot(best.point.world.x-pos.x,best.point.world.z-pos.z) ? node : best);
+    tilt=0;
+    seat(start.station,start.row,start.side);
     stickDirection='enter';
     status('У ствола',document.body.classList.contains('touch')?'Круг — выбрать точку · удерживай кору, чтобы пилить':'WASD — точка · Q / E — наклон · пробел — пилить');
   }
@@ -277,11 +375,12 @@ export function engineeringBench({game,camera,canvas,scene,reset,obstacles}) {
   }
   function step(direction) {
     if(phase!=='work'||owner!==null)return;
-    const i=station.rows.indexOf(row), delta=direction==='up'?1:direction==='down'?-1:0;
-    const next=station.rows[THREE.MathUtils.clamp(i+delta,0,station.rows.length-1)];
-    // У наблюдателя перед корой обход вправо уменьшает азимут.
-    const nextSide=wrapPointIndex(side,direction==='right'?-1:direction==='left'?1:0);
-    if(next!==row||side!==nextSide) seat(station,next,nextSide);
+    if(station.kind==='branch') station.limb.group.updateWorldMatrix(true,false);
+    const current={station,row,side,point:contact(tree,station,row,side)};
+    point=current.point;
+    const access=game.engineeringAccessRange();
+    const next=chooseSpatialNeighbor(current,spatialNodes(tree,access),direction,camera,access.reach);
+    if(next) seat(next.station,next.row,next.side);
   }
   function angle(direction) {
     if(phase!=='work'||owner!==null)return;
@@ -315,10 +414,6 @@ export function engineeringBench({game,camera,canvas,scene,reset,obstacles}) {
     }
   });
   canvas.addEventListener('lostpointercapture',()=>{look=null;});
-  $('target').onchange=()=>{
-    if(phase!=='work')return;
-    const s=stations[Number($('target').value)]; seat(s,closest(s.rows,s.kind==='branch'?s.rows[0]:row),side);
-  };
   for(const button of stand.querySelectorAll('[data-step]')) button.onclick=()=>step(button.dataset.step);
   $('minus').onclick=()=>angle(-1);$('plus').onclick=()=>angle(1);
   $('back').onclick=()=>leave();$('approach').onclick=approach;

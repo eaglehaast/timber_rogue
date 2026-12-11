@@ -176,7 +176,7 @@
           </div>
           <div class="eng-adjust" id="eng-adjust" hidden>
             <div><span class="eng-label">Точка на коре</span><div class="eng-pad" role="group" aria-label="Перемещение по точкам">
-              <button data-step="up" aria-label="Точкой выше">↑</button><button data-step="left" aria-label="Вокруг влево">←</button><button data-step="down" aria-label="Точкой ниже">↓</button><button data-step="right" aria-label="Вокруг вправо">→</button></div></div>
+              <button data-step="up" aria-label="Переместиться вверх по экрану">↑</button><button data-step="left" aria-label="Переместиться влево по экрану">←</button><button data-step="down" aria-label="Переместиться вниз по экрану">↓</button><button data-step="right" aria-label="Переместиться вправо по экрану">→</button></div></div>
             <div><span class="eng-label" id="eng-angle-label">Наклон шины</span><div class="eng-angle"><button id="eng-minus" aria-label="Уменьшить угол">−</button><output id="eng-angle">0°</output><button id="eng-plus" aria-label="Увеличить угол">+</button></div></div>
           </div>
           <button id="eng-back" hidden>↶ Отойти <kbd>Esc</kbd></button>
@@ -193,7 +193,7 @@
           <div class="eng-tools">
             <div id="eng-survey"><button id="eng-approach" class="eng-primary">Подойти к стволу <span>→</span></button><button id="eng-crouch">Присесть</button></div>
             <div id="eng-work" hidden>
-              <div class="eng-target-row"><label>Участок <select id="eng-target" aria-label="Участок дерева"></select></label><span id="eng-station"></span></div>
+              <div class="eng-location"><span id="eng-station" aria-live="polite"></span></div>
               <button id="eng-saw" class="eng-primary">Пилить <small>удерживай</small></button>
               <div class="eng-history"><button id="eng-new" disabled>Новый пропил</button><button id="eng-previous" hidden>Предыдущий пропил</button></div>
             </div>
