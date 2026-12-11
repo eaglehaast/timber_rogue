@@ -19,6 +19,7 @@ import { animateFall, coarseCapsules } from './art-fall.js';
 import { makeFallLeaves } from './fall-leaves.js';
 import { AUTO_BREAK_MIN_LENGTH, Kerf, combine, detachedAxisLength } from './limbs.js';
 import { Body, World, Grip, rayHit } from './bodies.js';
+import { eligibleFallenTrees as findEligibleFallenTrees, harvestFallenTreeBodies } from './fallen-wood-cleanup.js';
 import { dressBark, dressLimbs } from './bark.js';
 import { watch, note, beat, pauseWatch, tell } from './watch.js';
 import { generator } from './random.js';
@@ -1878,12 +1879,9 @@ function relay(old) {
   return body;
 }
 
-const isWoodBody = (body) => Boolean(body.limb || body.limbs?.length || body.logs?.length || body.voxels);
-
 function eligibleFallenTrees() {
   if (!woodyard) return [];
-  return trees.filter((tree) => tree.done && tree.fall && !(tree.standing & ~tree.body)
-    && (tree.world.bodies.some(isWoodBody) || grasp?.tree === tree && isWoodBody(grasp.body)));
+  return findEligibleFallenTrees(trees, grasp);
 }
 
 function syncCleanupButton() {
@@ -1975,7 +1973,6 @@ function harvestLog(tree, log, source, batch) {
 }
 
 function removeHarvestSource(tree, body, batch) {
-  tree.world.remove(body);
   const limbs = new Set([...(body.limbs ?? []), ...(body.limb ? [body.limb] : [])]);
   for (const limb of limbs) {
     const frame = tree.world.frame(limb.group, new THREE.Matrix4());
@@ -1983,8 +1980,6 @@ function removeHarvestSource(tree, body, batch) {
   }
   const logs = new Set([...(body.logs ?? []), ...(body.voxels ? [body.voxels] : [])]);
   for (const log of logs) harvestLog(tree, log, body, batch);
-  body.object.removeFromParent();
-  body.object.traverse((child) => { if (child.isMesh) disposeOwnedGeometry(child.geometry); });
 }
 
 function autoCleanFallenTrees(targets) {
@@ -2006,10 +2001,7 @@ function autoCleanFallenTrees(targets) {
   try {
     for (const tree of candidates) {
       round = tree;
-      const bodies = tree.world.bodies.filter(isWoodBody);
-      for (const body of bodies) {
-        removeHarvestSource(tree, body, batch);
-      }
+      harvestFallenTreeBodies(tree, (sourceTree, body) => removeHarvestSource(sourceTree, body, batch), disposeOwnedGeometry);
     }
   } finally {
     round = previous;
@@ -3103,6 +3095,10 @@ export async function attachGame({ scene: yard, camera: eyes, ground: floor, gro
     mode = 'free';
     trigger = false;
   };
+  const selectEngineeringHands = () => {
+    if (!engineeringEnabled || !playing) throw new Error('selectEngineeringHands: стенд не активен');
+    take(2);
+  };
   const tiltEngineeringCut = (degrees) => {
     if (!engineeringEnabled || !playing || !saw) throw new Error('tiltEngineeringCut: пила не приложена');
     if (!Number.isFinite(degrees)) throw new Error(`tiltEngineeringCut: некорректный угол ${degrees}`);
@@ -3118,11 +3114,11 @@ export async function attachGame({ scene: yard, camera: eyes, ground: floor, gro
     spawn, placeWoodyard: woodyard?.placeByGate, regrow, canStand, enter, leave, tick, look, touchWalk, cost,
     hasFallenWood: () => eligibleFallenTrees().length > 0,
     cleanFallenWood: cleanAllFallenTrees,
-    setEngineeringPose, setEngineeringCrouch, engineeringAccessRange, setEngineeringCut, clearEngineeringCut, tiltEngineeringCut,
+    setEngineeringPose, setEngineeringCrouch, engineeringAccessRange, setEngineeringCut, clearEngineeringCut, tiltEngineeringCut, selectEngineeringHands,
     engineeringBar: () => ({ length: barL(), width: BAR_W }),
     get engineeringStick() { return stick; },
     // Для сценариев на стенде (files/scenario.mjs): нажать и отпустить курок, посмотреть внутреннее состояние.
-    press: pressSaw, release: releaseSaw, probe: () => ({ round, saw, mode, player, trees, held, woodyard }) };
+    press: pressSaw, release: releaseSaw, probe: () => ({ round, saw, mode, player, trees, held, grasp, woodyard }) };
 }
 
 // Что занимают клёны: байты массивов кубиков и геометрии (позиции, нормали, индексы…) под деревьями.
