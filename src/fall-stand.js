@@ -4,6 +4,7 @@ import { attachGame } from './main.js';
 import { tiles, soften } from './surface.js';
 import { blow, stepWind, wind } from './wind.js';
 import { createWoodyard } from './campfire.js';
+import { enterFirstPerson, updateStandView } from './stand-view.js';
 const $ = id => document.getElementById(id);
 const floor = () => 0;
 const [grass] = tiles(['assets/textures/grass-clover.jpg']);
@@ -184,13 +185,24 @@ export async function startFallStand({ engineering = false } = {}) {
       action.disabled = false; action.textContent = 'Повторить падение';
       label.textContent = broken === null ? 'Ствол на земле' : 'Ствол на земле · отломилось ветвей: ' + broken;
     },
+    onPlayerResume() {
+      stand.classList.add('sawing');
+      manual.textContent = engineering ? 'Вернуться к обзору' : 'Вернуться к обзору · F';
+    },
   };
   const game = await attachGame({ scene, camera, ground: floor, groundNormal: (x, z, out) => out.set(0, 1, 0),
     walkable: (x, z) => Math.hypot(x, z) < 25 && !(houseBounds && x >= houseBounds.min.x && x <= houseBounds.max.x && z >= houseBounds.min.z && z <= houseBounds.max.z),
     createWoodyard: engineering ? createWoodyard : undefined,
     treePlots: supportFixture ? [{ x: 0, z: 0, r: radius }, { x: 4.4, z: 10.7, r: 0.2 }] : [{ x: 0, z: 0, r: radius }], study });
+  function resumePlayer(down) {
+    const side = new THREE.Vector3(-direction.z, 0, direction.x);
+    const at = down ? direction.clone().multiplyScalar(1.65).addScaledVector(side, 0.78) : new THREE.Vector3(0, 0, 0.82);
+    const touch = engineering && document.body.classList.contains('touch');
+    enterFirstPerson(game.enter, game.look, at, down ? Math.atan2(side.x, side.z) : 0, touch, engineering ? false : undefined, down);
+    study.onPlayerResume();
+  }
   const bench = engineering ? (await import('./engineering-bench.js')).engineeringBench({
-    game, camera, canvas, scene, reset, obstacles,
+    game, camera, canvas, scene, reset, obstacles, resumeAtTree: () => resumePlayer(true),
   }) : null;
   function observe() {
     if (game.active) game.leave();
@@ -236,13 +248,7 @@ export async function startFallStand({ engineering = false } = {}) {
   $('fall-reset').addEventListener('click', reset);
   manual.addEventListener('click', () => {
     if (game.active) { observe(); return; }
-    const down = stage === 'down';
-    const side = new THREE.Vector3(-direction.z, 0, direction.x);
-    const at = down ? direction.clone().multiplyScalar(1.65).addScaledVector(side, 0.78) : new THREE.Vector3(0, 0, 0.82);
-    game.enter(at, down ? Math.atan2(side.x, side.z) : 0, false);
-    if (down) game.look(0, 0.85);
-    stand.classList.add('sawing');
-    manual.textContent = 'Вернуться к обзору · F';
+    resumePlayer(stage === 'down');
   });
   addEventListener('keydown', e => {
     if (e.repeat || e.target.matches?.('select,input,textarea')) return;
@@ -328,8 +334,7 @@ export async function startFallStand({ engineering = false } = {}) {
       compareCrowns ? study.trunkBark() : undefined);
     const cost = performance.now() - begin;
     if (seeFall) { seeFall = false; observe(); }
-    if (bench && game.active && stage === 'ready') bench.tick(dt);
-    else if (!game.active) orbit(dt);
+    updateStandView(game, bench, orbit, dt);
     const moving = study.movingBodies();
     if ((stage === 'falling' || moving || game.active || samples) && now - lastShadow >= 32) {
       renderer.shadowMap.needsUpdate = true;

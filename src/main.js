@@ -20,6 +20,7 @@ import { makeFallLeaves } from './fall-leaves.js';
 import { AUTO_BREAK_MIN_LENGTH, Kerf, combine, detachedAxisLength } from './limbs.js';
 import { Body, World, Grip, rayHit } from './bodies.js';
 import { eligibleFallenTrees as findEligibleFallenTrees, harvestFallenTreeBodies } from './fallen-wood-cleanup.js';
+import { enterFirstPerson } from './stand-view.js';
 import { dressBark, dressLimbs } from './bark.js';
 import { watch, note, beat, pauseWatch, tell } from './watch.js';
 import { generator } from './random.js';
@@ -1989,6 +1990,7 @@ function autoCleanFallenTrees(targets) {
   const candidates = [...new Set(targets)];
   if (!candidates.length) throw new Error('autoCleanFallenTrees: нет готовых поваленных деревьев');
   if (!woodyard) throw new Error('autoCleanFallenTrees: в сцене не подключён хоздвор');
+  if (saw?.tree && candidates.includes(saw.tree)) stepBack();
   if (grasp && candidates.includes(grasp.tree)) {
     const { tree, body } = grasp;
     grasp = null;
@@ -2021,6 +2023,8 @@ function autoCleanFallenTrees(targets) {
   const direction = target.sub(player.pos);
   player.yaw = Math.atan2(-direction.x, -direction.z);
   player.pitch = 0;
+  enterFirstPerson(enter, look, { x: position.x, z: position.z }, player.yaw, touch, !engineeringEnabled && !touch, false);
+  fallStand?.onPlayerResume?.();
   awaitingCleanupChoice = false;
   resultEl.hidden = true;
   clearTimeout(resultTimer);
