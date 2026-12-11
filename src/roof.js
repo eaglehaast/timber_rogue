@@ -19,9 +19,13 @@ export const COVERS = {
 const THICK = 0.006;                         // м — толщина листа на срезах
 const CAP = { half: 0.17, rise: 0.025, tile: 2.4 }; // конёк: от гребня вниз по скату, выше кровли на гребне, повтор
 const LOOK = { contrast: 0.8, saturation: 0.75, scales: [0.4, 1.3], low: [0.86, 0.86, 0.86], high: [1.05, 1.04, 1.02] };
-const coverMaterials = Object.fromEntries(Object.keys(COVERS).map((name) => [name,
-  soften(new THREE.MeshLambertMaterial({ map: atlas(name), color: new THREE.Color().setScalar(COVERS[name].tone) }), { ...LOOK, cells: KIT[name].grid })]));
-const ridgeMaterial = new THREE.MeshLambertMaterial({ map: atlas('ridge') });
+// Материалы кровель создаём отложенно (lazy): при загрузке сцены тратится только тот набор картинок,
+// который реально выбран у домов; конёк — общий для шифера и железа, тоже по требованию.
+const coverCache = {};
+const coverMaterial = (kind) => (coverCache[kind] ??= soften(
+  new THREE.MeshLambertMaterial({ map: atlas(kind), color: new THREE.Color().setScalar(COVERS[kind].tone) }), { ...LOOK, cells: KIT[kind].grid }));
+let ridgeCache = null;
+const ridgeMaterial = () => (ridgeCache ??= new THREE.MeshLambertMaterial({ map: atlas('ridge') }));
 
 // Труба: сечение (поперёк конька и вдоль), выше конька на above, оголовок шире на out и высотой height;
 // плитка кирпича — 2 кирпича (0,52 м) на 6 рядов (0,45 м). Копоть — картинка набора по верху трубы.
@@ -40,6 +44,7 @@ const flueMaterial = new THREE.MeshLambertMaterial({ color: 0x141211 });
 // у односкатной крыши (тамбур) один, от стены вниз, и конька нет.
 export function buildCover(kind, { ridge, pitch, length, zEnd, sides = [-1, 1] }, rnd) {
   const { tile, lift, wave, ridge: caps } = COVERS[kind];
+  const cover = coverMaterial(kind); // картинка набора и материал — только когда кровля этого вида реально построена
   const group = new THREE.Group();
   const Z = new THREE.Vector3(0, 0, 1);
   // Волна шифера: высота над листом и её наклон вдоль z.
@@ -74,7 +79,7 @@ export function buildCover(kind, { ridge, pitch, length, zEnd, sides = [-1, 1] }
     geometry.setAttribute('normal', new THREE.Float32BufferAttribute(normal, 3));
     geometry.setAttribute('uv', new THREE.Float32BufferAttribute(uv, 2));
     geometry.setIndex(index);
-    const sheet = new THREE.Mesh(geometry, coverMaterials[kind]);
+    const sheet = new THREE.Mesh(geometry, cover);
     sheet.castShadow = sheet.receiveShadow = true;
     // Срезы листа: по свесу (волной) и по краям у фронтонов.
     const edges = new Faces();
@@ -85,7 +90,7 @@ export function buildCover(kind, { ridge, pitch, length, zEnd, sides = [-1, 1] }
     for (const [z, out] of [[z0, -1], [z1, 1]]) {
       edges.face([at(x0, z), at(x1, z), at(x1, z, -THICK), at(x0, z, -THICK)].map((p) => p.toArray()), [0, 0, out]);
     }
-    group.add(sheet, edges.mesh(coverMaterials[kind]));
+    group.add(sheet, edges.mesh(cover));
   }
   // Конёк — согнутая лента вдоль гребня: картинка поперёк ленты, сгиб — на середине её высоты.
   if (caps && sides.length > 1) {
@@ -100,7 +105,7 @@ export function buildCover(kind, { ridge, pitch, length, zEnd, sides = [-1, 1] }
       const at = (t, hh) => ((s < 0 ? hh : 1 - hh) ? new THREE.Vector3(0, top, z0 + t) : edge.clone().setZ(z0 + t)).toArray();
       strip(faces, rect, z1 - z0, CAP.tile, at, n.toArray());
     }
-    group.add(faces.mesh(ridgeMaterial));
+    group.add(faces.mesh(ridgeMaterial()));
   }
   return group;
 }
