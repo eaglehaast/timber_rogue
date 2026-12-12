@@ -19,6 +19,7 @@ import { animateFall, coarseCapsules } from './art-fall.js';
 import { makeFallLeaves } from './fall-leaves.js';
 import { AUTO_BREAK_MIN_LENGTH, Kerf, combine, detachedAxisLength } from './limbs.js';
 import { Body, World, Grip, rayHit } from './bodies.js';
+import { blocksPlayerWood, limbPlayerWood, setPlayerWood, voxelPlayerWood } from './player-wood.js';
 import { eligibleFallenTrees as findEligibleFallenTrees, harvestFallenTreeBodies } from './fallen-wood-cleanup.js';
 import { autoHarvestDiscardBudget, occupiedAutoLogLayerRanges, partitionAutoHarvestWithBudget, planAutoLogLayerRanges } from './auto-harvest.js';
 import { enterFirstPerson } from './stand-view.js';
@@ -1651,6 +1652,7 @@ function dropPiece(part, frame = new THREE.Matrix4(), previous = null) {
     body.velocity.copy(previous.velocity).add(previous.spin.clone().cross(body.position.clone().sub(previous.position)));
   }
   body.voxels = part;
+  if (engineeringEnabled) setPlayerWood(body, voxelPlayerWood(body));
   round.world.add(body);
   return body;
 }
@@ -1813,6 +1815,7 @@ function limbBody(limb, frame, simple = false) {
   });
   body.limb = limb;
   body.fallBranch = simple;
+  if (engineeringEnabled) setPlayerWood(body, limbPlayerWood(limb, new THREE.Matrix4(), com));
   round.world.add(body);
   return body;
 }
@@ -1885,6 +1888,11 @@ function lyingBody(upper, limbs, logs, simple = false) {
   object.attach(upper);
   const body = new Body(object, { mass, inertia, position: com, quaternion: new THREE.Quaternion(), capsules });
   Object.assign(body, { upper, limbs: placed.map((l) => l.limb), logs });
+  if (engineeringEnabled) {
+    const wood = placed.flatMap(({ limb, m: lm }) => limbPlayerWood(limb, lm, com));
+    wood.push(...body.capsules.filter((c) => c.src?.log && c.r >= 0.05));
+    setPlayerWood(body, wood);
+  }
   if (simple) {
     body.fixedPose = true;
     body.park();
@@ -2250,6 +2258,7 @@ function canStand(x, z) {
   if (!walkable(x, z)) return false;
   if (woodyard && !woodyard.canWalk(x, z)) return false;
   const floor = ground(x, z);
+  if (engineeringEnabled && blocksPlayerWood(trees, player.pos, new THREE.Vector3(x, floor, z), player.eye, BODY_RADIUS)) return false;
   for (const { base, shape, stumps } of trees) {
     const { mid, reach, stems } = shape;
     const dx = x - base.x, dz = z - base.z;
@@ -2268,6 +2277,11 @@ function canStand(x, z) {
 }
 
 function movePlayer(dx, dz) {
+  if (engineeringEnabled && Math.hypot(dx, dz) > 0.2) {
+    const steps = Math.ceil(Math.hypot(dx, dz) / 0.2);
+    for (let i = 0; i < steps; i++) movePlayer(dx / steps, dz / steps);
+    return;
+  }
   const { x, z } = player.pos;
   // У стены, ствола или кромки воды можно скользить вдоль препятствия.
   if (canStand(x + dx, z + dz)) player.pos.set(x + dx, 0, z + dz);
