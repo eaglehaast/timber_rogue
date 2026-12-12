@@ -760,14 +760,33 @@ function inWorld(cut) {
 }
 
 function cutProgress(voxels, cut, step, oldDepth, event) {
-  const loose = voxels.breakLoose();
-  loose.forEach((part) => dropPiece(part));
-  if (loose.length) supportTreeMoved(round);
-  const body = voxels.cutStems(round.standing);
+  const standing = round.standing & ~(round.done ? round.body : 0);
+  const body = voxels.cutStems(standing);
   if (body && body !== round.body) {
     hold(body);
     lift();
   }
+  const loose = voxels.breakLoose();
+  loose.forEach((part) => dropPiece(part));
+  if (loose.length) {
+    for (let i = 0; i < round.stems.length; i++) {
+      if (standing & (1 << i)) continue;
+      let highest = -1;
+      const layer = voxels.n * voxels.m;
+      for (let col = 0; col < layer; col++) {
+        for (let j = voxels.top[col]; j > highest; j--) {
+          const id = j * layer + col;
+          if (voxels.data[id] && (!voxels.owner || voxels.owner[id] & (1 << i))) {
+            highest = j;
+            break;
+          }
+        }
+      }
+      round.stumps[i] = Math.min(round.stumps[i], (highest + 1) * VOXEL);
+    }
+    supportTreeMoved(round);
+  }
+  if (!body) return null;
   round.weightVersion = voxels.version;
   const stats = sectionSummary(voxels);
   if (!stats.allCount) return null;
@@ -1391,14 +1410,19 @@ function stand(dt) {
   if (v.cutHigh < 0) return;
   if (round.secVersion !== v.version) {
     const body = v.cutStems(round.standing);
-    if (body && body !== round.body) hold(body);
+    if (!body) {
+      round.sec = null;
+      round.secVersion = v.version;
+      return;
+    }
+    if (body !== round.body) hold(body);
     else if (round.weightVersion !== v.version) weigh();
     round.sec = section(v);
     lift();
     round.secVersion = v.version;
   }
   const { sec } = round;
-  if (!sec.all.length) return;
+  if (!sec || !sec.all.length) return;
   const y = (v.middle + 0.5) * VOXEL;
   const winchOffset = winch?.tree === round
     ? winch.offset(round.root.localToWorld(new THREE.Vector3(sec.x0, y, sec.z0)), round.weight)
