@@ -325,7 +325,6 @@ export function engineeringBench({game,camera,canvas,scene,reset,obstacles,resum
     $('back').hidden=$('work').hidden=$('adjust').hidden=$('section').hidden=!working;
     $('survey').hidden=phase!=='survey';
     $('manual-controls').hidden=phase==='done'||phase==='reset';
-    $('crouch').textContent=state().player.crouch?'Встать':'Присесть';
     $('manual-action').disabled=state().held!==2;
     $('hands').textContent=state().held===2?'Свободные руки ✓':'Выбрать свободные руки';
     if(!working) return;
@@ -341,7 +340,7 @@ export function engineeringBench({game,camera,canvas,scene,reset,obstacles,resum
     const desired=station.kind==='branch'? Math.atan2(player.pos.z-center.z,player.pos.x-center.x) : point.azimuth;
     const angle=Math.atan2(player.pos.z-center.z,player.pos.x-center.x);
     const focus=camera.getWorldDirection(V()).multiplyScalar(Math.max(1,camera.position.distanceTo(center))).add(camera.position);
-    orbit={center,focus,angle,delta:Math.atan2(Math.sin(desired-angle),Math.cos(desired-angle)),
+    orbit={center,focus,eye:camera.position.y,angle,delta:Math.atan2(Math.sin(desired-angle),Math.cos(desired-angle)),
       distance:Math.hypot(player.pos.x-center.x,player.pos.z-center.z), t:0};
   }
   function seat(s, r, index, useSaved=true) {
@@ -451,7 +450,6 @@ export function engineeringBench({game,camera,canvas,scene,reset,obstacles,resum
     status('Дерево на земле','Продолжай самостоятельную разделку или убери его позже.');
     resumeAtTree();
   };
-  $('crouch').onclick=()=>{game.setEngineeringCrouch(!state().player.crouch);sync();};
   $('new').onclick=()=>{seat(station,row,side,false);$('message').textContent='Новая плоскость. Предыдущий пропил сохранён.';};
   $('previous').onclick=()=>{
     const saved=(history.get(key())??[]).filter(c=>c.saw!==state().saw).at(-1);
@@ -479,7 +477,7 @@ export function engineeringBench({game,camera,canvas,scene,reset,obstacles,resum
     $('cleanup-choice').hidden=true;
     shadow.update(tree);
     game.enter({x:tree.base.x,z:tree.base.z+4.4},0,document.body.classList.contains('touch'),false);
-    game.setEngineeringCrouch(false);game.setEngineeringPose(state().player.pos,0,.12);
+    game.setEngineeringPose(state().player.pos,0,.12);
     status('Осмотр дерева','Подойди к дереву или нажми «Подойти к стволу»');
     $('message').textContent=''; sector.group.visible=true;sync();read(true);
   }
@@ -543,8 +541,9 @@ export function engineeringBench({game,camera,canvas,scene,reset,obstacles,resum
       if(station.kind==='branch') o.center.copy(station.limb.group.localToWorld(point.contact.clone()));
       const r=THREE.MathUtils.lerp(o.distance,1.42,k);
       const pos=V(o.center.x+Math.cos(a)*r,0,o.center.z+Math.sin(a)*r);
-      const focus=o.focus.clone().lerp(o.center,k), d=focus.sub(pos.clone().setY(player.eye));
-      game.setEngineeringPose(pos,Math.atan2(-d.x,-d.z),Math.atan2(d.y,Math.hypot(d.x,d.z)));
+      const eye=game.engineeringCameraHeight(pos,THREE.MathUtils.lerp(o.eye,o.center.y+.6,k));
+      const focus=o.focus.clone().lerp(o.center,k), d=focus.sub(pos.clone().setY(eye));
+      game.setEngineeringPose(pos,Math.atan2(-d.x,-d.z),Math.atan2(d.y,Math.hypot(d.x,d.z)),eye);
       if(old<1&&o.t===1&&owner!==null)game.press();
     }
     camera.updateMatrixWorld();

@@ -2630,7 +2630,7 @@ function lockPointer() {
 
 addEventListener('keydown', (e) => {
   if (!playing || fallObserver?.active || e.code === 'KeyF') return;
-  if (engineeringEnabled && (saw || !['KeyW', 'KeyA', 'KeyS', 'KeyD', 'ShiftLeft', 'ShiftRight', 'KeyC'].includes(e.code))) return;
+  if (engineeringEnabled && (saw || !['KeyW', 'KeyA', 'KeyS', 'KeyD', 'ShiftLeft', 'ShiftRight'].includes(e.code))) return;
   if (e.target === touchSaw && (e.code === 'Space' || e.code === 'Enter')) {
     e.preventDefault();
     if (!e.repeat) pressSaw();
@@ -3084,25 +3084,26 @@ export async function attachGame({ scene: yard, camera: eyes, ground: floor, gro
   // Точка появления игрока при входе в «Игру»: у ворот, с внутренней стороны (house-view.js привязывает её
   // к фактическим воротам забора). yaw = Math.PI — лицом во двор (спиной к улице), чтобы сразу идти вперёд.
   const spawn = () => spawnPoint ?? { x: MAPLES[1].x, z: MAPLES[1].z + 4, yaw: 0 };
-  const setEngineeringPose = (position, yaw, pitch) => {
+  const engineeringCameraHeight = (position, height) => {
+    const floor = ground(position.x, position.z);
+    return THREE.MathUtils.clamp(height, floor + 0.6, floor + EYE);
+  };
+  const setEngineeringPose = (position, yaw, pitch, eyeHeight) => {
     if (!engineeringEnabled) throw new Error('setEngineeringPose: доступно только на стенде инженерного пиления');
     player.pos.set(position.x, ground(position.x, position.z), position.z);
+    if (eyeHeight !== undefined) player.eye = engineeringCameraHeight(position, eyeHeight) - player.pos.y;
     player.yaw = yaw;
     player.pitch = pitch;
     player.bob = player.gait = 0;
     player.step.set(0, 0, 0);
     frame(0);
   };
-  const setEngineeringCrouch = (crouch) => {
-    if (!engineeringEnabled || !playing) throw new Error('setEngineeringCrouch: стенд не активен');
-    player.crouch = Boolean(crouch);
-  };
   const engineeringAccessRange = () => {
     if (!engineeringEnabled) throw new Error('engineeringAccessRange: доступно только на стенде инженерного пиления');
-    const eye = player.pos.y + (player.crouch ? 1 : EYE);
+    const eye = player.pos.y + EYE;
     const verticalReach = REACH * Math.sin(PITCH_LIMIT);
     return {
-      min: eye - verticalReach,
+      min: player.pos.y,
       max: Math.min(player.pos.y + MAX_ENTRY, eye + verticalReach),
       reach: REACH,
     };
@@ -3176,7 +3177,7 @@ export async function attachGame({ scene: yard, camera: eyes, ground: floor, gro
     spawn, placeWoodyard: woodyard?.placeByGate, regrow, canStand, enter, leave, tick, look, touchWalk, cost,
     hasFallenWood: () => eligibleFallenTrees().length > 0,
     cleanFallenWood: cleanAllFallenTrees,
-    setEngineeringPose, setEngineeringCrouch, engineeringAccessRange, setEngineeringCut, clearEngineeringCut, tiltEngineeringCut, selectEngineeringHands,
+    setEngineeringPose, engineeringCameraHeight, engineeringAccessRange, setEngineeringCut, clearEngineeringCut, tiltEngineeringCut, selectEngineeringHands,
     engineeringBar: () => ({ length: barL(), width: BAR_W }),
     get engineeringStick() { return stick; },
     // Для сценариев на стенде (files/scenario.mjs): нажать и отпустить курок, посмотреть внутреннее состояние.
