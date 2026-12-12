@@ -17,6 +17,7 @@ export async function mixedYardCrowns(choice = 'grouped') {
   return {
     grouped: choice === 'grouped',
     update,
+    capture: update.capture,
     prepare(resource,key) {
       if (!samples.has(key)) {
         const load = loadCrownSample(key).then(sample => {
@@ -445,6 +446,30 @@ export async function crownStudy(fixedMode,sample,axisPlacements,{groupedTree = 
     });
     else art.geometry.dispose();
   }
+  function makeArt(parts, mode) {
+    return (mode === 'trial' || mode === 'grouped' || shoots[mode])
+      ? plantShoots(parts, mode)
+      : mode === 'detail' ? null
+        : new THREE.Mesh(geometry(parts, mode.startsWith('wash-') ? 'wash' : mode), materials[mode]);
+  }
+  update.capture = limb => {
+    const mode = fixedMode ?? select.value;
+    if (painting || !fixedMode) applyBark(limb);
+    for (const [mesh, entry] of live) if (entry.art?.parent === limb.group) {
+      release(entry.art);
+      live.delete(mesh);
+    }
+    const art = makeArt(limb.parts, mode);
+    if (!art) return null;
+    art.traverse(mesh => {
+      if (!mesh.isMesh) return;
+      if (mesh.isInstancedMesh && mesh.material !== materials.grouped) mesh.geometry = mesh.geometry.clone();
+    });
+    const leaf = limb.meshes[1];
+    if (leaf) leaf.visible = false;
+    limb.group.add(art);
+    return art;
+  };
   function update(limbs,time,trunk,groupedContext) {
     const mode = fixedMode ?? select.value;
     const usesFarGrouped = yard && mode === 'grouped';
@@ -465,7 +490,7 @@ export async function crownStudy(fixedMode,sample,axisPlacements,{groupedTree = 
       let entry = live.get(original);
       if (!entry || entry.mode !== mode) {
         release(entry?.art);
-        const art = (mode==='trial' || mode==='grouped' || shoots[mode]) ? plantShoots(limb.parts,mode) : mode==='detail' ? null : new THREE.Mesh(geometry(limb.parts,mode.startsWith('wash-') ? 'wash' : mode),materials[mode]);
+        const art = makeArt(limb.parts, mode);
         if (art) {
           art.castShadow = art.receiveShadow = true;
           limb.group.add(art);

@@ -237,7 +237,7 @@ const heft = (stem) => combine([stem.crown, ...stem.lows.map((l) => l.limb)].map
 const limbsOf = (tree) => [
   ...tree.stems.flatMap((s) => [s.crown, ...s.lows.map((l) => l.limb)]),
   ...tree.world.bodies.filter((b) => b.limb).map((b) => b.limb),
-];
+].filter(limb => !limb.harvested);
 
 // Ствол i уже лежит: его свалили, а на пне стоит другой, или дерево легло целиком.
 const fallen = (tree, i) => !(tree.standing & (1 << i)) || (tree.done && Boolean(tree.body & (1 << i)));
@@ -1197,6 +1197,7 @@ function letGo(why) {
   if (woodyard) woodyard.pad.mat.color.setHex(0xffffff);
   const zone = !why && woodyard ? woodyard.dropZoneAt(worldPos) : null;
   if (zone) {
+    if (body.limb) captureHarvestFoliage(tree, body.limb);
     woodyard.acceptDroppedBody(body, zone);
   } else {
     tree.world.add(body);
@@ -1913,10 +1914,18 @@ function unfixHarvestSet(tree, set) {
   if (set && tree.world.sets.includes(set)) tree.world.unfix(set);
 }
 
+function captureHarvestFoliage(tree, limb) {
+  const capture = yardCrowns?.capture ?? (fallStand?.artisticCrown?.(tree.slot) || fallStand?.compareCrowns
+    ? fallStand.captureCrown : null);
+  if (capture) limb.harvestFoliage = capture(limb);
+  limb.harvested = true;
+}
+
 function createBurnBatch() {
   const object = new THREE.Group();
   scene.add(object);
-  return { object, mass: 0, length: 0 };
+  object.visible = false;
+  return { object, items: [], mass: 0 };
 }
 
 function sendHarvestedBody(body, batch, forceFire) {
@@ -1929,7 +1938,12 @@ function sendHarvestedBody(body, batch, forceFire) {
   }
   batch.object.attach(body.object);
   batch.mass += body.harvestMass;
-  batch.length = Math.max(batch.length, body.wood.length);
+  batch.items.push({
+    object: body.object,
+    limb: body.limb,
+    reach: body.reach,
+    wood: { ...body.wood, mass: body.harvestMass },
+  });
 }
 
 function harvestedLimbBody(limb, frame) {
@@ -1963,8 +1977,14 @@ function harvestedVoxelBody(part, frame) {
 function harvestLimb(tree, limb, frame, batch) {
   unfixHarvestSet(tree, limb.set);
   const { logs, branches } = partitionAutoHarvestLimb(limb);
-  for (const branch of branches) sendHarvestedBody(harvestedLimbBody(branch, frame), batch, true);
-  for (const log of logs) sendHarvestedBody(harvestedLimbBody(log, frame), batch, false);
+  for (const branch of branches) {
+    captureHarvestFoliage(tree, branch);
+    sendHarvestedBody(harvestedLimbBody(branch, frame), batch, true);
+  }
+  for (const log of logs) {
+    captureHarvestFoliage(tree, log);
+    sendHarvestedBody(harvestedLimbBody(log, frame), batch, false);
+  }
 }
 
 function harvestLog(tree, log, batch) {
@@ -2019,12 +2039,13 @@ function autoCleanFallenTrees(targets) {
     round = previous;
   }
   if (batch.mass) {
+    const queuedMass = batch.items.reduce((sum, item) => sum + item.wood.mass, 0);
+    if (Math.abs(queuedMass - batch.mass) > Math.max(1e-6, batch.mass * 1e-7))
+      throw new Error(`autoCleanFallenTrees: масса очереди ${queuedMass} не совпадает с массой партии ${batch.mass}`);
     woodyard.sendToCampfire({
       object: batch.object,
-      wood: {
-        kind: 'branch', mass: batch.mass, length: Math.max(batch.length, 0.1), radius: 0.05,
-        cutDir: new THREE.Vector3(0, 0, 1), title: 'Ветки и остатки кроны',
-      },
+      items: batch.items,
+      wood: { kind: 'branch', mass: batch.mass, title: 'Ветки и остатки кроны' },
     }, 'Ветки и остатки кроны отправлены в костёр');
   } else batch.object.removeFromParent();
   const { position, target } = woodyard.observationPoint();
