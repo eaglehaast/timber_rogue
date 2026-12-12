@@ -94,10 +94,15 @@ function discardStub(limb, discard) {
   return true;
 }
 
+function stemFitsWoodpile(axis, from, to) {
+  const radius = (pointAt(axis, from).r + pointAt(axis, to).r) / 2;
+  return fitsWoodpile(radius, Math.round((to - from) * 100), false);
+}
+
 function stemRanges(part) {
   const { axis, from, to } = part;
   const lengths = planAutoLogLengths(to - from);
-  const fits = (a, b) => fitsWoodpile((pointAt(axis, a).r + pointAt(axis, b).r) / 2, Math.round((b - a) * 100), false);
+  const fits = (a, b) => stemFitsWoodpile(axis, a, b);
   const ranges = [];
   let start = from;
   for (const [index, length] of lengths.entries()) {
@@ -127,32 +132,26 @@ function partitionLimb(limb, discard) {
     return { logs: [], branches: [limb] };
   }
 
-  const branches = [];
-  let trunk = limb;
-  for (;;) {
-    const branchPart = trunk.parts.find(part => part.axis !== mainAxis);
-    if (!branchPart) break;
-    const branch = trunk.split(branchPart.axis, branchPart.from);
-    if (!branch.parts.length) throw new Error('partitionAutoHarvestLimb: не отделилась боковая ось');
-    if (!discardStub(branch, discard)) branches.push(branch);
-  }
-
-  const mainPart = trunk.parts.find(part => part.axis === mainAxis);
+  const mainPart = limb.parts.find(part => part.axis === mainAxis);
   if (!mainPart) throw new Error('partitionAutoHarvestLimb: основная ось ствола потеряна');
-  if (trunk.parts.some(part => part.axis !== mainAxis))
-    throw new Error('partitionAutoHarvestLimb: на основной оси остались боковые части');
-  const logs = [];
-  let remaining = trunk;
-  for (const [, end] of stemRanges(mainPart).slice(0, -1)) {
-    const part = remaining.parts.find(piece => piece.axis === mainAxis);
-    if (!part) throw new Error('partitionAutoHarvestLimb: основная ось потеряна при нарезке');
-    remaining = remaining.split(mainAxis, end);
-    logs.push(trunk);
-    trunk = remaining;
+  const ranges = stemRanges(mainPart), logs = [], branches = [];
+  let remaining = limb;
+  for (const [index, [from, to]] of ranges.entries()) {
+    const next = index < ranges.length - 1 ? remaining.split(mainAxis, to) : null;
+    if (stemFitsWoodpile(mainAxis, from, to)) {
+      for (;;) {
+        const branchPart = remaining.parts.find(part => part.axis !== mainAxis);
+        if (!branchPart) break;
+        const branch = remaining.split(branchPart.axis, branchPart.from);
+        if (!branch.parts.length) throw new Error('partitionAutoHarvestLimb: не отделилась боковая ось');
+        if (!discardStub(branch, discard)) branches.push(branch.dress());
+      }
+      logs.push(remaining.dress());
+    } else {
+      branches.push(remaining.dress());
+    }
+    remaining = next;
   }
-  logs.push(trunk);
-  branches.forEach(branch => branch.dress());
-  logs.forEach(log => log.dress());
   return { logs, branches };
 }
 
