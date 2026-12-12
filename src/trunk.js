@@ -800,7 +800,7 @@ export class TrunkVoxels extends TrunkGrid {
         piece.push(id);
         const j = Math.floor(id / layer);
         // Стоящий ствол держит и пень снизу, и верх сверху; у пня держит только земля.
-        if (j <= lo || j + this.floor === 0 || (this.standing && j >= hi)) return held.add(no);
+        if (j <= lo || j + this.floor === 0 || (this.standing && j >= hi && (!this.owner || this.owner[id] & this.body))) return held.add(no);
         for (const nb of this.neighbours(id)) {
           if (!data[nb]) continue;
           if (stamp[nb] >= first) {
