@@ -1,0 +1,355 @@
+import assert from 'node:assert/strict';
+import { readFile } from 'node:fs/promises';
+import { gunzipSync } from 'node:zlib';
+import * as THREE from 'three';
+
+class Element extends EventTarget {
+  constructor() {
+    super();
+    this.style = {}; this.dataset = {}; this.children = []; this.textContent = '';
+    this.classList = { add() {}, remove() {}, toggle() {}, contains: () => false };
+    this.clientWidth = 1280; this.clientHeight = 800;
+  }
+  get firstElementChild() { return this.children[0] ??= new Element(); }
+  append(...children) { this.children.push(...children); }
+  replaceChildren(...children) { this.children = children; }
+  getAttribute(key) { return this[key]; }
+  setAttribute(key, value) { this[key] = value; }
+  removeAttribute(key) { delete this[key]; }
+  remove() {}
+  decode() { return Promise.resolve(); }
+  matches() { return false; }
+  querySelector() { return this.selected ??= new Element(); }
+  querySelectorAll(selector) {
+    if (selector === 'button') return Array.from({ length: 5 }, () => new Element());
+    if (selector.includes('path') || selector.includes('eng-gap')) return [new Element(), new Element()];
+    return [];
+  }
+  getContext() {
+    return new Proxy({
+      getImageData: (_, __, width, height) => ({ data: new Uint8ClampedArray(width * height * 4) }),
+      createImageData: (width, height) => ({ data: new Uint8ClampedArray(width * height * 4) }),
+      createRadialGradient: () => ({ addColorStop() {} }),
+      createLinearGradient: () => ({ addColorStop() {} }),
+    }, { get: (target, key) => target[key] ?? (() => {}) });
+  }
+  set src(value) {
+    this._src = value; this.width = this.height = 64;
+    queueMicrotask(() => this.dispatchEvent(new Event('load')));
+  }
+  get src() { return this._src; }
+}
+const elements = new Map(), events = new EventTarget();
+const get = id => {
+  if (!elements.has(id)) elements.set(id, new Element());
+  return elements.get(id);
+};
+globalThis.addEventListener = events.addEventListener.bind(events);
+globalThis.window = globalThis;
+globalThis.document = Object.assign(new EventTarget(), {
+  body: new Element(), getElementById: get,
+  querySelector: () => new Element(),
+  createElement: () => new Element(), createElementNS: () => new Element(),
+});
+globalThis.Image = globalThis.Option = Element;
+globalThis.location = { search: '?stand=engineering' };
+globalThis.matchMedia = () => ({ matches: true });
+globalThis.localStorage = { getItem: () => null, setItem() {} };
+globalThis.requestAnimationFrame = () => 1;
+globalThis.cancelAnimationFrame = () => {};
+globalThis.AudioContext = class {
+  state = 'running'; sampleRate = 100;
+  createBuffer() { return { getChannelData: () => new Float32Array(35) }; }
+  createBufferSource() { return { connect: () => ({ connect() {} }), start() {} }; }
+  createGain() { return { gain: {} }; }
+};
+globalThis.fetch = async path => new Response(await readFile(new URL(path, import.meta.url)));
+
+const { attachGame } = await import('./src/main.js');
+const { engineeringBench, spatialNodes, chooseSpatialNeighbor } = await import('./src/engineering-bench.js');
+const { pointAt } = await import('./src/maple.js');
+const scene = new THREE.Scene(), camera = new THREE.PerspectiveCamera();
+const assertPlayerCamera = () => {
+  const player=game.probe().player;
+  const eye=player.pos.clone().add(player.step).add(new THREE.Vector3(0,player.eye,0));
+  assert.ok(camera.position.distanceTo(eye)<1e-8,'камера остаётся у игрока');
+  assert.ok(game.active);
+};
+let falls = 0;
+const study = {
+  engineering: true, artisticCrown: () => true, fallLeavesTexture: new THREE.Texture(),
+  onFall() { falls++; }, onImpact() {}, onLand() {},
+};
+const game = await attachGame({
+  scene, camera, ground: () => 0, groundNormal: (_, __, out) => out.set(0, 1, 0),
+  walkable: () => true, treePlots: [{ x: 0, z: 0, r: .20 }], study,
+});
+await game.regrow(() => 27 / 2 ** 32);
+const tree = game.probe().trees[0];
+const bench = engineeringBench({ game, camera, scene, canvas: get('scene'), reset: () => {}, obstacles: [] });
+bench.start();
+study.fell(new THREE.Vector3(1, 0, 0));
+let now = 0;
+for (let i = 0; i < 180 && !tree.done; i++) game.tick(now += 40, .04);
+assert.ok(tree.done);
+bench.landed();
+const body = tree.world.bodies.find(item => item.logs?.length && item.limbs?.length);
+assert.ok(body, 'падение создало общее тело комля и кроны');
+body.quaternion.premultiply(new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(0, 0, 1), .22));
+body.place();
+body.park();
+tree.root.updateWorldMatrix(true, true);
+const log = body.logs[0];
+const initialNodes = spatialNodes(tree, game.engineeringAccessRange());
+const nodes = initialNodes.filter(node => node.station.log === log);
+assert.ok(nodes.length > 16, 'точки комля получены из настоящих слоёв');
+const first = nodes[Math.floor(nodes.length / 2)];
+const axis = new THREE.Vector3(0, 1, 0).transformDirection(log.group.matrixWorld);
+assert.ok(Math.abs(axis.y) > .05 && Math.abs(axis.y) < .95, 'ось имеет пространственный наклон');
+const along = nodes.find(node => node.side === first.side && node.row !== first.row
+  && Math.abs(node.point.s - first.point.s) < .17);
+assert.ok(along);
+assert.ok(Math.abs(along.point.world.clone().sub(first.point.world).normalize().dot(axis)) > .95);
+const neighbor = ['up', 'down', 'left', 'right']
+  .map(direction => chooseSpatialNeighbor(first, nodes, direction, camera, 1))
+  .find(node => node && node.row !== first.row);
+assert.ok(neighbor, 'существующая навигация перемещает пилу вдоль наклонённой оси');
+const lookingAlong=new THREE.PerspectiveCamera();
+lookingAlong.lookAt(axis);
+const endOn={...first,row:first.row+7,point:{...first.point,s:first.point.s+.14,
+  world:first.point.world.clone().addScaledVector(axis,.14)}};
+assert.ok(chooseSpatialNeighbor(first,[endOn],'up',lookingAlong,1)===endOn,
+  'движение вдоль оси доступно и когда она направлена прямо в камеру');
+assert.ok(chooseSpatialNeighbor(endOn,[first],'down',lookingAlong,1)===first,
+  'обратное движение вдоль оси доступно при взгляде вдоль неё');
+const roots=initialNodes.filter(node=>node.station.body===body && node.station.kind==='branch'
+  && node.station.axis.stem!==undefined && node.point.s<=node.station.first+.3);
+const logEnd=nodes.filter(node=>node.row>=node.station.rows.at(-1)-15);
+const directions=['up','down','left','right'];
+assert.ok(logEnd.some(node=>directions.some(direction=>
+  roots.some(root=>chooseSpatialNeighbor(node,initialNodes,direction,camera,1)?.station.axis===root.station.axis))),
+'от комля можно перейти к оси ствола');
+assert.ok(roots.some(node=>directions.some(direction=>
+  chooseSpatialNeighbor(node,initialNodes,direction,camera,1)?.station.log===log)),
+'от оси ствола можно вернуться к комлю');
+assert.ok(initialNodes.filter(node=>node.station.body && node.station.kind==='branch')
+  .every(node=>pointAt(node.station.axis,node.point.s).r>=.05),'мелкая древесина не предлагается');
+let pos;
+for(const node of nodes) {
+  for(let i=0;i<8;i++) {
+    const candidate=node.point.world.clone().add(new THREE.Vector3(Math.cos(i*Math.PI/4)*.7,0,Math.sin(i*Math.PI/4)*.7));
+    candidate.y=0;
+    const nearest=initialNodes.reduce((best,n)=>n.point.world.distanceToSquared(candidate)<best.point.world.distanceToSquared(candidate)?n:best);
+    if(nearest.station.log===log) {pos=candidate;break;}
+  }
+  if(pos) break;
+}
+assert.ok(pos,'найден подход к поверхности комля');
+game.setEngineeringPose(pos, 0, 0);
+get('eng-approach').onclick();
+assert.ok(game.probe().saw?.log === log, 'инженерный подход приложил пилу к комлю');
+game.press();
+for (let i = 0; i < 12; i++) game.tick(now += 20, .02);
+game.release();
+assert.ok(game.probe().saw.depth > 0, 'комель начал пилиться');
+const partial = game.probe().saw, depth = partial.depth, row = partial.kerf.row;
+assert.ok(log.cutRows.has(row));
+get('eng-back').onclick();
+get('eng-approach').onclick();
+assert.ok(game.probe().saw === partial, 'повторный подход возвращает пилу в незавершённый пропил');
+assert.equal(game.probe().saw.depth, depth);
+const lower=nodes.find(node=>node.row<row-15);
+assert.ok(lower,'найден другой участок того же комля');
+const countRow=(wood,j)=>wood.data.subarray(j*wood.n*wood.m,(j+1)*wood.n*wood.m).reduce((sum,value)=>sum+value,0);
+const lowerBefore=countRow(log,lower.row);
+game.clearEngineeringCut();
+game.setEngineeringCut({...lower.point,tilt:0});
+game.press();
+for(let i=0;i<12;i++) game.tick(now+=20,.02);
+game.release();
+const lowerSaw=game.probe().saw, lowerRow=lowerSaw.kerf.row, lowerAfter=countRow(log,lowerRow);
+assert.ok(lowerSaw.depth>0 && lowerAfter>0 && lowerAfter<lowerBefore,'в другом слое начат незавершённый пропил');
+game.clearEngineeringCut();
+game.setEngineeringCut({...first.point,logRow:row,tilt:0,resume:partial});
+const beforeBodies = tree.world.bodies.length;
+game.press();
+for (let i = 0; i < 250 && game.probe().saw; i++) game.tick(now += 40, .04);
+game.release();
+assert.ok(game.probe().saw === null, 'комель распилен насквозь');
+assert.ok(tree.world.bodies.length > beforeBodies, 'комель разделён на самостоятельные тела');
+const piece = tree.world.bodies.find(item => item.voxels && item.voxels !== log);
+assert.ok(piece?.voxels.group.children.length, 'отделённый комель содержит геометрию');
+assert.ok(piece.voxels.skin === log.skin, 'текстуры взяты из исходного комля');
+const movedRow=lowerRow+log.floor-piece.voxels.floor;
+assert.ok(piece.voxels.cutRows.has(movedRow),'незавершённый пропил перешёл на отделённый комель');
+assert.equal(countRow(piece.voxels,movedRow),lowerAfter,'повреждение сохранилось в геометрии отделённого комля');
+assert.ok(spatialNodes(tree,game.engineeringAccessRange()).some(node=>node.station.log===piece.voxels && node.row===movedRow),
+  'сохранённый пропил доступен для продолжения после разделения');
+assert.ok(tree.world.bodies.some(item => item.limbs?.length), 'крона осталась на другом теле');
+assert.equal(falls, 1, 'разделка не запускает повторную валку');
+assertPlayerCamera();
+
+bench.landed();
+const live = tree.world.bodies.find(item => item.limbs?.length);
+live.park();
+tree.root.updateWorldMatrix(true, true);
+const all = spatialNodes(tree, game.engineeringAccessRange());
+const branches = all.filter(node => node.station.body === live && node.station.kind === 'branch');
+const fork = branches.find(node => node.side === 0 && node.station.axis.level === 1
+  && node.point.s <= node.station.first + .15
+  && branches.some(parent => parent.side === 0 && parent.station.axis === node.station.axis.parent
+    && parent.point.s < node.station.axis.attach && node.station.axis.attach-parent.point.s < .3)
+  && branches.some(parent => parent.side === 0 && parent.station.axis === node.station.axis.parent
+    && parent.point.s > node.station.axis.attach && parent.point.s-node.station.axis.attach < .3));
+assert.ok(fork, 'на настоящем теле найдена крупная ветвь с обеими сторонами родительской оси');
+assert.ok(fork.station.axis.points[0].r >= .05);
+for (const sign of [-1, 1]) {
+  const parent = branches.find(node => node.side === 0 && node.station.axis === fork.station.axis.parent
+    && Math.sign(node.point.s-fork.station.axis.attach) === sign
+    && Math.abs(node.point.s-fork.station.axis.attach) < .3);
+  const directions = ['up', 'down', 'left', 'right'];
+  assert.ok(directions.some(d => chooseSpatialNeighbor(fork, [parent], d, camera, 1) === parent),
+    'с ветви можно перейти на выбранную сторону развилки');
+  assert.ok(directions.some(d => chooseSpatialNeighbor(parent, [fork], d, camera, 1) === fork),
+    'с каждой стороны развилки можно перейти на ветвь');
+  const parents=branches.filter(node=>node.station.axis===fork.station.axis.parent
+    && Math.sign(node.point.s-fork.station.axis.attach)===sign
+    && Math.abs(node.point.s-fork.station.axis.attach)<.3);
+  const children=branches.filter(node=>node.station.axis===fork.station.axis && node.point.s<=node.station.first+.3);
+  assert.ok(parents.some(p=>directions.some(d=>chooseSpatialNeighbor(p,all,d,camera,1)?.station.axis===fork.station.axis)),
+    'переход на ветвь доступен среди всех точек');
+  assert.ok(children.some(c=>directions.some(d=>{
+    const next=chooseSpatialNeighbor(c,all,d,camera,1);
+    return next?.station.axis===fork.station.axis.parent && Math.sign(next.point.s-fork.station.axis.attach)===sign;
+  })),'переход с ветви на нужную сторону доступен среди всех точек');
+}
+
+let approach;
+for (const node of branches.filter(n => n.station.axis === fork.station.axis)) {
+  for (let i=0;i<8;i++) {
+    const position = node.point.world.clone().add(new THREE.Vector3(Math.cos(i*Math.PI/4)*.7,0,Math.sin(i*Math.PI/4)*.7));
+    position.y=0;
+    const eligible=all.filter(n=>Math.hypot(n.point.world.x-position.x,n.point.world.z-position.z)<1.76);
+    const nearest=eligible.reduce((best,n)=>n.point.world.distanceToSquared(position)<best.point.world.distanceToSquared(position)?n:best);
+    if(nearest.station.axis===fork.station.axis) {approach={position,node:nearest};break;}
+  }
+  if(approach) break;
+}
+assert.ok(approach, 'крупная ветвь достижима отдельно от ствола');
+game.setEngineeringPose(approach.position, 0, 0);
+bench.tick(.3);
+assert.ok(game.probe().saw?.limb === approach.node.station.limb,'автоматический подход выбрал ветвь');
+assert.ok(game.probe().saw.kerf.axis === fork.station.axis,'автоматический подход выбрал ось ветви');
+game.press();
+for(let i=0;i<12;i++) game.tick(now+=20,.02);
+game.release();
+const branchCut=game.probe().saw, branchDepth=branchCut.depth;
+assert.ok(branchDepth>0 && branchCut.limb.kerfs.includes(branchCut.kerf));
+get('eng-back').onclick();get('eng-approach').onclick();
+assert.ok(game.probe().saw === branchCut,'пропил ветви возобновляется');
+assert.equal(branchCut.depth,branchDepth);
+
+THREE.TextureLoader.prototype.loadAsync=async()=>new THREE.Texture();
+const { groupedTreeCrown } = await import('./src/crown-study.js');
+const sample=JSON.parse(gunzipSync(await readFile('assets/crown-study/samples/20-0.json.gz')));
+const crown=await groupedTreeCrown(sample);
+crown(study.limbs(),0);
+const beforeBranchBodies=tree.world.bodies.length;
+const oldLimb=branchCut.limb;
+game.press();
+for(let i=0;i<250 && game.probe().saw;i++) game.tick(now+=40,.04);
+game.release();
+assert.ok(game.probe().saw === null,'ветвь перепилена насквозь');
+assert.ok(tree.world.bodies.length>beforeBranchBodies);
+const pieceBranch=tree.world.bodies.find(item=>item.limb && item.limb!==oldLimb && item.limb.parts.some(p=>p.axis===fork.station.axis));
+assert.ok(pieceBranch,'отделённая ветвь стала самостоятельным телом');
+assert.ok(pieceBranch.limb.meshes[0].geometry.index.count>0);
+assert.ok(pieceBranch.limb.skin === oldLimb.skin,'кора и торцы сохранили материалы');
+crown(study.limbs(),1);
+const placements=Map.groupBy(sample.placements,p=>p.axis);
+for(const limb of [oldLimb,pieceBranch.limb]) {
+  const expected=limb.parts.flatMap(part=>(placements.get(part.axis.id)??[])
+    .filter(p=>p.s>part.from && p.s<=part.to));
+  const art=limb.group.children.find(child=>child.isGroup && child.children.some(mesh=>mesh.isInstancedMesh));
+  assert.equal(art?.children[0]?.count??0,expected.length,'побеги следуют за своими отделёнными осями');
+  if(expected.length) assert.ok(art.children[0].material.map === crown.fallLeavesTexture);
+}
+assert.equal(falls,1,'разделение ветви не запускает валку или её камеру');
+assertPlayerCamera();
+
+await game.regrow(() => 29 / 2 ** 32);
+bench.start();
+const nextTree=game.probe().trees[0];
+study.fell(new THREE.Vector3(1,0,0));
+for(let i=0;i<180 && !nextTree.done;i++) game.tick(now+=40,.04);
+assert.ok(nextTree.done);
+bench.landed();
+const whole=nextTree.world.bodies.find(item=>item.limbs?.length && item.logs?.length);
+whole.quaternion.premultiply(new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(0,0,1),.22));
+whole.place();whole.fixedPose=true;whole.park();
+nextTree.root.updateWorldMatrix(true,true);
+const nestedNodes=spatialNodes(nextTree,game.engineeringAccessRange());
+let nested;
+for(const parent of whole.limbs) for(const child of whole.limbs) {
+  let group=child.group.parent;
+  while(group && group!==parent.group) group=group.parent;
+  if(!group) continue;
+  for(let axis=child.parts[0].axis;axis.parent;axis=axis.parent) {
+    const candidates=nestedNodes.filter(node=>node.station.body===whole && node.station.limb===parent
+      && node.station.axis===axis.parent && node.point.s<axis.attach
+      && axis.attach-node.point.s<.4).sort((a,b)=>b.point.s-a.point.s);
+    if(candidates.length) {nested={parent,child,candidates};break;}
+  }
+  if(nested) break;
+}
+assert.ok(nested,'найдена действительно вложенная ветвь выше доступного пропила');
+const nestedSample=JSON.parse(gunzipSync(await readFile('assets/crown-study/samples/20-2.json.gz')));
+const nestedCrown=await groupedTreeCrown(nestedSample);
+nestedCrown(study.limbs(),0);
+const childPosition=nested.child.group.getWorldPosition(new THREE.Vector3());
+const childRotation=nested.child.group.getWorldQuaternion(new THREE.Quaternion());
+const nestedCut=nested.candidates[0];
+game.setEngineeringCut({...nestedCut.point,tilt:0});
+game.press();
+for(let i=0;i<250 && game.probe().saw;i++) game.tick(now+=40,.04);
+game.release();
+assert.ok(game.probe().saw === null,'ствол перед вложенной ветвью перепилен');
+const carrying=nextTree.world.bodies.find(item=>item.limbs?.includes(nested.child));
+assert.ok(carrying && carrying!==whole,'вложенная ветвь перешла на отделённое тело');
+assert.ok(carrying.limbs.some(limb=>limb!==nested.child && limb.parts.some(part=>part.axis===nestedCut.station.axis)));
+assert.ok(nested.child.group.getWorldPosition(new THREE.Vector3()).distanceTo(childPosition)<1e-6);
+assert.ok(1-Math.abs(nested.child.group.getWorldQuaternion(new THREE.Quaternion()).dot(childRotation))<1e-8);
+nestedCrown(study.limbs(),1);
+assert.ok(study.limbs().includes(nested.child),'художественная крона продолжает видеть вложенную ветвь');
+const nestedPlacements=Map.groupBy(nestedSample.placements,p=>p.axis);
+const expectedNested=nested.child.parts.flatMap(part=>(nestedPlacements.get(part.axis.id)??[])
+  .filter(p=>p.s>part.from && p.s<=part.to));
+const nestedArt=nested.child.group.children.find(child=>child.isGroup && child.children.some(mesh=>mesh.isInstancedMesh));
+assert.ok(expectedNested.length>0,'вложенная ветвь содержит художественные побеги');
+assert.equal(nestedArt?.children[0]?.count,expectedNested.length);
+assert.ok(nestedArt.children[0].material.map===nestedCrown.fallLeavesTexture);
+assert.equal(falls,2,'повторного запуска валки при разделке не было');
+assertPlayerCamera();
+
+const stumpNodes=spatialNodes(nextTree,game.engineeringAccessRange());
+let stumpPosition;
+for(const node of stumpNodes.filter(n=>n.station.kind==='trunk')) {
+  for(let i=0;i<8;i++) {
+    const position=node.point.world.clone().add(new THREE.Vector3(Math.cos(i*Math.PI/4)*.7,0,Math.sin(i*Math.PI/4)*.7));
+    position.y=0;
+    const nearest=stumpNodes.reduce((best,n)=>n.point.world.distanceToSquared(position)<best.point.world.distanceToSquared(position)?n:best);
+    if(nearest.station.kind==='trunk') {stumpPosition=position;break;}
+  }
+  if(stumpPosition) break;
+}
+assert.ok(stumpPosition,'у пня осталась доступная точка');
+game.setEngineeringPose(stumpPosition,0,0);
+get('eng-approach').onclick();
+assert.ok(game.probe().saw && !game.probe().saw.kerf,'пень использует прежний рез стоящего ствола');
+const stumpVersion=nextTree.voxels.version;
+game.press();
+for(let i=0;i<12;i++) game.tick(now+=20,.02);
+game.release();
+assert.ok(nextTree.voxels.version>stumpVersion,'пень по-прежнему пилится');
+assert.equal(falls,2);
+console.log('Наклонённый комель и крупная ветвь: подход, развилка, возобновление, разделение и листва проверены.');

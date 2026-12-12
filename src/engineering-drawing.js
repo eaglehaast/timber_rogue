@@ -1,4 +1,5 @@
 import { Vector3 } from 'three';
+import { VOXEL } from './trunk.js';
 
 
 const ink = '#253b42', blue = '#2c6579', red = '#af422c', paper = '#f5efdf';
@@ -101,6 +102,20 @@ function drawBranchSection(g, saw) {
 
 export function drawSection(g, tree, point, saw) {
   if (saw.limb) { drawBranchSection(g,saw); return; }
+  if (saw.log) {
+    const {log,kerf}=saw, scale=108/Math.max(2*kerf.r,.01), x=137, y=78;
+    for(let k=0;k<log.m;k++) for(let i=0;i<log.n;i++) {
+      if(!log.at(i,kerf.row,k)) continue;
+      g.fillStyle='#cbd4bf';
+      g.fillRect(x+(log.x(i)-kerf.center.x)*scale,y-(log.z(k)-kerf.center.z)*scale,
+        VOXEL*scale+.1,VOXEL*scale+.1);
+    }
+    const d=v.set(0,1,0).applyQuaternion(saw.q);
+    const dx=d.x,dy=-d.z,ex=x+(saw.edge.x-kerf.center.x)*scale,ey=y-(saw.edge.z-kerf.center.z)*scale;
+    arrow(g,ex-dx*20,ey-dy*20,dx,dy,40);
+    text(g,'комель',220,36);
+    return;
+  }
   const stem=tree.shape.stems[point.stemIndex], a=point.azimuth, rx=-Math.cos(a), rz=-Math.sin(a);
   const across=stem.outline(a,point.y)+stem.outline(a+Math.PI,point.y);
   const scale=126/across, cx=91, cy=78;

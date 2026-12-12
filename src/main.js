@@ -235,10 +235,10 @@ function plantTree(resource, bark, legacyLeaves) {
 const heft = (stem) => combine([stem.crown, ...stem.lows.map((l) => l.limb)].map((limb) => limb.weight));
 
 // Все ветки дерева: кроны, нижние ветви и отпиленные куски.
-const limbsOf = (tree) => [
+const limbsOf = (tree) => [...new Set([
   ...tree.stems.flatMap((s) => [s.crown, ...s.lows.map((l) => l.limb)]),
-  ...tree.world.bodies.filter((b) => b.limb).map((b) => b.limb),
-].filter(limb => !limb.harvested);
+  ...tree.world.bodies.flatMap((b) => b.limbs ?? (b.limb ? [b.limb] : [])),
+].filter(limb => !limb.harvested))];
 
 // Ствол i уже лежит: его свалили, а на пне стоит другой, или дерево легло целиком.
 const fallen = (tree, i) => !(tree.standing & (1 << i)) || (tree.done && Boolean(tree.body & (1 << i)));
@@ -693,14 +693,14 @@ function crosscutCandidate(eye, look, forward) {
 // Пила в пропиле kerf ветки limb: плоскость пропила — поперёк ветки, шина режет её сверху вниз, мотором
 // к глазам eye, а под U — снизу вверх, верхней кромкой. Ветку, что торчит почти отвесно, — как ствол:
 // по взгляду forward от тебя (под U — к себе), мотор справа.
-function mount({ tree, limb, log, kerf }, eye, forward) {
+function mount({ tree, limb, log, kerf, radial }, eye, forward) {
   // Дальше — в осях ветки: шина режет по along, мотор — с конца side.
   const group = (limb ?? log).group;
   group.updateWorldMatrix(true, false);
   const inverse = new THREE.Matrix4().copy(group.matrixWorld).invert();
   const inPlane = (v) => v.transformDirection(inverse).addScaledVector(kerf.normal, -v.dot(kerf.normal));
   const normal = kerf.normal.clone();
-  let along = inPlane(new THREE.Vector3(0, -1, 0));
+  let along = radial ? radial.clone().negate() : inPlane(new THREE.Vector3(0, -1, 0));
   const steep = along.length() < 0.3;
   if (steep) along = inPlane(forward.clone());
   along.normalize();
@@ -1784,6 +1784,25 @@ function sever(limb, axis, s, chair) {
   const body = bodyOf(limb);
   const isHeld = Boolean(body && grasp?.body === body);
   const simple = Boolean(body?.fixedPose || body?.fallBranch);
+  const moved = (body?.limbs ?? []).filter(other => {
+    if (other === limb) return false;
+    let parent = other.group.parent;
+    while (parent && parent !== limb.group) parent = parent.parent;
+    if (!parent) return false;
+    for (let a = other.parts[0].axis; a.parent; a = a.parent)
+      if (a.parent === axis) return a.attach > s;
+    return false;
+  });
+  let upper;
+  if (moved.length) {
+    upper = new THREE.Group();
+    frame.decompose(upper.position, upper.quaternion, upper.scale);
+    round.root.add(upper);
+    upper.add(piece.group);
+    upper.updateWorldMatrix(true, true);
+    for (const other of moved) piece.group.attach(other.group);
+    body.limbs = body.limbs.filter(other => !moved.includes(other));
+  }
   if (body?.limbs) relay(body);
   else if (body) {
     round.world.remove(body);
@@ -1795,7 +1814,11 @@ function sever(limb, axis, s, chair) {
     Object.assign(stem, heft(stem));
     if (!round.top) weigh();
   }
-  const pieceBody = limbBody(piece, frame, simple);
+  const pieceBody = moved.length ? lyingBody(upper, [piece, ...moved], [], simple) : limbBody(piece, frame, simple);
+  if (moved.length) {
+    pieceBody.spin.copy(body.spin);
+    pieceBody.velocity.copy(body.velocity).add(body.spin.clone().cross(pieceBody.position.clone().sub(body.position)));
+  }
   supportChanged(round, limb, piece, pieceBody);
   if (isHeld) regrip();
 }
@@ -2355,7 +2378,7 @@ function update(dt) {
       if (kerf.through) {
         part(limb, kerf);
         crack(0.3);
-      } else bear(limb, kerf, ...pressing(limb), 0);
+      } else if (!engineeringEnabled || !bodyOf(limb)) bear(limb, kerf, ...pressing(limb), 0);
     } else round.voxels.remesh();
   }
   if (saw?.loose) rest(saw);
@@ -3127,9 +3150,26 @@ export async function attachGame({ scene: yard, camera: eyes, ground: floor, gro
     if (!engineeringEnabled || !playing) throw new Error('setEngineeringCut: стенд не активен');
     if (!Number.isFinite(tilt) || tilt < -45 || tilt > 45) throw new Error(`setEngineeringCut: неподдерживаемый наклон шины ${tilt}`);
     const tree = round;
+    if (target.kind === 'log') {
+      const { log, logRow, radial } = target;
+      const belongs = tree.world.bodies.some(body => body.voxels === log || body.logs?.includes(log));
+      if (!belongs || !Number.isInteger(logRow) || logRow < 0 || logRow >= log.ny || !radial?.isVector3)
+        throw new Error('setEngineeringCut: точка не принадлежит лежащему комлю текущего дерева');
+      const kerf = LogCut.at(log, logRow, SNAP_DIST);
+      const fresh = mount({ tree, log, kerf, radial }, eyeOf(), forwardOf(player.yaw));
+      fresh.q.multiply(new THREE.Quaternion().setFromAxisAngle(TURN, THREE.MathUtils.degToRad(tilt)));
+      rest(fresh);
+      saw = target.resume ?? fresh;
+      round = tree;
+      held = 0;
+      mode = 'aim';
+      trigger = false;
+      return;
+    }
     if (target.kind === 'branch') {
       const { limb, axis, s, contact } = target;
-      const belongs = tree.stems.some(stem => [stem.crown, ...stem.lows.map(low => low.limb)].includes(limb));
+      const belongs = tree.stems.some(stem => [stem.crown, ...stem.lows.map(low => low.limb)].includes(limb))
+        || tree.world.bodies.some(body => body.limb === limb || body.limbs?.includes(limb));
       if (!belongs || !axis || !limb.parts.some(part => part.axis === axis && s >= part.from && s <= part.to))
         throw new Error('setEngineeringCut: точка не принадлежит ветви текущего дерева');
       if (!Number.isFinite(s) || !contact?.isVector3 || ![contact.x, contact.y, contact.z].every(Number.isFinite))
@@ -3179,7 +3219,7 @@ export async function attachGame({ scene: yard, camera: eyes, ground: floor, gro
   const tiltEngineeringCut = (degrees) => {
     if (!engineeringEnabled || !playing || !saw) throw new Error('tiltEngineeringCut: пила не приложена');
     if (!Number.isFinite(degrees)) throw new Error(`tiltEngineeringCut: некорректный угол ${degrees}`);
-    const axis = saw.limb ? TURN : TILT;
+    const axis = saw.kerf ? TURN : TILT;
     // Угол сохраняем по выполненным шагам, без обратного пересчёта из поворота в градусы.
     const fraction = steer(axis, THREE.MathUtils.degToRad(degrees));
     saw.loose = false;
