@@ -29,6 +29,7 @@ function sourceLimbs(maple) {
 function stats(inputMass) {
   return {
     inputMass,
+    discardedMass: 0,
     raw: { pile: 0, fire: 0 },
     classified: { pile: 0, fire: 0 },
     pileLengths: [],
@@ -74,7 +75,8 @@ function oldHarvest(limb, result) {
 }
 
 function newHarvest(limb, result) {
-  const { logs, branches } = partitionAutoHarvestLimb(limb);
+  const { logs, branches, discardedMass } = partitionAutoHarvestLimb(limb);
+  result.discardedMass += discardedMass;
   assert.ok(logs.every(log => log.parts.every(part => part.axis === log.parts[0].axis)),
     'полено основной оси не должно сохранять боковые оси');
   assert.ok(branches.every(branch => branch.parts.every(part => part.axis.stem === undefined)),
@@ -84,7 +86,7 @@ function newHarvest(limb, result) {
 }
 
 function assertMassBalance(result) {
-  const output = result.raw.pile + result.raw.fire;
+  const output = result.raw.pile + result.raw.fire + result.discardedMass;
   assert.ok(Math.abs(output - result.inputMass) < Math.max(0.01, result.inputMass * 1e-6),
     `mass balance: input ${result.inputMass}, output ${output}`);
 }
@@ -96,6 +98,7 @@ function report(name, result) {
     inputKg: +result.inputMass.toFixed(2),
     pileRawKg: +result.raw.pile.toFixed(2),
     fireRawKg: +result.raw.fire.toFixed(2),
+    discardedKg: +result.discardedMass.toFixed(2),
     pileClassifiedKg: +result.classified.pile.toFixed(1),
     fireClassifiedKg: +result.classified.fire.toFixed(1),
     pileLogs: result.pileCount,
@@ -128,12 +131,12 @@ report('20-0 / новая разделка', after);
 
 const multi = await loadMaple('20-2');
 assert.ok(multi.stems.length > 1, 'контроль 20-2 должен содержать несколько стволов');
-let multiInput = 0, multiOutput = 0, multiLogs = 0, multiPileMass = 0, multiFireMass = 0;
+let multiInput = 0, multiOutput = 0, multiLogs = 0, multiPileMass = 0, multiFireMass = 0, multiDiscarded = 0;
 for (const [index, stem] of multi.stems.entries()) {
   const limb = plantLimb(stem.crown, null, index, false);
   const input = limb.weight.mass;
-  const { logs, branches } = partitionAutoHarvestLimb(limb);
-  const output = [...logs, ...branches].reduce((sum, piece) => sum + piece.weight.mass, 0);
+  const { logs, branches, discardedMass } = partitionAutoHarvestLimb(limb);
+  const output = [...logs, ...branches].reduce((sum, piece) => sum + piece.weight.mass, discardedMass);
   assert.ok(logs.length > 0, `ствол ${index} должен дать части основной оси`);
   assert.ok(Math.abs(output - input) < Math.max(0.01, input * 1e-6));
   for (const log of logs) {
@@ -147,9 +150,10 @@ for (const [index, stem] of multi.stems.entries()) {
   multiFireMass += branches.reduce((sum, branch) => sum + branch.weight.mass, 0);
   multiInput += input;
   multiOutput += output;
+  multiDiscarded += discardedMass;
 }
 assert.ok(Math.abs(multiInput - multiOutput) < Math.max(0.01, multiInput * 1e-6));
-assert.ok(Math.abs(multiPileMass + multiFireMass - multiInput) < Math.max(0.01, multiInput * 1e-6));
+assert.ok(Math.abs(multiPileMass + multiFireMass + multiDiscarded - multiInput) < Math.max(0.01, multiInput * 1e-6));
 console.log(JSON.stringify({ case: '20-2 / многоствольность', stems: multi.stems.length, inputKg: +multiInput.toFixed(2), outputKg: +multiOutput.toFixed(2), pileKg: +multiPileMass.toFixed(2), fireKg: +multiFireMass.toFixed(2), pileLogs: multiLogs }));
 
 const partialMaple = await loadMaple('20-0');
@@ -161,7 +165,7 @@ const manualPiece = partial.split(manuallyRemovedPart.axis, manuallyRemovedPart.
 partial.dress();
 const remainingMass = partial.weight.mass;
 const remaining = partitionAutoHarvestLimb(partial);
-const automaticMass = [...remaining.logs, ...remaining.branches].reduce((sum, piece) => sum + piece.weight.mass, 0);
+const automaticMass = [...remaining.logs, ...remaining.branches].reduce((sum, piece) => sum + piece.weight.mass, remaining.discardedMass);
 assert.ok(Math.abs(originalMass - manualPiece.weight.mass - remainingMass) < Math.max(0.01, originalMass * 1e-6));
 assert.ok(Math.abs(remainingMass - automaticMass) < Math.max(0.01, remainingMass * 1e-6));
 console.log(JSON.stringify({ case: 'частично разделано вручную', inputKg: +originalMass.toFixed(2), manualKg: +manualPiece.weight.mass.toFixed(2), automaticRemainingKg: +automaticMass.toFixed(2) }));
