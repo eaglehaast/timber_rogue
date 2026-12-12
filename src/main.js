@@ -20,7 +20,7 @@ import { makeFallLeaves } from './fall-leaves.js';
 import { AUTO_BREAK_MIN_LENGTH, Kerf, combine, detachedAxisLength } from './limbs.js';
 import { Body, World, Grip, rayHit } from './bodies.js';
 import { eligibleFallenTrees as findEligibleFallenTrees, harvestFallenTreeBodies } from './fallen-wood-cleanup.js';
-import { occupiedAutoLogLayerRanges, partitionAutoHarvestLimb, planAutoLogLayerRanges } from './auto-harvest.js';
+import { autoHarvestDiscardBudget, occupiedAutoLogLayerRanges, partitionAutoHarvestWithBudget, planAutoLogLayerRanges } from './auto-harvest.js';
 import { enterFirstPerson } from './stand-view.js';
 import { dressBark, dressLimbs } from './bark.js';
 import { watch, note, beat, pauseWatch, tell } from './watch.js';
@@ -1974,9 +1974,9 @@ function harvestedVoxelBody(part, frame) {
   return body;
 }
 
-function harvestLimb(tree, limb, frame, batch) {
+function harvestLimb(tree, limb, frame, batch, discard) {
   unfixHarvestSet(tree, limb.set);
-  const { logs, branches } = partitionAutoHarvestLimb(limb);
+  const { logs, branches } = partitionAutoHarvestWithBudget(limb, discard);
   for (const branch of branches) {
     captureHarvestFoliage(tree, branch);
     sendHarvestedBody(harvestedLimbBody(branch, frame), batch, true);
@@ -2003,11 +2003,11 @@ function harvestLog(tree, log, batch) {
   if (log.data.some(Boolean)) throw new Error('harvestLog: после разделения осталась древесина');
 }
 
-function removeHarvestSource(tree, body, batch) {
+function removeHarvestSource(tree, body, batch, discard) {
   const limbs = new Set([...(body.limbs ?? []), ...(body.limb ? [body.limb] : [])]);
   for (const limb of limbs) {
     const frame = tree.world.frame(limb.group, new THREE.Matrix4());
-    harvestLimb(tree, limb, frame, batch);
+    harvestLimb(tree, limb, frame, batch, discard);
   }
   const logs = new Set([...(body.logs ?? []), ...(body.voxels ? [body.voxels] : [])]);
   for (const log of logs) harvestLog(tree, log, batch);
@@ -2033,7 +2033,10 @@ function autoCleanFallenTrees(targets) {
   try {
     for (const tree of candidates) {
       round = tree;
-      harvestFallenTreeBodies(tree, (sourceTree, body) => removeHarvestSource(sourceTree, body, batch), disposeOwnedGeometry);
+      const limbs = tree.world.bodies.flatMap(body => [...new Set([...(body.limbs ?? []), ...(body.limb ? [body.limb] : [])])]);
+      const limbMass = limbs.reduce((sum, limb) => sum + limb.weigh().mass, 0);
+      const discard = limbs.length ? autoHarvestDiscardBudget(limbMass) : null;
+      harvestFallenTreeBodies(tree, (sourceTree, body) => removeHarvestSource(sourceTree, body, batch, discard), disposeOwnedGeometry);
     }
   } finally {
     round = previous;

@@ -481,11 +481,14 @@ export function createWoodyard({ scene, origin = new THREE.Vector3(), yaw = 0, w
 
   function observationPoint() {
     root.updateMatrixWorld(true);
-    const target = campfire.group.getWorldPosition(new THREE.Vector3())
-      .add(root.localToWorld(piles[0].pos.clone()))
-      .multiplyScalar(0.5);
-    const outward = target.clone().sub(root.getWorldPosition(new THREE.Vector3())).setY(0).normalize();
-    return { position: target.clone().addScaledVector(outward, 2.4), target };
+    const pile = piles[0];
+    const position = root.localToWorld(pile.pos.clone().add(new THREE.Vector3(
+      PAD_AT.x - PILE_POS.x, 0, PAD_AT.z - PILE_POS.z,
+    )));
+    const front = root.localToWorld(pile.pos.clone().add(new THREE.Vector3(0, 0, PILE_SIZE.d / 2)));
+    const fire = campfire.group.getWorldPosition(new THREE.Vector3());
+    const target = front.add(fire).multiplyScalar(0.5);
+    return { position, target };
   }
 
   function sendToCampfire(body, customNotice = null) {

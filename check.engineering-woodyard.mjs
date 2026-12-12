@@ -24,8 +24,8 @@ assert.equal(requests.some(path => path.includes('timber_yard_paving_01.jpg')), 
 assert.deepEqual(yard.piles[0].pos.toArray(), PILE_POS.toArray());
 assert.deepEqual(yard.campfire.group.position.toArray(), FIRE_POS.toArray());
 const observation = yard.observationPoint();
-assert.ok(observation.target.distanceTo(new THREE.Vector3(11.6, 0, 6.25)) < 1e-9);
-assert.ok(observation.position.distanceTo(new THREE.Vector3(12.80694458792873, 0, 4.175563989497496)) < 1e-9);
+assert.ok(observation.target.distanceTo(new THREE.Vector3(11.6, 0, 6.5375)) < 1e-9);
+assert.ok(observation.position.distanceTo(new THREE.Vector3(10, 0, 7.525)) < 1e-9);
 assert.equal(yard.dropZoneAt(at(PAD_AT.x, PAD_AT.z)), 'paving');
 assert.equal(yard.dropZoneAt(at(PAD_AT.x + DROP_PAD.x, PAD_AT.z)), 'paving');
 assert.equal(yard.dropZoneAt(at(PAD_AT.x + DROP_PAD.x + 0.001, PAD_AT.z)), null);
