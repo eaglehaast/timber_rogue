@@ -1,4 +1,8 @@
+import { pointAt } from './maple.js';
+import { fitsWoodpile } from './wood-handling.js';
+
 const LOG_MIN = 0.5, LOG_TARGET = 0.8, LOG_MAX = 1;
+const FIRE_AXIS_MAX = 2.5, STUB_MAX = 0.3, STUB_MASS_MAX = 0.5, DISCARD_LIMIT = 0.02;
 
 export function planAutoLogLengths(length) {
   if (!Number.isFinite(length) || length <= 0)
@@ -58,27 +62,67 @@ export function occupiedAutoLogLayerRanges(data, layerSize) {
   return ranges;
 }
 
-export function partitionAutoHarvestLimb(limb) {
-  if (!limb.parts.length) throw new Error('partitionAutoHarvestLimb: ветвь не содержит осей');
-  const expectedMass = limb.weigh().mass;
-  const result = partitionLimb(limb);
-  const actualMass = [...result.logs, ...result.branches].reduce((mass, piece) => mass + piece.weight.mass, 0);
-  if (Math.abs(actualMass - expectedMass) > Math.max(1e-6, expectedMass * 1e-7))
-    throw new Error(`partitionAutoHarvestLimb: масса изменилась с ${expectedMass} на ${actualMass}`);
-  return result;
+export function autoHarvestDiscardBudget(mass) {
+  if (!Number.isFinite(mass) || mass <= 0)
+    throw new Error(`autoHarvestDiscardBudget: некорректная масса ${mass}`);
+  return { mass: 0, limit: mass * DISCARD_LIMIT };
 }
 
-function partitionLimb(limb) {
+export function partitionAutoHarvestLimb(limb) {
+  return partitionAutoHarvestWithBudget(limb, autoHarvestDiscardBudget(limb.weigh().mass));
+}
+
+export function partitionAutoHarvestWithBudget(limb, discard) {
+  if (!limb.parts.length) throw new Error('partitionAutoHarvestLimb: ветвь не содержит осей');
+  const expectedMass = limb.weigh().mass;
+  const discardedBefore = discard.mass;
+  const result = partitionLimb(limb, discard);
+  const discardedMass = discard.mass - discardedBefore;
+  const actualMass = [...result.logs, ...result.branches].reduce((mass, piece) => mass + piece.weight.mass, 0);
+  if (discard.mass > discard.limit || Math.abs(actualMass + discardedMass - expectedMass) > Math.max(1e-6, expectedMass * 1e-7))
+    throw new Error(`partitionAutoHarvestLimb: масса ${expectedMass}, сохранено ${actualMass}, исключено ${discardedMass}`);
+  return { ...result, discardedMass };
+}
+
+function discardStub(limb, discard) {
+  const part = limb.parts[0];
+  if (part.axis.stem !== undefined || limb.parts.length !== 1 || limb.kerfs.length ||
+      part.to - part.from > STUB_MAX) return false;
+  const mass = limb.weigh().mass;
+  if (mass > STUB_MASS_MAX || discard.mass + mass > discard.limit) return false;
+  discard.mass += mass;
+  return true;
+}
+
+function stemRanges(part) {
+  const { axis, from, to } = part;
+  const lengths = planAutoLogLengths(to - from);
+  const fits = (a, b) => fitsWoodpile((pointAt(axis, a).r + pointAt(axis, b).r) / 2, Math.round((b - a) * 100), false);
+  const ranges = [];
+  let start = from;
+  for (const [index, length] of lengths.entries()) {
+    const end = index === lengths.length - 1 ? to : start + length;
+    const previous = ranges.at(-1);
+    if (previous && !fits(previous[0], previous[1]) && !fits(start, end)
+        && end - previous[0] <= FIRE_AXIS_MAX && !fits(previous[0], end)) previous[1] = end;
+    else ranges.push([start, end]);
+    start = end;
+  }
+  return ranges;
+}
+
+function partitionLimb(limb, discard) {
   if (!limb.parts.length) return { logs: [], branches: [] };
   const mainAxis = limb.parts[0].axis;
   const otherStem = limb.parts.find(part => part.axis !== mainAxis && part.axis.stem !== undefined);
   if (otherStem) {
     const detached = limb.split(otherStem.axis, otherStem.from);
     if (!detached.parts.length) throw new Error('partitionAutoHarvestLimb: не отделилась дополнительная ось ствола');
-    return combinePartitions(partitionLimb(limb), partitionLimb(detached));
+    return combinePartitions(partitionLimb(limb, discard), partitionLimb(detached, discard));
   }
 
   if (mainAxis.stem === undefined) {
+    if (discardStub(limb, discard)) return { logs: [], branches: [] };
     limb.dress();
     return { logs: [], branches: [limb] };
   }
@@ -90,7 +134,7 @@ function partitionLimb(limb) {
     if (!branchPart) break;
     const branch = trunk.split(branchPart.axis, branchPart.from);
     if (!branch.parts.length) throw new Error('partitionAutoHarvestLimb: не отделилась боковая ось');
-    branches.push(branch);
+    if (!discardStub(branch, discard)) branches.push(branch);
   }
 
   const mainPart = trunk.parts.find(part => part.axis === mainAxis);
@@ -99,10 +143,10 @@ function partitionLimb(limb) {
     throw new Error('partitionAutoHarvestLimb: на основной оси остались боковые части');
   const logs = [];
   let remaining = trunk;
-  for (const length of planAutoLogLengths(mainPart.to - mainPart.from).slice(0, -1)) {
+  for (const [, end] of stemRanges(mainPart).slice(0, -1)) {
     const part = remaining.parts.find(piece => piece.axis === mainAxis);
     if (!part) throw new Error('partitionAutoHarvestLimb: основная ось потеряна при нарезке');
-    remaining = remaining.split(mainAxis, part.from + length);
+    remaining = remaining.split(mainAxis, end);
     logs.push(trunk);
     trunk = remaining;
   }

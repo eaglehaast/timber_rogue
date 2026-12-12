@@ -3,6 +3,10 @@ import { pointAt } from './maple.js';
 
 export const HOLD_DROP_LOW = -0.32, PICK_RANGE = 3.6;
 
+export function fitsWoodpile(radius, cm, hasMajorFork) {
+  return radius >= 0.055 && !hasMajorFork && cm >= 50 && cm <= 100;
+}
+
 export function haulSpeed(wood) {
   return wood?.canDrag ? THREE.MathUtils.clamp(1 / (1 + wood.mass / 70), 0.3, 0.85) : 1;
 }
@@ -66,7 +70,7 @@ export function classifyLimbBody(body) {
     const canRoll = isLog && cm <= 100 && mass > 30;
     const tooHeavy = !fromBranch && isThickStem && (cm > 100 || hasMajorFork && mass > 28);
     const canDrag = !tooHeavy && !canRoll && (cm > 100 || mass > 30);
-    const fitsPile = isLog && cm >= 50 && cm <= 100;
+    const fitsPile = fitsWoodpile(radius, cm, hasMajorFork);
     const kind = !isLog || canDrag ? (cm <= 40 && mass < 2.5 ? 'twig' : 'branch') : 'log';
 
     const title = tooHeavy
