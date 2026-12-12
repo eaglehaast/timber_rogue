@@ -11,9 +11,7 @@ export { classifyLimbBody, dragBranch, haulSpeed, HOLD_DROP_LOW, PICK_RANGE } fr
 export const PAVING_POS = new THREE.Vector3(-1.6, 0, -2.1), PAVING_HALF = { x: 6.6, z: 4.6 };
 export const PILE_POS = new THREE.Vector3(0, 0, -3.2), PILE_SIZE = { w: 2.4, d: 1.15, h: 1.85 };
 export const FIRE_POS = new THREE.Vector3(3.2, 0, -2.3), FIRE_SIDE = 2.7;
-// Тело игрока (для общих границ препятствий) и площадка приёмки дров у поленницы — половина её размеров
-// вдоль и поперёк. Дрова сортируются, когда их отпустили на плотно вымощенном месте для сдачи, а не где
-// попало на всём плитняке: границу игрок читает глазами по самой кладке (тротуарный камень там мельче).
+// Тело игрока и половина размеров области приёмки дров у поленницы.
 export const BODY_RADIUS = 0.35;
 export const DROP_PAD = { x: 2.1, z: 1.0 };
 // Центр площадки приёмки в локальных координатах хоздвора; x зеркалится стороной door.
@@ -348,9 +346,9 @@ export function createWoodyard({ scene, origin = new THREE.Vector3(), yaw = 0, w
 
   const paving = withPaving ? makeYardPaving() : null;
   if (paving) root.add(paving.mesh);
-  // Площадка для сдачи дров у лица поленницы: её край читается по кладке, на ней сортируются отпущенные поленья.
-  const pad = makeDropPad();
-  root.add(pad.mesh);
+  const pad = withPaving ? makeDropPad() : null;
+  const padPosition = { ...PAD_AT };
+  if (pad) root.add(pad.mesh);
   if (withFence) root.add(buildBackFence());
 
   const campfire = buildCampfire(FIRE_POS, FIRE_SIDE, generator(394));
@@ -364,9 +362,8 @@ export function createWoodyard({ scene, origin = new THREE.Vector3(), yaw = 0, w
     pileDirection = side;
     paving.mesh.position.x = PAVING_POS.x * side;
     fire.x = FIRE_POS.x * side;
-    // Площадка сдачи стоит у лица поленницы (PILE_POS.z + глубины), а не в центре плитняка: зеркалим её
-    // вместе с костром и мощением.
-    pad.mesh.position.x = PILE_POS.x * side;
+    padPosition.x = PAD_AT.x * side;
+    pad.mesh.position.x = padPosition.x;
     const offset = new THREE.Vector3(paving.mesh.position.x, 0, paving.mesh.position.z)
       .applyAxisAngle(new THREE.Vector3(0, 1, 0), yaw);
     root.position.set(center.x - offset.x, center.y, center.z - offset.z);
@@ -458,9 +455,7 @@ export function createWoodyard({ scene, origin = new THREE.Vector3(), yaw = 0, w
     root.updateMatrixWorld();
     const local = root.worldToLocal(worldPos.clone());
     if (isOnEmberBed(local.x - fire.x, local.z - fire.z)) return 'embers';
-    // Сортировка — только на площадке у поленницы: её край виден по кладке. На дорожке рядом со стыком
-    // полено падает на землю и ждёт, пока его снова поднимут.
-    if (Math.abs(local.x - pad.mesh.position.x) <= DROP_PAD.x && Math.abs(local.z - pad.mesh.position.z) <= DROP_PAD.z) return 'paving';
+    if (Math.abs(local.x - padPosition.x) <= DROP_PAD.x && Math.abs(local.z - padPosition.z) <= DROP_PAD.z) return 'paving';
     return null;
   }
 
@@ -486,11 +481,14 @@ export function createWoodyard({ scene, origin = new THREE.Vector3(), yaw = 0, w
 
   function observationPoint() {
     root.updateMatrixWorld(true);
-    const target = campfire.group.getWorldPosition(new THREE.Vector3())
-      .add(root.localToWorld(piles[0].pos.clone()))
-      .multiplyScalar(0.5);
-    const outward = target.clone().sub(root.getWorldPosition(new THREE.Vector3())).setY(0).normalize();
-    return { position: target.clone().addScaledVector(outward, 2.4), target };
+    const pile = piles[0];
+    const position = root.localToWorld(pile.pos.clone().add(new THREE.Vector3(
+      PAD_AT.x - PILE_POS.x, 0, PAD_AT.z - PILE_POS.z,
+    )));
+    const front = root.localToWorld(pile.pos.clone().add(new THREE.Vector3(0, 0, PILE_SIZE.d / 2)));
+    const fire = campfire.group.getWorldPosition(new THREE.Vector3());
+    const target = front.add(fire).multiplyScalar(0.5);
+    return { position, target };
   }
 
   function sendToCampfire(body, customNotice = null) {

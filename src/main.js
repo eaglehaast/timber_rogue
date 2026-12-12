@@ -1194,7 +1194,7 @@ function letGo(why) {
   const { tree, body } = grasp;
   const worldPos = body.position.clone().add(tree.root.position);
   grasp = null;
-  if (woodyard) woodyard.pad.mat.color.setHex(0xffffff);
+  if (woodyard?.pad) woodyard.pad.mat.color.setHex(0xffffff);
   const zone = !why && woodyard ? woodyard.dropZoneAt(worldPos) : null;
   if (zone) {
     if (body.limb) captureHarvestFoliage(tree, body.limb);
@@ -2381,7 +2381,7 @@ function update(dt) {
   updateSawVisibility(shown);
   // При переноске предметов в режиме рук предмет парит перед игроком (без прыгающих 3D-рук в кадре)
   arms.group.visible = false;
-  if (woodyard) {
+  if (woodyard?.pad) {
     if (grasp) {
       const zone = woodyard.dropZoneAt(grasp.worldPos);
       woodyard.pad.mat.color.setHex(zone === 'paving' ? 0xc2d8b8 : 0xe8e2d4);

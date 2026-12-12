@@ -2,9 +2,12 @@ import * as THREE from 'three';
 import { tiles, soften } from './surface.js';
 
 export const PAVING_ENTRY_HALF = 0.9;
-const [paving] = tiles(['assets/textures/yard/timber_yard_paving_01.jpg']);
+let paving;
 
-export const pavingTexture = () => paving.clone();
+export const pavingTexture = () => {
+  if (!paving) [paving] = tiles(['assets/textures/yard/timber_yard_paving_01.jpg']);
+  return paving.clone();
+};
 
 export function pavingMaterial(map = pavingTexture()) {
   return soften(new THREE.MeshLambertMaterial({ map, color: 0xffffff }), {
