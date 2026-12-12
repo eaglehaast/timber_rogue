@@ -79,8 +79,12 @@ function newHarvest(limb, result) {
   result.discardedMass += discardedMass;
   assert.ok(logs.every(log => log.parts.every(part => part.axis === log.parts[0].axis)),
     'полено основной оси не должно сохранять боковые оси');
-  assert.ok(branches.every(branch => branch.parts.every(part => part.axis.stem === undefined)),
-    'ответвления не должны прятать внутри стволовые оси');
+  assert.ok(logs.every(log => classifyLimbBody({ limb: log }).wood.fitsPile),
+    'в поленницу должны попадать только пригодные очищенные участки ствола');
+  assert.ok(branches.every(branch => branch.parts[0].axis.stem === undefined
+    ? branch.parts.every(part => part.axis.stem === undefined)
+    : !classifyLimbBody({ limb: branch }).wood.fitsPile),
+    'стволовые части с ответвлениями допустимы только для костра');
   branches.forEach(branch => route(branch, result, false, true));
   logs.forEach(log => route(log, result, true));
 }
