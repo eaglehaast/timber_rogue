@@ -10,7 +10,7 @@
   <main>
     <h1>Timber Rogue</h1>
     <p>Переходим к основной сцене…</p>
-    <a href="game.html?stand=engineering">Запустить инженерное пиление</a>
+    <a href="game.html?stand=engineering&amp;ui=mobile">Запустить инженерное пиление</a>
     <a href="stands.html#stands">Открыть стенды</a>
   </main>
   <script>
@@ -19,6 +19,8 @@
     target.search = location.search;
     target.hash = location.hash;
     if (!showStands && !target.searchParams.has('stand')) target.searchParams.set('stand', 'engineering');
+    if (!showStands && target.searchParams.get('stand') === 'engineering' && !target.searchParams.has('ui'))
+      target.searchParams.set('ui', 'mobile');
     location.replace(target.href);
   </script>
 </body>

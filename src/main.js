@@ -2476,8 +2476,9 @@ function update(dt) {
   }
   if (shown) {
     // При первом наведении шина сразу совпадает с разметкой, в том числе у лежащей ветки.
-    if (!sawModel.visible || !saw) {
-      const at = place(shown);
+    const preview = engineeringControl?.preview;
+    if (preview || !sawModel.visible || !saw) {
+      const at = preview ? place(trunkCut(round,preview.stemIndex,preview.y,preview.azimuth,preview.tilt),-.06) : place(shown);
       sawModel.position.copy(at.position);
       sawModel.quaternion.copy(at.quaternion);
     } else {
@@ -3198,6 +3199,19 @@ export async function attachGame({ scene: yard, camera: eyes, ground: floor, gro
       reach: REACH,
     };
   };
+  function trunkCut(tree,stemIndex,y,azimuth,tilt) {
+    const stem = tree.shape.stems[stemIndex];
+    if (!stem) throw new Error(`setEngineeringCut: нет ствола с индексом ${stemIndex}`);
+    const outward = new THREE.Vector3(Math.cos(azimuth), 0, Math.sin(azimuth));
+    const point = trunkSurfacePoint(stem, y, azimuth);
+    const edge = new THREE.Vector3(point.x, point.y, point.z);
+    const side = new THREE.Vector3().crossVectors(UP, outward);
+    const radians = THREE.MathUtils.degToRad(tilt);
+    const along = outward.clone().negate().multiplyScalar(Math.cos(radians)).addScaledVector(UP, Math.sin(radians));
+    const normal = new THREE.Vector3().crossVectors(side, along);
+    const q = new THREE.Quaternion().setFromRotationMatrix(new THREE.Matrix4().makeBasis(side, along, normal));
+    return { tree, origin: edge.clone(), edge: edge.clone(), q, depth: 0, under: false };
+  }
   const setEngineeringCut = (target) => {
     const { stemIndex, y, azimuth, tilt } = target;
     if (!engineeringEnabled || !playing) throw new Error('setEngineeringCut: стенд не активен');
@@ -3240,17 +3254,7 @@ export async function attachGame({ scene: yard, camera: eyes, ground: floor, gro
       trigger = false;
       return;
     }
-    const stem = tree.shape.stems[stemIndex];
-    if (!stem) throw new Error(`setEngineeringCut: нет ствола с индексом ${stemIndex}`);
-    const outward = new THREE.Vector3(Math.cos(azimuth), 0, Math.sin(azimuth));
-    const point = trunkSurfacePoint(stem, y, azimuth);
-    const edge = new THREE.Vector3(point.x, point.y, point.z);
-    const side = new THREE.Vector3().crossVectors(UP, outward);
-    const radians = THREE.MathUtils.degToRad(tilt);
-    const along = outward.clone().negate().multiplyScalar(Math.cos(radians)).addScaledVector(UP, Math.sin(radians));
-    const normal = new THREE.Vector3().crossVectors(side, along);
-    const q = new THREE.Quaternion().setFromRotationMatrix(new THREE.Matrix4().makeBasis(side, along, normal));
-    const fresh = { tree, origin: edge.clone(), edge: edge.clone(), q, depth: 0, under: false };
+    const fresh = trunkCut(tree,stemIndex,y,azimuth,tilt);
     saw = target.resume ?? fresh;
     round = tree;
     held = 0;
@@ -3286,6 +3290,11 @@ export async function attachGame({ scene: yard, camera: eyes, ground: floor, gro
     cleanFallenWood: cleanAllFallenTrees,
     setEngineeringPose, engineeringCameraHeight, engineeringAccessRange, setEngineeringCut, clearEngineeringCut, tiltEngineeringCut, selectEngineeringHands,
     setEngineeringControl(control) { engineeringControl = control; },
+    engineeringBarEnd(side) {
+      const axis = new THREE.Vector3(1,0,0).applyQuaternion(sawModel.quaternion);
+      const right = new THREE.Vector3(Math.cos(player.yaw),0,-Math.sin(player.yaw));
+      return sawModel.position.clone().addScaledVector(axis,side*Math.sign(axis.dot(right))*barL()*.46);
+    },
     engineeringBar: () => ({ length: barL(), width: BAR_W }),
     get engineeringStick() { return stick; },
     // Для сценариев на стенде (files/scenario.mjs): нажать и отпустить курок, посмотреть внутреннее состояние.
