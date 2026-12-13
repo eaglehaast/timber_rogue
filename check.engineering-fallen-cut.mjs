@@ -67,7 +67,8 @@ globalThis.fetch = async path => new Response(await readFile(new URL(path, impor
 
 const { attachGame } = await import('./src/main.js');
 const { engineeringBench, spatialNodes, chooseSpatialNeighbor } = await import('./src/engineering-bench.js');
-const { pointAt } = await import('./src/maple.js');
+const { pointAt, girth } = await import('./src/maple.js');
+const { VOXEL } = await import('./src/trunk.js');
 const scene = new THREE.Scene(), camera = new THREE.PerspectiveCamera();
 const assertPlayerCamera = () => {
   const player=game.probe().player;
@@ -102,12 +103,21 @@ tree.root.updateWorldMatrix(true, true);
 const log = body.logs[0];
 const initialNodes = spatialNodes(tree, game.engineeringAccessRange());
 const nodes = initialNodes.filter(node => node.station.log === log);
-assert.ok(nodes.length > 16, 'точки комля получены из настоящих слоёв');
-const first = nodes[Math.floor(nodes.length / 2)];
+assert.ok(nodes.length >= 2, 'точки комля получены из настоящих слоёв');
+const occupied=Array.from({length:log.ny},(_,row)=>row)
+  .filter(row=>[0,4,8,12].some(offset=>log.sums[row*16+offset]>0));
+const step=Math.round(.5/VOXEL);
+for(const node of nodes) {
+  assert.equal((node.row-occupied[0])%step,0,'шаг отсчитывается от фактического торца');
+  assert.ok(node.row-occupied[0]>=step && occupied.at(-1)-node.row>=step,'у свободных торцов нет новых точек');
+}
+assert.ok(nodes.every(node=>node.side===0 && node.station.topOnly),'точки комля только сверху');
+const first = nodes.at(-1);
+assert.ok(first,'найдена новая точка комля');
 const axis = new THREE.Vector3(0, 1, 0).transformDirection(log.group.matrixWorld);
 assert.ok(Math.abs(axis.y) > .05 && Math.abs(axis.y) < .95, 'ось имеет пространственный наклон');
 const along = nodes.find(node => node.side === first.side && node.row !== first.row
-  && Math.abs(node.point.s - first.point.s) < .17);
+  && Math.abs(node.point.s - first.point.s) <= .51);
 assert.ok(along);
 assert.ok(Math.abs(along.point.world.clone().sub(first.point.world).normalize().dot(axis)) > .95);
 const neighbor = ['up', 'down', 'left', 'right']
@@ -116,14 +126,16 @@ const neighbor = ['up', 'down', 'left', 'right']
 assert.ok(neighbor, 'существующая навигация перемещает пилу вдоль наклонённой оси');
 const lookingAlong=new THREE.PerspectiveCamera();
 lookingAlong.lookAt(axis);
-const endOn={...first,row:first.row+7,point:{...first.point,s:first.point.s+.14,
-  world:first.point.world.clone().addScaledVector(axis,.14)}};
-assert.ok(chooseSpatialNeighbor(first,[endOn],'up',lookingAlong,1)===endOn,
+const endStation={...first.station,rows:[first.row,first.row+step]};
+const endStart={...first,station:endStation};
+const endOn={...first,station:endStation,row:first.row+step,point:{...first.point,s:first.point.s+.5,
+  world:first.point.world.clone().addScaledVector(axis,.5)}};
+assert.ok(chooseSpatialNeighbor(endStart,[endOn],'up',lookingAlong,1)===endOn,
   'движение вдоль оси доступно и когда она направлена прямо в камеру');
-assert.ok(chooseSpatialNeighbor(endOn,[first],'down',lookingAlong,1)===first,
+assert.ok(chooseSpatialNeighbor(endOn,[endStart],'down',lookingAlong,1)===endStart,
   'обратное движение вдоль оси доступно при взгляде вдоль неё');
 const roots=initialNodes.filter(node=>node.station.body===body && node.station.kind==='branch'
-  && node.station.axis.stem!==undefined && node.point.s<=node.station.first+.3);
+  && node.station.axis.stem!==undefined && node.row===node.station.rows[0]);
 const logEnd=nodes.filter(node=>node.row>=node.station.rows.at(-1)-15);
 const directions=['up','down','left','right'];
 assert.ok(logEnd.some(node=>directions.some(direction=>
@@ -195,43 +207,76 @@ live.park();
 tree.root.updateWorldMatrix(true, true);
 const all = spatialNodes(tree, game.engineeringAccessRange());
 const branches = all.filter(node => node.station.body === live && node.station.kind === 'branch');
+for(const node of branches) {
+  assert.equal(node.side,0,'у лежащей ветви точка только сверху');
+  if(node.station.axis.stem===undefined) {
+    assert.ok(Math.abs(node.point.s-node.station.first)<1e-8,'боковая ветвь пилится у основания');
+    assert.equal(branches.filter(other=>other.station.part===node.station.part).length,1,
+      'у каждой боковой ветви одна точка');
+    const tangent=pointAt(node.station.axis,node.point.s).t;
+    assert.ok(Math.abs(tangent.dot(node.point.radial))<1e-8,'рез поперёк оси ветви');
+  } else {
+    assert.ok(node.point.s-node.station.first>=.5-1e-8 && node.station.part.to-node.point.s>=.5-1e-8,
+      'точки ствола отстоят от торцов не менее чем на 50 см');
+  }
+}
 const fork = branches.find(node => node.side === 0 && node.station.axis.level === 1
   && node.point.s <= node.station.first + .15
+  && node.station.limb.parts.some(part=>part.axis.parent===node.station.axis && part.axis.attach>node.point.s)
   && branches.some(parent => parent.side === 0 && parent.station.axis === node.station.axis.parent
-    && parent.point.s < node.station.axis.attach && node.station.axis.attach-parent.point.s < .3)
-  && branches.some(parent => parent.side === 0 && parent.station.axis === node.station.axis.parent
-    && parent.point.s > node.station.axis.attach && parent.point.s-node.station.axis.attach < .3));
-assert.ok(fork, 'на настоящем теле найдена крупная ветвь с обеими сторонами родительской оси');
+    && Math.abs(parent.point.s-node.station.axis.attach) <= .51
+    && parent.point.world.distanceTo(node.point.world)<1));
+assert.ok(fork, 'на настоящем теле найдена крупная ветвь рядом с родительской осью');
 assert.ok(fork.station.axis.points[0].r >= .05);
-for (const sign of [-1, 1]) {
+{
   const parent = branches.find(node => node.side === 0 && node.station.axis === fork.station.axis.parent
-    && Math.sign(node.point.s-fork.station.axis.attach) === sign
-    && Math.abs(node.point.s-fork.station.axis.attach) < .3);
+    && Math.abs(node.point.s-fork.station.axis.attach) <= .51
+    && node.point.world.distanceTo(fork.point.world)<1);
   const directions = ['up', 'down', 'left', 'right'];
   assert.ok(directions.some(d => chooseSpatialNeighbor(fork, [parent], d, camera, 1) === parent),
-    'с ветви можно перейти на выбранную сторону развилки');
+    'с ветви можно перейти на родительскую ось');
   assert.ok(directions.some(d => chooseSpatialNeighbor(parent, [fork], d, camera, 1) === fork),
-    'с каждой стороны развилки можно перейти на ветвь');
+    'с родительской оси можно перейти на ветвь');
   const parents=branches.filter(node=>node.station.axis===fork.station.axis.parent
-    && Math.sign(node.point.s-fork.station.axis.attach)===sign
-    && Math.abs(node.point.s-fork.station.axis.attach)<.3);
+    && Math.abs(node.point.s-fork.station.axis.attach)<=.51);
   const children=branches.filter(node=>node.station.axis===fork.station.axis && node.point.s<=node.station.first+.3);
   assert.ok(parents.some(p=>directions.some(d=>chooseSpatialNeighbor(p,all,d,camera,1)?.station.axis===fork.station.axis)),
     'переход на ветвь доступен среди всех точек');
   assert.ok(children.some(c=>directions.some(d=>{
     const next=chooseSpatialNeighbor(c,all,d,camera,1);
-    return next?.station.axis===fork.station.axis.parent && Math.sign(next.point.s-fork.station.axis.attach)===sign;
-  })),'переход с ветви на нужную сторону доступен среди всех точек');
+    return next?.station.axis===fork.station.axis.parent;
+  })),'переход с ветви на ствол доступен среди всех точек');
 }
+
+const oldS=fork.point.s+.2, oldSection=pointAt(fork.station.axis,oldS);
+assert.ok(oldS<fork.station.part.to,'старый пропил помещается на ветви');
+const oldRadial=oldSection.n.clone();
+game.setEngineeringCut({...fork.point,s:oldS,radial:oldRadial,
+  contact:oldSection.p.clone().addScaledVector(oldRadial,girth(fork.station.axis,oldSection,0)),tilt:0});
+game.press();
+for(let i=0;i<12;i++) game.tick(now+=20,.02);
+game.release();
+const oldCut=game.probe().saw;
+assert.ok(oldCut.depth>0,'начат пропил вне основания');
+game.clearEngineeringCut();
+const withOldCut=spatialNodes(tree,game.engineeringAccessRange());
+const baseNode=withOldCut.find(node=>node.station.part===fork.station.part && node.point.s===fork.point.s);
+const oldNode=withOldCut.find(node=>node.station.part===fork.station.part && node.point.s===oldS);
+assert.ok(baseNode && oldNode,'основание и начатый пропил остаются доступны');
+assert.ok(directions.some(d=>chooseSpatialNeighbor(baseNode,[oldNode],d,camera,1)===oldNode),
+  'к начатому пропилу можно перейти от основания');
+game.setEngineeringCut({...oldNode.point,tilt:0});
+assert.equal(game.probe().saw.kerf,oldCut.kerf,'старый пропил найден для продолжения');
+game.clearEngineeringCut();
 
 let approach;
 for (const node of branches.filter(n => n.station.axis === fork.station.axis)) {
   for (let i=0;i<8;i++) {
     const position = node.point.world.clone().add(new THREE.Vector3(Math.cos(i*Math.PI/4)*.7,0,Math.sin(i*Math.PI/4)*.7));
     position.y=0;
-    const eligible=all.filter(n=>Math.hypot(n.point.world.x-position.x,n.point.world.z-position.z)<1.76);
+    const eligible=withOldCut.filter(n=>Math.hypot(n.point.world.x-position.x,n.point.world.z-position.z)<1.76);
     const nearest=eligible.reduce((best,n)=>n.point.world.distanceToSquared(position)<best.point.world.distanceToSquared(position)?n:best);
-    if(nearest.station.axis===fork.station.axis) {approach={position,node:nearest};break;}
+    if(nearest.station.axis===fork.station.axis && nearest.point.s===fork.point.s) {approach={position,node:nearest};break;}
   }
   if(approach) break;
 }
@@ -245,6 +290,8 @@ for(let i=0;i<12;i++) game.tick(now+=20,.02);
 game.release();
 const branchCut=game.probe().saw, branchDepth=branchCut.depth;
 assert.ok(branchDepth>0 && branchCut.limb.kerfs.includes(branchCut.kerf));
+assert.ok(Math.abs(branchCut.kerf.normal.dot(pointAt(fork.station.axis,fork.point.s).t))>.999999,
+  'плоскость пропила перпендикулярна оси ветви');
 get('eng-back').onclick();get('eng-approach').onclick();
 assert.ok(game.probe().saw === branchCut,'пропил ветви возобновляется');
 assert.equal(branchCut.depth,branchDepth);
@@ -263,6 +310,8 @@ assert.ok(game.probe().saw === null,'ветвь перепилена наскв�
 assert.ok(tree.world.bodies.length>beforeBranchBodies);
 const pieceBranch=tree.world.bodies.find(item=>item.limb && item.limb!==oldLimb && item.limb.parts.some(p=>p.axis===fork.station.axis));
 assert.ok(pieceBranch,'отделённая ветвь стала самостоятельным телом');
+assert.ok(pieceBranch.limb.parts.some(part=>part.axis.parent===fork.station.axis),
+  'ответвления сохранились на отделённой ветви');
 assert.ok(pieceBranch.limb.meshes[0].geometry.index.count>0);
 assert.ok(pieceBranch.limb.skin === oldLimb.skin,'кора и торцы сохранили материалы');
 crown(study.limbs(),1);
