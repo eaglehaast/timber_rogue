@@ -11,7 +11,7 @@ import { fallDirection } from './physics.js';
 import { engineeringMassShadow } from './engineering-mass-shadow.js';
 import { gapSides } from './engineering-gap.js';
 import { updateCleanupVisibility } from './stand-view.js';
-import { woodLengths } from './engineering-length.js';
+import { formatWoodLength, woodLengths } from './engineering-length.js';
 
 const $ = name => document.getElementById('eng-' + name);
 const heights = ringHeights();
@@ -691,7 +691,9 @@ export function engineeringBench({game,camera,canvas,scene,reset,obstacles,resum
       lengths=lengthTarget ? woodLengths(station,row) : null;
       lengthStamp=stamp;
       if(lengths) for(const [index,name] of ['near','far'].entries()) {
-        $(`length-${name}`).textContent=lengths[index].cm+' см';
+        lengths[index].display=formatWoodLength(lengths[index]);
+        $(`length-${name}`).textContent=lengths[index].display;
+        $(`length-${name}-group`).dataset.multiple=String(Boolean(lengths[index].ends));
         $(`fit-${name}`).textContent=lengths[index].fitsPile?'Подходит в поленницу':
           lengths[index].needsCutting?'Нужна разделка':'Не подходит в поленницу';
       }

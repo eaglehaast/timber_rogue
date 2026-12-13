@@ -37,25 +37,42 @@ function axisSAtHeight(axis, y) {
   throw new Error(`engineering-length: высота ${y} вне оси ствола ${axis.id}`);
 }
 
-function connectedStem(log, body, row, high, center) {
-  if (!body.limbs?.length) return null;
+function stemRow(log, stem, start, end, step) {
+  if (!log.shape?.inside) throw new Error('engineering-length: у многоствольного комля нет маски стволов');
+  for (let row = start; step > 0 ? row <= end : row >= end; row += step) {
+    const y = (log.floor + row + .5) * VOXEL;
+    for (let k = 0; k < log.m; k++) for (let i = 0; i < log.n; i++) {
+      if (log.at(i, row, k) && (log.shape.inside(log.x(i), y, log.z(k)) & (1 << stem))) return row;
+    }
+  }
+  return null;
+}
+
+function connectedStems(log, body, high) {
+  if (!body.limbs?.length) return [];
   const top = (log.floor + high + 1) * VOXEL;
-  const candidates = [];
+  const stems = [];
   for (const limb of body.limbs) for (const part of limb.parts) {
-    if (part.axis.stem === undefined || part.cutFrom) continue;
+    if (part.axis.stem === undefined) continue;
+    if (part.cutFrom) throw new Error(`engineering-length: ось ствола ${part.axis.stem} отделена от комля`);
     const first = Math.max(part.from, limb.root(part.axis));
     const root = pointAt(part.axis, first).p;
-    if (Math.abs(root.y - top) > VOXEL * 2) continue;
-    const closest = part.axis.points.reduce((best, point) =>
-      Math.abs(point.p.y - (log.floor + row + .5) * VOXEL) < Math.abs(best.p.y - (log.floor + row + .5) * VOXEL) ? point : best);
-    candidates.push({ limb, part, first, distance: Math.hypot(closest.p.x - center.x, closest.p.z - center.z) });
+    if (Math.abs(root.y - top) > VOXEL * 2)
+      throw new Error(`engineering-length: ось ствола ${part.axis.stem} начинается на ${root.y}, торец комля на ${top}`);
+    if (stems.some(stem => stem.part.axis.stem === part.axis.stem))
+      throw new Error(`engineering-length: повторная ось ствола ${part.axis.stem}`);
+    stems.push({ part, first });
   }
-  candidates.sort((a, b) => a.distance - b.distance);
-  return candidates[0] ?? null;
+  return stems.sort((a, b) => a.part.axis.stem - b.part.axis.stem);
 }
 
 function result(length, assessment) {
   return { ...assessment, cm: Math.round(length * 100) };
+}
+
+export function formatWoodLength(fragment) {
+  if (!fragment.ends) return fragment.cm + ' см';
+  return fragment.ends.map(end => `${end.stem + 1}: ${end.cm}`).join(' · ') + ' см';
 }
 
 export function woodLengths(station, row) {
@@ -63,18 +80,27 @@ export function woodLengths(station, row) {
   if (station.kind === 'log') {
     const { log, body } = station, { low, high } = logBounds(log);
     const below = logSize(log, low, row - 1), above = logSize(log, row + 1, high);
-    const stem = connectedStem(log, body, row, high, station.sections.get(row).center);
-    const base = (log.floor + low) * VOXEL, cutLow = (log.floor + row) * VOXEL;
-    const cutHigh = (log.floor + row + 1) * VOXEL;
-    const nearLength = stem ? axisSAtHeight(stem.part.axis, cutLow) - axisSAtHeight(stem.part.axis, base) : below?.y ?? 0;
-    const farLength = stem ? stem.part.to - axisSAtHeight(stem.part.axis, cutHigh) : above?.y ?? 0;
+    const stems = connectedStems(log, body, high);
+    const ends = stems.map(({ part, first: root }) => {
+      let first = row + 1;
+      if (stems.length > 1) {
+        const topRow = stemRow(log, part.axis.stem, high, row + 1, -1);
+        first = stemRow(log, part.axis.stem, row + 1, high, 1);
+        if (topRow === null || first === null ||
+          Math.abs(pointAt(part.axis, root).p.y - (log.floor + topRow + 1) * VOXEL) > VOXEL * 2)
+          throw new Error(`engineering-length: нет древесины у основания оси ствола ${part.axis.stem}`);
+      }
+      const start = (log.floor + first) * VOXEL;
+      return { stem: part.axis.stem, cm: Math.round((part.to - axisSAtHeight(part.axis, start)) * 100) };
+    });
     const nearAssessment = below ? voxelWoodpile(below) : { fitsPile: false, needsCutting: false };
     const farAssessment = above ? voxelWoodpile(above) : { fitsPile: false, needsCutting: false };
     if (body.limbs) Object.assign(farAssessment, { fitsPile: false, needsCutting: true });
-    return [
-      result(nearLength, nearAssessment),
-      result(farLength, farAssessment),
-    ];
+    const near = result(below ? below.y : 0, nearAssessment);
+    // Без осей ствола в теле выше комля есть только боковые ветви, не его продолжение.
+    const far = result(stems.length ? ends[0].cm / 100 : above ? above.y : 0, farAssessment);
+    if (ends.length > 1) far.ends = ends;
+    return [near, far];
   }
   if (station.kind !== 'branch' || station.axis.stem === undefined) return null;
   const { limb, part, axis, body } = station;
@@ -83,10 +109,11 @@ export function woodLengths(station, row) {
   const near = { ...part, from: first, to: row }, far = { ...part, from: row, to: part.to };
   const nearParts = other.filter(piece => !past(piece.axis));
   const farParts = other.filter(piece => past(piece.axis));
-  const attached = body.logs?.find(log => {
-    const { high } = logBounds(log);
-    return !part.cutFrom && Math.abs(pointAt(axis, first).p.y - (log.floor + high + 1) * VOXEL) <= VOXEL * 2;
-  });
+  const attachedLogs = (body.logs ?? []).filter(log =>
+    connectedStems(log, body, logBounds(log).high).some(stem => stem.part === part));
+  if ((body.logs?.length && !attachedLogs.length) || attachedLogs.length > 1)
+    throw new Error(`engineering-length: для оси ствола ${axis.stem} найдено комлей: ${attachedLogs.length}`);
+  const attached = attachedLogs[0];
   const start = attached ? axisSAtHeight(axis, (attached.floor + logBounds(attached).low) * VOXEL) : first;
   const moved = (body.limbs ?? []).some(otherLimb => {
     if (otherLimb === limb || !past(otherLimb.parts[0].axis)) return false;

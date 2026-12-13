@@ -94,7 +94,7 @@ export function mobileSaw(stand, {begin, release, withdraw}) {
       el('map').hidden=fallen;
       el('lengths').hidden=!lengths;
       if(lengths) el('lengths').textContent=lengths.map((fragment,index)=>
-        `${index ? 'К вершине' : 'К комлю'}: ${fragment.cm} см · ${fragment.fitsPile ? 'в поленницу' : fragment.needsCutting ? 'разделать' : 'не подходит'}`).join(' / ');
+        `${index ? 'К вершине' : 'К комлю'}: ${fragment.display} · ${fragment.fitsPile ? 'в поленницу' : fragment.needsCutting ? 'разделать' : 'не подходит'}`).join(' / ');
       el('strength strong').textContent=strength?Math.round(strength.percent)+'%':'—';
       el('strength i').style.width=(strength?.percent??0)+'%';
       el('angle strong').textContent=angle;
