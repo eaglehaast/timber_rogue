@@ -91,26 +91,25 @@ function spatialStations(tree, range) {
     }
   });
   for(const body of tree.world.bodies) {
-    if(body.limb) {
-      const main=body.limb.parts[0];
-      if(main.to-main.from<MIN_DETACHED_LENGTH) continue;
-    }
     for(const limb of body.limbs ?? (body.limb ? [body.limb] : [])) {
       limb.group.updateWorldMatrix(true,false);
       for(const part of limb.parts) {
-        const axis=part.axis, first=Math.max(limb.root(axis),part.from)+.025, rows=[];
-        const topOnly=axis.stem!==undefined;
-        const step=topOnly?FALLEN_STEM_STEP:ENGINEERING_RING_STEP;
+        const axis=part.axis, first=Math.max(limb.root(axis),part.from), rows=[];
+        const stem=axis.stem!==undefined, topOnly=true;
         const candidates=[];
-        for(let i=0;first+i*step<part.to-.025;i++) candidates.push(topOnly?first+i*step:i);
-        if(topOnly) for(const kerf of limb.kerfs) {
-          if(kerf.axis===axis && kerf.s>=first-.025 && kerf.s<part.to)
+        const short=body.limb && body.limb.parts[0].to-body.limb.parts[0].from<MIN_DETACHED_LENGTH;
+        if(stem && !short) {
+          for(let s=first+FALLEN_STEM_STEP;s<=part.to-MIN_DETACHED_LENGTH+1e-6;s+=FALLEN_STEM_STEP)
+            candidates.push(s);
+        } else if(!stem && !short && !part.cutFrom && first<part.to) candidates.push(first);
+        for(const kerf of limb.kerfs) {
+          if(kerf.axis===axis && kerf.s>=part.from && kerf.s<part.to)
             candidates.push(kerf.s);
         }
         for(const row of [...new Set(candidates)].sort((a,b)=>a-b)) {
-          const s=topOnly?row:first+row*step, q=pointAt(axis,s);
-          if(q.r<.05) continue;
-          if(!limb.shape.some(c=>c.axis===axis && s>=c.from-c.r && s<=c.to+c.r)) continue;
+          const s=row, q=pointAt(axis,s), started=limb.kerfs.some(kerf=>kerf.axis===axis && kerf.s===s);
+          if(q.r<.05 && !started) continue;
+          if(stem && !started && !limb.shape.some(c=>c.axis===axis && s>=c.from-c.r && s<=c.to+c.r)) continue;
           const world=limb.group.localToWorld(q.p.clone());
           if(world.y+q.r<range.min || world.y-q.r>range.max) continue;
           rows.push(row);
@@ -124,14 +123,11 @@ function spatialStations(tree, range) {
         if(![0,4,8,12].some(offset=>log.sums[row*16+offset]>0)) continue;
         low=Math.min(low,row); high=row;
       }
-      if(!body.limbs?.length) {
-        if((high-low+1)*VOXEL<MIN_DETACHED_LENGTH) continue;
-      }
       log.group.updateWorldMatrix(true,false);
       const rows=[], sections=new Map();
       const candidates=new Set(log.cutRows ?? []);
-      for(let index=0;low+Math.floor(FALLEN_STEM_STEP/2/VOXEL)+Math.round(index*FALLEN_STEM_STEP/VOXEL)<=high;index++)
-        candidates.add(low+Math.floor(FALLEN_STEM_STEP/2/VOXEL)+Math.round(index*FALLEN_STEM_STEP/VOXEL));
+      const step=Math.round(FALLEN_STEM_STEP/VOXEL);
+      for(let row=low+step;row<=high-step;row+=step) candidates.add(row);
       for(const row of [...candidates].sort((a,b)=>a-b)) {
         let minX=Infinity,maxX=-Infinity,minZ=Infinity,maxZ=-Infinity;
         for(let k=0;k<log.m;k++) for(let i=0;i<log.n;i++) if(log.at(i,row,k)) {
@@ -182,7 +178,8 @@ function adjacentOnStation(from,to) {
     ? Math.abs(from.point.y-to.point.y)
     : Math.abs(from.point.s-to.point.s);
   const around=Math.min((from.side-to.side+8)%8,(to.side-from.side+8)%8);
-  const step=a.topOnly?FALLEN_STEM_STEP:ENGINEERING_RING_STEP;
+  if(a.topOnly) return Math.abs(a.rows.indexOf(from.row)-a.rows.indexOf(to.row))===1;
+  const step=ENGINEERING_RING_STEP;
   return along<=step+VOXEL/2+1e-6 && around<=1 && (along>1e-6 || around>0);
 }
 
@@ -199,13 +196,14 @@ function connectedFallen(from,to) {
   if(a.kind==='log' || b.kind==='log') {
     const log=a.kind==='log'?from:to, branch=a.kind==='log'?to:from;
     return branch.station.kind==='branch' && branch.station.axis.stem!==undefined
-      && log.row>=log.station.rows.at(-1)-Math.ceil(.3/VOXEL)
-      && branch.point.s<=branch.station.first+.3;
+      && log.row===log.station.rows.at(-1)
+      && branch.row===branch.station.rows[0];
   }
   const parent=a.axis===b.axis.parent?from:b.axis===a.axis.parent?to:null;
   if(!parent) return false;
   const child=parent===from?to:from;
-  return Math.abs(parent.point.s-child.station.axis.attach)<=.3
+  return (parent.station.axis.stem===undefined
+      || Math.abs(parent.point.s-child.station.axis.attach)<=FALLEN_STEM_STEP+VOXEL)
     && child.point.s<=child.station.first+.3;
 }
 
@@ -223,8 +221,9 @@ export function chooseSpatialNeighbor(current,candidates,direction,camera,reach)
       && node.station.attachmentRow!==current.row) continue;
     const delta=node.point.world.clone().sub(current.point.world), distance=delta.length();
     const same=sameStation(current,node);
-    if(!same && (current.station.body || node.station.body) && !connectedFallen(current,node)) continue;
-    if(distance<=1e-6 || !same && distance>reach
+    const connected=!same && connectedFallen(current,node);
+    if(!same && (current.station.body || node.station.body) && !connected) continue;
+    if(distance<=1e-6 || !same && distance>reach && !connected
       || same && !adjacentOnStation(current,node)) continue;
     const screenX=delta.dot(right), screenY=delta.dot(up), length=Math.hypot(screenX,screenY);
     const alignment=length<=1e-6 && same && current.station.body
