@@ -397,7 +397,7 @@ export function engineeringBench({game,camera,canvas,scene,reset,obstacles,resum
   const stand=document.getElementById('engineering-stand');
   let tree, envelope, bodyMask, station, row, side, point, tilt=0;
   let phase='survey', orbit=null, owner=null, look=null, clock=0, previousDrawing='', forecast, leftAt=null, leftKey=null;
-  let stickDirection='', repeatIn=0, approachIn=0;
+  let stickDirection='', repeatIn=0, approachIn=0, resumedAtTree=false;
   const state=()=>game.probe();
   const key=()=>pointKey(station,row,side,point);
   const nodes=()=>spatialNodes(tree,game.engineeringAccessRange());
@@ -447,6 +447,7 @@ export function engineeringBench({game,camera,canvas,scene,reset,obstacles,resum
   }
   function approach() {
     if(phase!=='survey') return;
+    resumedAtTree=false;
     const {pos}=state().player, all=nodes();
     if(tree.done || all.some(node=>node.station.body
       && Math.hypot(node.point.world.x-pos.x,node.point.world.z-pos.z)<1.76)) {
@@ -544,6 +545,7 @@ export function engineeringBench({game,camera,canvas,scene,reset,obstacles,resum
     sync();
   };
   function cleanFallen() {
+    resumedAtTree=false;
     game.cleanFallenWood();
     $('cleanup-choice').hidden=true;
     status('У костра и поленницы','Можно вернуться к пню и продолжить разделку.');
@@ -555,6 +557,7 @@ export function engineeringBench({game,camera,canvas,scene,reset,obstacles,resum
     $('cleanup-choice').hidden=true;
     status('Дерево на земле','Продолжай самостоятельную разделку или убери его позже.');
     resumeAtTree();
+    resumedAtTree=true;
   };
   $('new').onclick=()=>{seat(station,row,side,false);$('message').textContent='Новая плоскость. Предыдущий пропил сохранён.';};
   $('previous').onclick=()=>{
@@ -579,7 +582,7 @@ export function engineeringBench({game,camera,canvas,scene,reset,obstacles,resum
   addEventListener('keyup',e=>{if(owner===e.code){stop();sync();}});
   addEventListener('blur',stop); document.addEventListener('visibilitychange',()=>{if(document.hidden)stop();});
   function start() {
-    arrows.hide();tree=state().trees[0]; phase='survey'; history.clear(); point=orbit=null; bodyMask=null;leftAt=null;
+    arrows.hide();tree=state().trees[0]; phase='survey'; history.clear(); point=orbit=null; bodyMask=null;leftAt=null;resumedAtTree=false;
     $('cleanup-choice').hidden=true;
     shadow.update(tree);
     game.enter({x:tree.base.x,z:tree.base.z+4.4},0,document.body.classList.contains('touch'),false);
@@ -592,7 +595,7 @@ export function engineeringBench({game,camera,canvas,scene,reset,obstacles,resum
     $('message').textContent='Сбрось стенд, чтобы повторить опыт.';if(forecast) read(true);
   }
   function landed() {
-    tree=state().trees[0]; phase='survey'; look=point=orbit=null; bodyMask=null;leftAt=null;
+    tree=state().trees[0]; phase='survey'; look=point=orbit=null; bodyMask=null;leftAt=null;resumedAtTree=false;
     sector.group.visible=true; shadow.update(tree); arrows.hide();
     $('cleanup-choice').hidden=!game.hasFallenWood();
     status('Дерево на земле','Выбери уборку или продолжай самостоятельную разделку.');
@@ -628,6 +631,7 @@ export function engineeringBench({game,camera,canvas,scene,reset,obstacles,resum
   function tick(dt) {
     shadow.update(tree);
     const {player}=state();
+    if(resumedAtTree) {leftAt=player.pos.clone();leftKey=null;resumedAtTree=false;}
     if(phase==='survey' && !tree.done && !leftAt && Math.hypot(player.pos.x-tree.base.x,player.pos.z-tree.base.z)<1.76) approach();
     if(phase==='survey' && state().held!==2 && $('cleanup-choice').hidden) {
       if(leftAt && player.pos.distanceTo(leftAt)>1.8) leftAt=null;
@@ -646,7 +650,13 @@ export function engineeringBench({game,camera,canvas,scene,reset,obstacles,resum
         if(nearStump || nearBody) approach();
       }
     }
-    if(phase==='work'&&!state().saw) {leave('Участок отделился.');bodyMask=null;return;}
+    if(phase==='work'&&!state().saw) {
+      arrows.hide();stop();
+      leftAt=player.pos.clone();leftKey=null;
+      phase='survey';orbit=point=null;bodyMask=null;
+      status('Осмотр дерева','Подойди к дереву или нажми «Подойти к стволу»');
+      $('message').textContent='Участок отделился.';sync();return;
+    }
     if(phase==='work') {
       const stick=game.engineeringStick;
       const travel=Math.max(Math.abs(stick.side),Math.abs(stick.ahead));
