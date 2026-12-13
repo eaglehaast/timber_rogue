@@ -148,6 +148,8 @@ export class World {
   remove(body) {
     this.bodies.splice(this.bodies.indexOf(body), 1);
     this.grips = this.grips.filter((g) => g.body !== body);
+    body.settlingGroup?.delete(body);
+    body.settlingGroup = null;
   }
 
   fix(object, { solids = [], capsules = [] }) {
@@ -266,6 +268,17 @@ export class World {
       b.accel.lerp(_a.copy(b.velocity).sub(b.was.velocity).divideScalar(h), k);
       b.turnAccel.lerp(_a.copy(b.spin).sub(b.was.spin).divideScalar(h), k);
       settle(b, h);
+    }
+    // У одного пропила части фиксируются только вместе, когда каждая достигла штатного сна.
+    for (const b of awake) {
+      const group = b.settlingGroup;
+      if (!group || ![...group].every((member) => member.still > SLEEP_T)) continue;
+      for (const member of group) {
+        member.park();
+        member.fixedPose = true;
+        member.settlingGroup = null;
+      }
+      group.clear();
     }
   }
 }
@@ -662,6 +675,7 @@ function load(body, capsule, r, f) {
 // Сдвинуть и повернуть тело на шаг h; лежащее катится всё медленнее; долго почти неподвижное засыпает.
 function settle(b, h) {
   const position = b.onMove && b.position.clone(), quaternion = b.onMove && b.quaternion.clone();
+  const correction = b.lockOnSleep ? b.shove.velocity.length() + b.shove.spin.length() * b.reach : 0;
   b.position.addScaledVector(b.velocity, h).addScaledVector(b.shove.velocity, h);
   const w = _w.copy(b.spin).add(b.shove.spin);
   _q.set(w.x, w.y, w.z, 0).multiply(b.quaternion);
@@ -674,10 +688,11 @@ function settle(b, h) {
   if (b.touching) b.spin.multiplyScalar(Math.exp(-ROLL * h));
   b.place();
   if (b.onMove && (!b.position.equals(position) || !b.quaternion.equals(quaternion))) b.onMove();
-  b.still = b.velocity.length() + b.spin.length() * b.reach < SLEEP_V ? b.still + h : 0;
-  if (b.still > SLEEP_T) {
+  b.still = b.velocity.length() + b.spin.length() * b.reach + correction < SLEEP_V ? b.still + h : 0;
+  if (b.still > SLEEP_T && !b.settlingGroup) {
     b.asleep = true;
     b.velocity.set(0, 0, 0);
     b.spin.set(0, 0, 0);
+    if (b.lockOnSleep) b.fixedPose = true;
   }
 }

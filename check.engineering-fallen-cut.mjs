@@ -67,6 +67,10 @@ globalThis.fetch = async path => new Response(await readFile(new URL(path, impor
 
 const { attachGame } = await import('./src/main.js');
 const { engineeringBench, spatialNodes, chooseSpatialNeighbor } = await import('./src/engineering-bench.js');
+const { blocksPlayerWood } = await import('./src/player-wood.js');
+const { makeAxis } = await import('./src/axis.js');
+const { Limb } = await import('./src/limbs.js');
+const { Body } = await import('./src/bodies.js');
 const { pointAt, girth } = await import('./src/maple.js');
 const { VOXEL } = await import('./src/trunk.js');
 const scene = new THREE.Scene(), camera = new THREE.PerspectiveCamera();
@@ -96,7 +100,11 @@ assert.ok(tree.done);
 bench.landed();
 const body = tree.world.bodies.find(item => item.logs?.length && item.limbs?.length);
 assert.ok(body, 'падение создало общее тело комля и кроны');
+assert.ok(body.capsules.every(c => Math.min(c.A.y, c.B.y) - c.r > -0.1),
+  'форма оставшейся древесины не проникает глубоко в землю');
 body.quaternion.premultiply(new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(0, 0, 1), .22));
+body.place();
+body.position.y += Math.max(0, -Math.min(...body.capsules.map(c => Math.min(c.A.y, c.B.y) - c.r)));
 body.place();
 body.park();
 tree.root.updateWorldMatrix(true, true);
@@ -276,7 +284,7 @@ for (const node of branches.filter(n => n.station.axis === fork.station.axis)) {
     position.y=0;
     const eligible=withOldCut.filter(n=>Math.hypot(n.point.world.x-position.x,n.point.world.z-position.z)<1.76);
     const nearest=eligible.reduce((best,n)=>n.point.world.distanceToSquared(position)<best.point.world.distanceToSquared(position)?n:best);
-    if(nearest.station.axis===fork.station.axis && nearest.point.s===fork.point.s) {approach={position,node:nearest};break;}
+    if(nearest.station.axis===fork.station.axis) {approach={position,node:nearest};break;}
   }
   if(approach) break;
 }
@@ -285,6 +293,8 @@ game.setEngineeringPose(approach.position, 0, 0);
 bench.tick(.3);
 assert.ok(game.probe().saw?.limb === approach.node.station.limb,'автоматический подход выбрал ветвь');
 assert.ok(game.probe().saw.kerf.axis === fork.station.axis,'автоматический подход выбрал ось ветви');
+game.clearEngineeringCut();
+game.setEngineeringCut({...baseNode.point,tilt:0});
 game.press();
 for(let i=0;i<12;i++) game.tick(now+=20,.02);
 game.release();
@@ -314,6 +324,7 @@ assert.ok(pieceBranch.limb.parts.some(part=>part.axis.parent===fork.station.axis
   'ответвления сохранились на отделённой ветви');
 assert.ok(pieceBranch.limb.meshes[0].geometry.index.count>0);
 assert.ok(pieceBranch.limb.skin === oldLimb.skin,'кора и торцы сохранили материалы');
+assert.ok(pieceBranch.limb.kerfs.includes(oldCut.kerf), 'незавершённый пропил остался на отделённой ветви');
 crown(study.limbs(),1);
 const placements=Map.groupBy(sample.placements,p=>p.axis);
 for(const limb of [oldLimb,pieceBranch.limb]) {
@@ -325,6 +336,43 @@ for(const limb of [oldLimb,pieceBranch.limb]) {
 }
 assert.equal(falls,1,'разделение ветви не запускает валку или её камеру');
 assertPlayerCamera();
+const remaining = tree.world.bodies.find(item => item.limbs?.includes(oldLimb));
+assert.ok(remaining?.lockOnSleep && pieceBranch.lockOnSleep, 'затронутые тела запущены на оседание');
+const pieceStart=pieceBranch.position.clone();
+for (let i=0;i<1000 && (!remaining.asleep || !pieceBranch.asleep);i++) game.tick(now+=40,.04);
+assert.ok(remaining.asleep && remaining.fixedPose && pieceBranch.asleep && pieceBranch.fixedPose,
+  'оставшаяся древесина и отпил остановились и зафиксировались');
+assert.ok(pieceBranch.position.y < pieceStart.y - .1
+  && Math.min(...pieceBranch.capsules.map(c=>Math.min(c.A.y,c.B.y)-c.r))<.05,
+  'отделённая ветвь упала к земле');
+assert.ok(pieceBranch.limb.kerfs.includes(oldCut.kerf) && oldCut.kerf.mark.parent === pieceBranch.limb.group,
+  'незавершённый пропил следует за отделённой ветвью');
+assert.ok(spatialNodes(tree,game.engineeringAccessRange())
+  .some(node=>node.station.limb===pieceBranch.limb && node.point.s===oldS),
+  'точка незавершённого пропила следует за древесиной');
+const wood = remaining.playerWood.find(c=>c.a.distanceTo(c.b)>0.1);
+assert.ok(wood, 'у оставшейся древесины сохранена форма для игрока');
+const contact = wood.a.clone().lerp(wood.b, .5).applyQuaternion(remaining.quaternion)
+  .add(remaining.position).add(tree.root.position);
+const target = contact.clone().add(new THREE.Vector3(0,-.2,0));
+const from = target.clone().add(new THREE.Vector3(wood.r + .5,0,0));
+assert.ok(blocksPlayerWood([tree],from,target,.4,.1), 'столкновение игрока следует за осевшей древесиной');
+const restingPosition=remaining.position.clone(), restingRotation=remaining.quaternion.clone();
+for(let i=0;i<250;i++) game.tick(now+=40,.04);
+assert.ok(remaining.asleep && remaining.position.equals(restingPosition) && remaining.quaternion.equals(restingRotation),
+  'после остановки дерево не возобновляет вращение или дрожание');
+const supportNode=spatialNodes(tree,game.engineeringAccessRange()).find(node=>
+  node.station.body===remaining && node.station.axis?.level===1 && node.side===0);
+assert.ok(supportNode, 'найдена другая доступная ветвь');
+game.setEngineeringCut({...supportNode.point,tilt:0});
+game.press();
+for(let i=0;i<250 && game.probe().saw;i++) game.tick(now+=40,.04);
+game.release();
+assert.equal(game.probe().saw,null, 'следующая ветвь перепилена');
+const resettling=tree.world.bodies.find(item=>item.upper===remaining.upper);
+assert.ok(resettling && resettling!==remaining && resettling.lockOnSleep, 'следующий пропил заново запускает тело');
+for(let i=0;i<1000 && !resettling.asleep;i++) game.tick(now+=40,.04);
+assert.ok(resettling.asleep && resettling.fixedPose, 'повторное оседание завершилось');
 
 await game.regrow(() => 29 / 2 ** 32);
 bench.start();
@@ -345,8 +393,7 @@ for(const parent of whole.limbs) for(const child of whole.limbs) {
   if(!group) continue;
   for(let axis=child.parts[0].axis;axis.parent;axis=axis.parent) {
     const candidates=nestedNodes.filter(node=>node.station.body===whole && node.station.limb===parent
-      && node.station.axis===axis.parent && node.point.s<axis.attach
-      && axis.attach-node.point.s<.4).sort((a,b)=>b.point.s-a.point.s);
+      && node.station.axis===axis.parent && node.point.s<axis.attach).sort((a,b)=>b.point.s-a.point.s);
     if(candidates.length) {nested={parent,child,candidates};break;}
   }
   if(nested) break;
@@ -355,8 +402,8 @@ assert.ok(nested,'найдена действительно вложенная �
 const nestedSample=JSON.parse(gunzipSync(await readFile('assets/crown-study/samples/20-2.json.gz')));
 const nestedCrown=await groupedTreeCrown(nestedSample);
 nestedCrown(study.limbs(),0);
-const childPosition=nested.child.group.getWorldPosition(new THREE.Vector3());
-const childRotation=nested.child.group.getWorldQuaternion(new THREE.Quaternion());
+nextTree.root.updateWorldMatrix(true,true);
+const childFrame=nested.parent.group.matrixWorld.clone().invert().multiply(nested.child.group.matrixWorld);
 const nestedCut=nested.candidates[0];
 game.setEngineeringCut({...nestedCut.point,tilt:0});
 game.press();
@@ -365,9 +412,12 @@ game.release();
 assert.ok(game.probe().saw === null,'ствол перед вложенной ветвью перепилен');
 const carrying=nextTree.world.bodies.find(item=>item.limbs?.includes(nested.child));
 assert.ok(carrying && carrying!==whole,'вложенная ветвь перешла на отделённое тело');
-assert.ok(carrying.limbs.some(limb=>limb!==nested.child && limb.parts.some(part=>part.axis===nestedCut.station.axis)));
-assert.ok(nested.child.group.getWorldPosition(new THREE.Vector3()).distanceTo(childPosition)<1e-6);
-assert.ok(1-Math.abs(nested.child.group.getWorldQuaternion(new THREE.Quaternion()).dot(childRotation))<1e-8);
+const carrier=carrying.limbs.find(limb=>limb!==nested.child && limb.parts.some(part=>part.axis===nestedCut.station.axis));
+assert.ok(carrier);
+nextTree.root.updateWorldMatrix(true,true);
+const carriedFrame=carrier.group.matrixWorld.clone().invert().multiply(nested.child.group.matrixWorld);
+assert.ok(childFrame.elements.every((value,index)=>Math.abs(value-carriedFrame.elements[index])<1e-6),
+  'вложенная ветвь сохраняет положение относительно отделённой древесины');
 nestedCrown(study.limbs(),1);
 assert.ok(study.limbs().includes(nested.child),'художественная крона продолжает видеть вложенную ветвь');
 const nestedPlacements=Map.groupBy(nestedSample.placements,p=>p.axis);
@@ -379,6 +429,8 @@ assert.equal(nestedArt?.children[0]?.count,expectedNested.length);
 assert.ok(nestedArt.children[0].material.map===nestedCrown.fallLeavesTexture);
 assert.equal(falls,2,'повторного запуска валки при разделке не было');
 assertPlayerCamera();
+for(let i=0;i<1000 && nextTree.world.bodies.some(b=>b.settlingGroup);i++) game.tick(now+=40,.04);
+assert.ok(!nextTree.world.bodies.some(b=>b.settlingGroup), 'вложенные части закончили совместное оседание');
 
 const stumpNodes=spatialNodes(nextTree,game.engineeringAccessRange());
 let stumpPosition;
@@ -401,4 +453,56 @@ for(let i=0;i<12;i++) game.tick(now+=20,.02);
 game.release();
 assert.ok(nextTree.voxels.version>stumpVersion,'пень по-прежнему пилится');
 assert.equal(falls,2);
+
+await game.regrow(() => 27 / 2 ** 32);
+bench.start();
+const supportTree=game.probe().trees[0], v=(x,y,z)=>new THREE.Vector3(x,y,z);
+const testStem=makeAxis([v(0,0,0),v(0,2.6,0)],()=>.1,{});
+testStem.stem=0;
+function testBranch(s,length,up=false) {
+  const start=pointAt(testStem,s).p;
+  return makeAxis([start,start.clone().add(v(up?-length:length,up?0:-length*.6,0))],()=>.1,
+    {parent:testStem,attach:s,level:1});
+}
+const testLeft=testBranch(.3,.8), testRight=testBranch(2.3,.8),
+  testMiddle=testBranch(1.65,.6), testTop=testBranch(1.3,.3,true);
+const feet=[testLeft,testRight,testMiddle].flatMap(parent=>[-1,1].map(sign=>{
+  const s=parent.len-.01, start=pointAt(parent,s).p;
+  return makeAxis([start,start.clone().add(v(0,0,sign*.4))],()=>.08,{parent,attach:s,level:2});
+}));
+const testLimb=new Limb([testStem,testLeft,testRight,testMiddle,testTop,...feet].map(axis=>({axis,from:0,to:axis.len})),
+  [],{skin:supportTree.stems[0].crown.skin,cloud:v(0,0,0),zone:-100,legacyLeaves:false}).dress();
+const com=testLimb.weight.com, turn=new THREE.Quaternion().setFromAxisAngle(v(0,0,1),-Math.PI/2);
+const supportObject=new THREE.Group(), supportUpper=new THREE.Group();
+supportUpper.position.copy(com).negate();
+supportUpper.add(testLimb.group);supportObject.add(supportUpper);supportTree.root.add(supportObject);
+const supportBody=new Body(supportObject,{
+  mass:testLimb.weight.mass,inertia:testLimb.weight.inertia,
+  position:v(30,.9,0).add(com.clone().applyQuaternion(turn)),quaternion:turn,
+  capsules:testLimb.shape.map(c=>({a:c.a.clone().sub(com),b:c.b.clone().sub(com),r:c.r,src:{limb:testLimb,capsule:c}})),
+});
+Object.assign(supportBody,{upper:supportUpper,limbs:[testLimb],logs:[],fallBranch:true,fixedPose:true});
+supportTree.world.add(supportBody);supportBody.park();
+function cutTestBranch(axis) {
+  const before=testLimb.group.localToWorld(v(0,1.3,0)), point=pointAt(axis,.25), radial=point.n.clone();
+  game.setEngineeringCut({kind:'branch',limb:testLimb,axis,s:.25,
+    contact:point.p.clone().addScaledVector(radial,point.r),radial,tilt:0});
+  game.press();
+  for(let i=0;i<500 && game.probe().saw;i++) game.tick(now+=40,.04);
+  game.release();
+  assert.equal(game.probe().saw,null,'ветвь перепилена настоящей пилой');
+  const current=supportTree.world.bodies.find(b=>b.limbs?.includes(testLimb));
+  assert.ok(current?.lockOnSleep,'оставшаяся древесина запущена на оседание');
+  for(let i=0;i<1000 && !current.asleep;i++) game.tick(now+=40,.04);
+  assert.ok(current.asleep && current.fixedPose,'все части пропила остановились');
+  const after=testLimb.group.localToWorld(v(0,1.3,0));
+  return {distance:after.distanceTo(before),height:after.y};
+}
+const topResult=cutTestBranch(testTop);
+assert.ok(topResult.distance<.01,'удаление неопорной ветви не сдвигает устойчивое дерево');
+const rightResult=cutTestBranch(testRight);
+assert.ok(rightResult.height<topResult.height-.05,'после первого опорного пропила дерево осело');
+const middleResult=cutTestBranch(testMiddle);
+assert.ok(middleResult.height<rightResult.height-.05,'после второго опорного пропила дерево осело ниже');
+assert.equal(falls,2,'последовательная разделка не запускает повторную валку');
 console.log('Наклонённый комель и крупная ветвь: подход, развилка, возобновление, разделение и листва проверены.');

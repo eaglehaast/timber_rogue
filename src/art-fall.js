@@ -183,7 +183,7 @@ function contactStillHeld(plan, moving, support) {
 
 // Сук вращается вокруг середины своей древесины. Его конечную позу с опорой на землю
 // вычисляем один раз. Между ударом и покоем только короткая дуга, без физического тела.
-function throwBranch(limb, tree, direction, index, floor, rnd) {
+function throwBranch(limb, tree, direction, index, floor, rnd, engineering) {
   const group = new THREE.Group();
   tree.root.add(group);
   const at = limb.group.localToWorld(limb.weight.com.clone());
@@ -200,7 +200,7 @@ function throwBranch(limb, tree, direction, index, floor, rnd) {
   const endQ = new THREE.Quaternion().setFromUnitVectors(along, flat).multiply(startQ);
   const v = new THREE.Vector3();
   end.y = -Infinity;
-  for (const c of coarseCapsules(limb)) for (const point of [c.a, c.b]) {
+  for (const c of engineering ? limb.shape : coarseCapsules(limb)) for (const point of [c.a, c.b]) {
     v.copy(point).sub(limb.weight.com).applyQuaternion(endQ);
     end.y = Math.max(end.y, floor(tree.base.x + end.x + v.x, tree.base.z + end.z + v.z) - tree.base.y + c.r - v.y);
   }
@@ -217,7 +217,7 @@ function throwBranch(limb, tree, direction, index, floor, rnd) {
   };
 }
 
-export function animateFall(tree, fall, { floor, query, supports, supportVersion, frame, moved, held, released, hit, effects, park }) {
+export function animateFall(tree, fall, { floor, query, supports, supportVersion, frame, moved, held, released, hit, effects, park, engineering }) {
   const pivot = fall.pivot, origin = pivot.getWorldPosition(new THREE.Vector3()), direction = fall.u;
   const plan = planFall(origin, direction, tree.voxels.radius, trunkChains(tree, fall), floor, query, tree.root);
   const rnd = generator(tree.seed ^ 1871);
@@ -250,7 +250,7 @@ export function animateFall(tree, fall, { floor, query, supports, supportVersion
     for (const { stem, low } of branches) {
       stem.lows.splice(stem.lows.indexOf(low), 1);
       delete low.limb.stem;
-      thrown.push(throwBranch(low.limb, tree, direction, thrown.length, floor, rnd));
+      thrown.push(throwBranch(low.limb, tree, direction, thrown.length, floor, rnd, engineering));
     }
     plan.hit?.obstacle?.onHit?.(point.clone());
     hit(thrown.length);
