@@ -13,6 +13,7 @@ export function mobileSaw(stand, {begin, release, withdraw}) {
   stand.insertAdjacentHTML('beforeend', `
     <div class="ms-top">
       <div class="ms-strength">Прочность <strong>—</strong><div><i></i></div></div>
+      <div class="ms-lengths" hidden></div>
       <div class="ms-angle" aria-label="Угол пропила">
         <svg viewBox="0 0 42 40" aria-hidden="true">
           <path d="M15 35V4" stroke="#718378" stroke-dasharray="2 2"/>
@@ -88,7 +89,12 @@ export function mobileSaw(stand, {begin, release, withdraw}) {
       map.setAttribute('aria-expanded','false');
       if(!open){slider.value='0';bias();}
     },
-    read(strength,angle,warning){
+    read(strength,angle,warning,lengths,fallen){
+      el('strength').hidden=fallen;
+      el('map').hidden=fallen;
+      el('lengths').hidden=!lengths;
+      if(lengths) el('lengths').textContent=lengths.map((fragment,index)=>
+        `${index ? 'К вершине' : 'К комлю'}: ${fragment.cm} см · ${fragment.fitsPile ? 'в поленницу' : fragment.needsCutting ? 'разделать' : 'не подходит'}`).join(' / ');
       el('strength strong').textContent=strength?Math.round(strength.percent)+'%':'—';
       el('strength i').style.width=(strength?.percent??0)+'%';
       el('angle strong').textContent=angle;
