@@ -1,4 +1,6 @@
 import * as THREE from 'three';
+import { mobileSaw } from './mobile-saw.js';
+import { markFallArea } from './mobile-sector.js';
 import { ENGINEERING_RING_STEP, ringHeights, pointAzimuth, trunkSurfacePoint } from './engineering-geometry.js';
 import { pointKeys, stepAngle } from './engineering-input.js';
 import { pointAt, girth } from './maple.js';
@@ -438,14 +440,36 @@ export function engineeringBench({game,camera,canvas,scene,reset,obstacles,resum
   const grid=makeGrid(), sector=makeSector(), shadow=engineeringMassShadow(scene), arrows=makeGapArrows(camera,$('gap-labels')), history=new Map(), drawing=$('drawing'), plan=$('plan');
   scene.add(grid.group,sector.group);
   const stand=document.getElementById('engineering-stand');
+  const mobile = new URLSearchParams(location.search).get('ui')==='mobile'
+    ? mobileSaw(stand,{begin,release:stop,withdraw:closeMobile}) : null;
+  let cutting=false;
+  const hazard = mobile && markFallArea(sector.group,obstacles);
+  function openMobile() {
+    if(phase!=='work'||!state().saw||cutting)return;
+    cutting=true;
+    mobile.show(true);
+    game.setEngineeringControl(mobile.control);
+    sync(); read(true);
+  }
+  function closeMobile() {
+    if(!cutting)return;
+    stop();
+    cutting=false;
+    game.setEngineeringControl(null);
+    mobile.show(false);
+    if(phase==='work'){sync();read(true);}
+  }
   let tree, envelope, bodyMask, station, row, side, point, tilt=0;
   let phase='survey', orbit=null, owner=null, look=null, clock=0, previousDrawing='', forecast, leftAt=null, leftKey=null;
   let stickDirection='', repeatIn=0, approachIn=0, resumedAtTree=false;
   const state=()=>game.probe();
   const key=()=>pointKey(station,row,side,point);
   const nodes=()=>spatialNodes(tree,game.engineeringAccessRange());
-  function status(title,hint='') { $('status').textContent=title; $('hint').textContent=hint; }
-  function stop() { if(owner!==null) game.release(); owner=null; $('saw').classList.remove('pressed'); }
+  function status(title,hint='') {
+    $('status').textContent=title;
+    $('hint').textContent=mobile && phase==='work'?'Выбери точку и угол, затем нажми «К пилению».':hint;
+  }
+  function stop() { if(cutting)mobile.stop(); if(owner!==null) game.release(); owner=null; $('saw').classList.remove('pressed'); }
   function storeCut() {
     const saw=state().saw;
     if(!saw?.depth) return;
@@ -455,7 +479,8 @@ export function engineeringBench({game,camera,canvas,scene,reset,obstacles,resum
   function sync() {
     const working=phase==='work', saw=state().saw;
     stand.dataset.phase=phase;
-    grid.group.visible=working;
+    if(!working)closeMobile();
+    grid.group.visible=working&&!cutting;
     updateCleanupVisibility($('cleanup-all'), game.hasFallenWood);
     $('back').hidden=$('work').hidden=$('adjust').hidden=$('section').hidden=!working;
     $('survey').hidden=phase!=='survey';
@@ -528,7 +553,7 @@ export function engineeringBench({game,camera,canvas,scene,reset,obstacles,resum
     $('message').textContent=message;sync();
   }
   function step(direction) {
-    if(phase!=='work'||owner!==null)return;
+    if(cutting||phase!=='work'||owner!==null)return;
     if(station.kind==='branch') station.limb.group.updateWorldMatrix(true,false);
     const current={station,row,side,point:contact(tree,station,row,side)};
     point=current.point;
@@ -537,7 +562,7 @@ export function engineeringBench({game,camera,canvas,scene,reset,obstacles,resum
     if(next) seat(next.station,next.row,next.side);
   }
   function angle(direction) {
-    if(phase!=='work'||owner!==null)return;
+    if(cutting||phase!=='work'||owner!==null)return;
     const desired=stepAngle(tilt,direction);
     tilt+=game.tiltEngineeringCut(desired-tilt);
     $('message').textContent=Math.abs(desired-tilt)>.05?'Шину держат стенки пропила. Для другой плоскости начни новый пропил.':'';
@@ -557,7 +582,11 @@ export function engineeringBench({game,camera,canvas,scene,reset,obstacles,resum
       if(e.pointerId===owner) {stop();sync();}
     });
   }
-  bindSaw(canvas);bindSaw($('saw'));
+  if(mobile){
+    stand.classList.add('ms-enabled');
+    $('saw').textContent='К пилению →';
+    $('saw').onclick=openMobile;
+  } else {bindSaw(canvas);bindSaw($('saw'));}
   canvas.addEventListener('pointerdown',e=>{
     if(phase!=='survey'||e.button!==0 || look) return;
     look={id:e.pointerId,x:e.clientX,y:e.clientY};canvas.setPointerCapture(e.pointerId);
@@ -615,6 +644,12 @@ export function engineeringBench({game,camera,canvas,scene,reset,obstacles,resum
   };
   addEventListener('keydown',e=>{
     if(phase!=='work'||e.altKey||e.ctrlKey||e.metaKey||e.target.matches('select,input,textarea'))return;
+    if(mobile && e.code==='Escape' && cutting){closeMobile();e.preventDefault();return;}
+    if(mobile && (e.code==='Space'||e.code==='Enter')){
+      if(e.target.matches('button'))return;
+      if(!cutting)openMobile();
+      e.preventDefault();return;
+    }
     if(pointKeys[e.code]) step(pointKeys[e.code]);
     else if(e.code==='KeyQ'||e.code==='KeyE') angle(e.code==='KeyQ'?-1:1);
     else if(e.code==='Escape')leave();
@@ -653,7 +688,13 @@ export function engineeringBench({game,camera,canvas,scene,reset,obstacles,resum
     const reach=Math.max(.1,envelope.height-(tree.voxels.cutHigh>=0 ? (tree.voxels.middle+.5)*.01 : station?.kind==='branch'?0:point?.y??0));
     forecast={dir:direction,reach,half:Math.atan2(envelope.spread,reach)};
     if(phase!=='done')sector.update(tree,forecast);
-    paintDrawing(plan,g=>drawPlan(g,tree,envelope,forecast,player,obstacles,trees));
+    const standingCut=cutting && station.kind==='trunk' && Boolean(tree.standing & (1<<station.stemIndex));
+    if(cutting && !standingCut){
+      sector.group.visible=false;
+      forecast.dir=V();
+    }
+    hazard?.(standingCut,tree,forecast);
+    paintDrawing(cutting?mobile.plan:plan,g=>drawPlan(g,tree,envelope,forecast,player,obstacles,trees,cutting),cutting);
     const section=phase==='work'&&saw;
     $('value-a').textContent=Math.round(tree.mass)+' кг';
     const strength=remainingStrength(tree.lean,tree.sec), strengthValue=$('strength');
@@ -661,6 +702,11 @@ export function engineeringBench({game,camera,canvas,scene,reset,obstacles,resum
     if(!strengthValue.hidden) {
       $('value-b').textContent=decimal(strength.percent)+'%';
       strengthValue.dataset.color=strength.color;
+    }
+    if(cutting) {
+      mobile.read(strength,signed(tilt),saw?.pinched?'Шина зажата':saw?.blocked?'Корпус упёрся':
+        saw?.narrow || saw?.branchStopped || (!saw?.kerf && tree.squeeze)?'Щель сжимается':'');
+      return;
     }
     const stamp=section?[key(),tree.voxels.version,saw.kerf?.left,saw.depth,tilt].join('|'):'';
     if(section && (force || stamp!==previousDrawing)) paintDrawing(drawing,g=>drawSection(g,tree,point,saw));
@@ -712,7 +758,7 @@ export function engineeringBench({game,camera,canvas,scene,reset,obstacles,resum
     }
     if(phase==='work') {
       const stick=game.engineeringStick;
-      const travel=Math.max(Math.abs(stick.side),Math.abs(stick.ahead));
+      const travel=cutting?0:Math.max(Math.abs(stick.side),Math.abs(stick.ahead));
       if(travel<.35) stickDirection='';
       if(travel>.55 && stickDirection!=='enter') {
         const direction=Math.abs(stick.side)>Math.abs(stick.ahead)?(stick.side>0?'right':'left'):(stick.ahead>0?'up':'down');
