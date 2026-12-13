@@ -441,23 +441,14 @@ export function engineeringBench({game,camera,canvas,scene,reset,obstacles,resum
   scene.add(grid.group,sector.group);
   const stand=document.getElementById('engineering-stand');
   const mobile = new URLSearchParams(location.search).get('ui')==='mobile'
-    ? mobileSaw(stand,{begin,release:stop,withdraw:closeMobile}) : null;
+    ? mobileSaw(stand,{begin,release:()=>{stop();sync();},withdraw:()=>leave(),changeTilt}) : null;
   let cutting=false;
   const hazard = mobile && markFallArea(sector.group,obstacles);
-  function openMobile() {
-    if(phase!=='work'||!state().saw||cutting)return;
-    cutting=true;
-    mobile.show(true);
-    game.setEngineeringControl(mobile.control);
-    sync(); read(true);
-  }
-  function closeMobile() {
-    if(!cutting)return;
-    stop();
-    cutting=false;
-    game.setEngineeringControl(null);
-    mobile.show(false);
-    if(phase==='work'){sync();read(true);}
+  let preferredTilt=0, drag=null, available=[], spots=[];
+  const dots=mobile && document.createElement('canvas');
+  if(mobile){
+    dots.className='ms-points';
+    stand.querySelector('.eng-view').prepend(dots);
   }
   let tree, envelope, bodyMask, station, row, side, point, tilt=0;
   let phase='survey', orbit=null, owner=null, look=null, clock=0, previousDrawing='', forecast, leftAt=null, leftKey=null;
@@ -467,9 +458,14 @@ export function engineeringBench({game,camera,canvas,scene,reset,obstacles,resum
   const nodes=()=>spatialNodes(tree,game.engineeringAccessRange());
   function status(title,hint='') {
     $('status').textContent=title;
-    $('hint').textContent=mobile && phase==='work'?'Выбери точку и угол, затем нажми «К пилению».':hint;
+    $('hint').textContent=hint;
   }
-  function stop() { if(cutting)mobile.stop(); if(owner!==null) game.release(); owner=null; $('saw').classList.remove('pressed'); }
+  function stop() {
+    if(cutting)mobile.stop();
+    if(owner!==null)game.release();
+    owner=null;
+    $('saw').classList.remove('pressed');
+  }
   function storeCut() {
     const saw=state().saw;
     if(!saw?.depth) return;
@@ -479,7 +475,13 @@ export function engineeringBench({game,camera,canvas,scene,reset,obstacles,resum
   function sync() {
     const working=phase==='work', saw=state().saw;
     stand.dataset.phase=phase;
-    if(!working)closeMobile();
+    if(mobile && cutting!==working){
+      cutting=working;
+      mobile.show(working);
+      game.setEngineeringControl(working?mobile.control:null);
+      if(!working){drag=mobile.control.preview=null;available=[];spots=[];dots.hidden=true;}
+    }
+    if(cutting)mobile.tilt(tilt,Boolean(saw?.depth || owner!==null || drag));
     grid.group.visible=working&&!cutting;
     updateCleanupVisibility($('cleanup-all'), game.hasFallenWood);
     $('back').hidden=$('work').hidden=$('adjust').hidden=$('section').hidden=!working;
@@ -508,9 +510,11 @@ export function engineeringBench({game,camera,canvas,scene,reset,obstacles,resum
     if(s.kind==='branch') s.limb.group.updateWorldMatrix(true,false);
     station=s; row=r; side=index; point=contact(tree,s,r,index);
     const saved=useSaved && history.get(key())?.at(-1);
-    tilt=saved?.tilt??tilt;
+    tilt=saved?.tilt??(mobile?preferredTilt:tilt);
     game.setEngineeringCut({...point,tilt,resume:saved?.saw});
-    phase='work'; grid.draw(tree,s,r,index);
+    phase='work';
+    if(mobile)available=nodes().map(n=>({...n,id:pointKey(n.station,n.row,n.side,n.point)}));
+    else grid.draw(tree,s,r,index);
     $('message').textContent=''; startOrbit(); sync(); previousDrawing='';
   }
   function approach() {
@@ -553,7 +557,7 @@ export function engineeringBench({game,camera,canvas,scene,reset,obstacles,resum
     $('message').textContent=message;sync();
   }
   function step(direction) {
-    if(cutting||phase!=='work'||owner!==null)return;
+    if(phase!=='work'||owner!==null)return;
     if(station.kind==='branch') station.limb.group.updateWorldMatrix(true,false);
     const current={station,row,side,point:contact(tree,station,row,side)};
     point=current.point;
@@ -561,17 +565,29 @@ export function engineeringBench({game,camera,canvas,scene,reset,obstacles,resum
     const next=chooseSpatialNeighbor(current,spatialNodes(tree,access),direction,camera,access.reach);
     if(next) seat(next.station,next.row,next.side);
   }
+  function changeTilt(value){
+    if(!cutting || drag || owner!==null || state().saw?.depth)return;
+    preferredTilt=tilt=value;
+    game.setEngineeringCut({...point,tilt});
+    sync();
+  }
   function angle(direction) {
-    if(cutting||phase!=='work'||owner!==null)return;
+    if(drag||phase!=='work'||owner!==null)return;
+    if(cutting)return changeTilt(THREE.MathUtils.clamp(tilt+45*direction,-45,45));
     const desired=stepAngle(tilt,direction);
     tilt+=game.tiltEngineeringCut(desired-tilt);
     $('message').textContent=Math.abs(desired-tilt)>.05?'Шину держат стенки пропила. Для другой плоскости начни новый пропил.':'';
     sync(); previousDrawing='';
   }
   function begin(id) {
-    if(phase!=='work'||owner!==null||!state().saw)return;
+    if(drag||phase!=='work'||owner!==null||!state().saw)return false;
     owner=id; $('saw').classList.add('pressed');
+    if(cutting){
+      if(typeof id==='string')mobile.control.feed=.2;
+      mobile.tilt(tilt,true);
+    }
     if(orbit.t===1) game.press();
+    return true;
   }
   function bindSaw(el) {
     el.addEventListener('pointerdown',e=>{
@@ -582,11 +598,103 @@ export function engineeringBench({game,camera,canvas,scene,reset,obstacles,resum
       if(e.pointerId===owner) {stop();sync();}
     });
   }
+  function paintPoints(saw){
+    const w=canvas.clientWidth,h=canvas.clientHeight,dpr=Math.min(2,window.devicePixelRatio);
+    dots.hidden=false;
+    if(dots.width!==Math.round(w*dpr)||dots.height!==Math.round(h*dpr)){
+      dots.width=Math.round(w*dpr);dots.height=Math.round(h*dpr);
+    }
+    const g=dots.getContext('2d');
+    g.setTransform(dpr,0,0,dpr,0,0);g.clearRect(0,0,w,h);
+    spots=[];
+    const selected=drag?.target??{station,row,side,point};
+    const current=key(), reach=game.engineeringAccessRange().reach;
+    if(owner===null)for(const node of available){
+      const p=node.point, pos=p.world.clone();
+      if(node.station.body && node.station.body!==station.body)continue;
+      if(p.kind==='trunk'){
+        const facing=(camera.position.x-pos.x)*Math.cos(p.azimuth)+(camera.position.z-pos.z)*Math.sin(p.azimuth);
+        if(facing<=0)continue;
+      }else{
+        (p.limb??p.log).group.localToWorld(pos.copy(p.contact));
+        if(pos.distanceTo(camera.position)>reach)continue;
+      }
+      const saved=history.has(node.id)||(node.id===current&&saw.depth>0);
+      if(!saved && Math.abs(pos.y-selected.point.world.y)>.46)continue;
+      pos.project(camera);
+      if(Math.max(Math.abs(pos.x),Math.abs(pos.y),Math.abs(pos.z))>1)continue;
+      const x=(1+pos.x)*w/2,y=(1-pos.y)*h/2;
+      const chosen=sameStation(node,selected)&&node.row===selected.row&&node.side===selected.side;
+      spots.push({x,y,node});
+      g.beginPath();g.arc(x,y,chosen?8:saved?5:3,0,Math.PI*2);
+      g.fillStyle=saved?'#d2783a':chosen?'#31423c':'#fff3cc';g.fill();
+      g.strokeStyle=chosen||saved?'#fff5ce':'#463625';g.lineWidth=chosen?2:1.2;g.stroke();
+      if(chosen){g.fillStyle='#ffcb70';g.fillRect(x-2,y-2,4,4);}
+    }
+    if(mobile.control.bias && !drag && orbit.t===1){
+      const end=game.engineeringBarEnd(mobile.control.bias).project(camera);
+      const x=(1+end.x)*w/2,y=(1-end.y)*h/2;
+      g.beginPath();g.moveTo(x-6,y-15);g.lineTo(x+6,y-15);g.lineTo(x,y-5);g.closePath();
+      g.fillStyle='#b14820';g.strokeStyle='#ffefc8';g.lineWidth=1.5;g.fill();g.stroke();
+    }
+  }
+  function moveDrag(e){
+    if(drag?.id!==e.pointerId)return;
+    const dx=e.clientX-drag.x,dy=e.clientY-drag.y;
+    if(!drag.view && Math.hypot(dx,dy)<5)return;
+    if(station.kind!=='trunk'){
+      drag.moved=true;
+      if(Math.max(Math.abs(dx),Math.abs(dy))<42)return;
+      step(Math.abs(dx)>Math.abs(dy)?(dx>0?'right':'left'):(dy>0?'down':'up'));
+      drag.x=e.clientX;drag.y=e.clientY;
+      return;
+    }
+    // Во время жеста двигаются только камера и модель. Меняем пропил единожды при отпускании.
+    const a=point.azimuth+dx*pointAzimuth(1)/Math.max(58,canvas.clientWidth*.185);
+    const level=THREE.MathUtils.clamp(row-dy*9/canvas.clientHeight,station.rows[0],station.rows.at(-1));
+    let best=Infinity;
+    for(const node of available){
+      if(!sameStation({station},node))continue;
+      const diff=node.point.azimuth-a;
+      const score=(node.row-level)**2+(Math.atan2(Math.sin(diff),Math.cos(diff))/pointAzimuth(1))**2;
+      if(score<best){best=score;drag.target=node;}
+    }
+    if(!drag.target)return;
+    const y=heights[0]+level*ENGINEERING_RING_STEP;
+    const p=trunkSurfacePoint(tree.shape.stems[station.stemIndex],y,a);
+    const center=V(p.x,p.y,p.z).add(tree.base);
+    drag.view={...orbit,center,angle:a,delta:0,t:1};
+    mobile.control.preview={stemIndex:station.stemIndex,y,azimuth:a,tilt:preferredTilt};
+  }
+  function endDrag(e){
+    if(drag?.id!==e.pointerId)return;
+    const current=drag;
+    drag=mobile.control.preview=null;
+    let hit=null;
+    if(e.type==='pointerup'){
+      if(current.view)hit=current.target;
+      else if(!current.moved){
+        const rect=canvas.getBoundingClientRect();
+        let best=24;
+        for(const spot of spots){
+          const d=Math.hypot(spot.x+rect.left-e.clientX,spot.y+rect.top-e.clientY);
+          if(d<best){best=d;hit=spot.node;}
+        }
+      }
+    }
+    if(hit && hit.id!==key())seat(hit.station,hit.row,hit.side);
+    else {if(current.view)startOrbit();sync();}
+  }
   if(mobile){
-    stand.classList.add('ms-enabled');
-    $('saw').textContent='К пилению →';
-    $('saw').onclick=openMobile;
-  } else {bindSaw(canvas);bindSaw($('saw'));}
+    canvas.addEventListener('pointermove',moveDrag);
+    for(const event of ['pointerup','pointercancel','lostpointercapture'])canvas.addEventListener(event,endDrag);
+    canvas.addEventListener('pointerdown',e=>{
+      if(!cutting||owner!==null||drag||e.button!==0||orbit.t<1)return;
+      e.preventDefault();canvas.setPointerCapture(e.pointerId);
+      drag={id:e.pointerId,x:e.clientX,y:e.clientY};
+      mobile.tilt(tilt,true);
+    });
+  }else {bindSaw(canvas);bindSaw($('saw'));}
   canvas.addEventListener('pointerdown',e=>{
     if(phase!=='survey'||e.button!==0 || look) return;
     look={id:e.pointerId,x:e.clientX,y:e.clientY};canvas.setPointerCapture(e.pointerId);
@@ -643,13 +751,7 @@ export function engineeringBench({game,camera,canvas,scene,reset,obstacles,resum
     try {await reset();start();} finally {$('reset').disabled=false;}
   };
   addEventListener('keydown',e=>{
-    if(phase!=='work'||e.altKey||e.ctrlKey||e.metaKey||e.target.matches('select,input,textarea'))return;
-    if(mobile && e.code==='Escape' && cutting){closeMobile();e.preventDefault();return;}
-    if(mobile && (e.code==='Space'||e.code==='Enter')){
-      if(e.target.matches('button'))return;
-      if(!cutting)openMobile();
-      e.preventDefault();return;
-    }
+    if(drag||phase!=='work'||e.altKey||e.ctrlKey||e.metaKey||e.target.matches('select,input,textarea'))return;
     if(pointKeys[e.code]) step(pointKeys[e.code]);
     else if(e.code==='KeyQ'||e.code==='KeyE') angle(e.code==='KeyQ'?-1:1);
     else if(e.code==='Escape')leave();
@@ -658,7 +760,13 @@ export function engineeringBench({game,camera,canvas,scene,reset,obstacles,resum
     e.preventDefault();
   });
   addEventListener('keyup',e=>{if(owner===e.code){stop();sync();}});
-  addEventListener('blur',stop); document.addEventListener('visibilitychange',()=>{if(document.hidden)stop();});
+  function cancelInput(){
+    if(!cutting){stop();return;}
+    if(drag)endDrag({pointerId:drag.id});
+    stop();sync();
+  }
+  addEventListener('blur',cancelInput);
+  document.addEventListener('visibilitychange',()=>{if(document.hidden)cancelInput();});
   function start() {
     arrows.hide();tree=state().trees[0]; phase='survey'; history.clear(); point=orbit=null; bodyMask=null;leftAt=null;resumedAtTree=false;
     $('cleanup-choice').hidden=true;
@@ -704,7 +812,7 @@ export function engineeringBench({game,camera,canvas,scene,reset,obstacles,resum
       strengthValue.dataset.color=strength.color;
     }
     if(cutting) {
-      mobile.read(strength,signed(tilt),saw?.pinched?'Шина зажата':saw?.blocked?'Корпус упёрся':
+      mobile.read(strength,Math.round(THREE.MathUtils.radToDeg(tree.lean?.tilt??0))+'°',saw?.pinched?'Шина зажата':saw?.blocked?'Корпус упёрся':
         saw?.narrow || saw?.branchStopped || (!saw?.kerf && tree.squeeze)?'Щель сжимается':'');
       return;
     }
@@ -767,8 +875,8 @@ export function engineeringBench({game,camera,canvas,scene,reset,obstacles,resum
           step(direction);repeatIn=direction===stickDirection?.34:.5;stickDirection=direction;
         }
       }
-      const o=orbit, old=o.t;
-      o.t=Math.min(1,o.t+dt/(o.distance>2.3?.85:.46));
+      const o=drag?.view??orbit, old=o.t;
+      o.t=Math.min(1,o.t+dt/(o.distance>2.3?.85:cutting?.18:.46));
       const k=THREE.MathUtils.smoothstep(o.t,0,1), a=o.angle+o.delta*k;
       if(station.kind==='branch' || station.kind==='log')
         o.center.copy((station.limb??station.log).group.localToWorld(point.contact.clone()));
@@ -781,8 +889,9 @@ export function engineeringBench({game,camera,canvas,scene,reset,obstacles,resum
     }
     camera.updateMatrixWorld();
     const {saw}=state(), bar=game.engineeringBar(), show=showGapArrows(phase,saw);
-    const samples=show?gapSides(tree,saw,bar.length,bar.width):[];
-    arrows.update(tree,saw,samples,show,dt);
+    if(cutting)paintPoints(saw);
+    const samples=show&&!drag?gapSides(tree,saw,bar.length,bar.width):[];
+    arrows.update(tree,saw,samples,show&&!drag,dt);
     clock+=dt;if(clock>=.1) {clock=0;read();updateCleanupVisibility($('cleanup-all'), game.hasFallenWood);}
   }
   return {start,finish,landed,tick};

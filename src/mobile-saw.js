@@ -9,11 +9,11 @@ export function pressureTurn(current, side, step, length, voxel) {
   return Math.max(-max, Math.min(max, side * Math.PI * 7 / 180 - current));
 }
 
-export function mobileSaw(stand, {begin, release, withdraw}) {
+export function mobileSaw(stand, {begin, release, withdraw, changeTilt}) {
   stand.insertAdjacentHTML('beforeend', `
     <div class="ms-top">
       <div class="ms-strength">Прочность <strong>—</strong><div><i></i></div></div>
-      <div class="ms-angle" aria-label="Угол пропила">
+      <div class="ms-angle" aria-label="Наклон дерева">
         <svg viewBox="0 0 42 40" aria-hidden="true">
           <path d="M15 35V4" stroke="#718378" stroke-dasharray="2 2"/>
           <path d="M15 10Q20 9 25 12" stroke="#a04528" stroke-width="1.7" fill="none"/>
@@ -25,10 +25,11 @@ export function mobileSaw(stand, {begin, release, withdraw}) {
       </div>
       <button class="ms-map" aria-label="Увеличить или уменьшить карту" aria-expanded="false"><canvas width="480" height="360"></canvas></button>
     </div>
+    <button class="ms-out"><svg width="24" height="24" viewBox="0 0 32 32" fill="none" stroke="currentColor" stroke-width="2"><path d="M17 4H28V28H17M21 16H3L10 9M3 16L10 23"/></svg>Отойти</button>
     <div class="ms-controls">
+      <label class="ms-pitch">Наклон<input type="range" min="-45" max="45" step="45" value="0"><b>0°</b></label>
       <div class="ms-left">
         <output role="status"></output>
-        <button class="ms-out">Вынуть пилу</button>
         <label for="ms-bias">Нажим по шине</label>
         <div class="ms-track"><div><i>↔</i></div>
           <input type="range" id="ms-bias" min="-1" max="1" step="1" value="0">
@@ -42,6 +43,8 @@ export function mobileSaw(stand, {begin, release, withdraw}) {
     </div>`);
   const el = selector => stand.querySelector('.ms-'+selector);
   const map=el('map'), trigger=el('trigger'), gauge=el('right output'), slider=el('track input');
+  const pitch=el('pitch input');
+  pitch.oninput=()=>changeTilt(pitch.valueAsNumber);
   let startY, pointer=null;
   const control={feed:0, bias:0, pressureTurn};
   function showFeed(value) {
@@ -66,11 +69,11 @@ export function mobileSaw(stand, {begin, release, withdraw}) {
   trigger.onpointerdown=e=>{
     if(e.button!==0 || pointer!==null)return;
     e.preventDefault();
+    if(!begin(e.pointerId))return;
     trigger.setPointerCapture(e.pointerId);
     startY=e.clientY;
     pointer=e.pointerId;
     showFeed(20);
-    begin(pointer);
   };
   trigger.onpointermove=e=>{
     if(pointer!==e.pointerId)return;
@@ -87,6 +90,12 @@ export function mobileSaw(stand, {begin, release, withdraw}) {
       document.body.classList.toggle('mobile-cut',open);
       map.setAttribute('aria-expanded','false');
       if(!open){slider.value='0';bias();}
+    },
+    tilt(value,locked){
+      pitch.value=String(value);
+      pitch.disabled=locked;
+      el('pitch b').textContent=(value>0?'+':'')+value+'°';
+      el('track').dataset.tilt=value;
     },
     read(strength,angle,warning){
       el('strength strong').textContent=strength?Math.round(strength.percent)+'%':'—';

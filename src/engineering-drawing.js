@@ -92,7 +92,12 @@ export function drawPlan(g, tree, envelope, forecast, player, obstacles, trees, 
     g.restore();
   }
   g.fillStyle=ink; g.beginPath(); g.arc(x,y,Math.max(3,tree.shape.radius*scale),0,TAU); g.fill();
-  if(compact)return;
+  if(compact){
+    const a=Math.atan2(player.pos.z-tree.base.z,player.pos.x-tree.base.x);
+    g.save();g.translate(x,y);g.rotate(a);g.fillStyle=blue;
+    g.beginPath();g.moveTo(7,0);g.lineTo(15,-4);g.lineTo(15,4);g.closePath();g.fill();g.restore();
+    return;
+  }
   const px=x+(player.pos.x-tree.base.x)*scale, py=y+(player.pos.z-tree.base.z)*scale;
   g.save(); g.translate(px,py); g.rotate(-player.yaw); g.fillStyle=blue;
   g.beginPath(); g.moveTo(0,-5); g.lineTo(3.5,4); g.lineTo(-3.5,4); g.closePath(); g.fill(); g.restore();
