@@ -159,7 +159,7 @@ export class Limb {
   // soft — податливость концов капсулы (yielding): ветка не камень, под тем, что на неё давит, она гнётся.
   // Ветвь сидит в родителе, а у пропила кончается торцом: с этих концов капсулы поджаты на свой радиус,
   // чтобы куски по обе стороны пропила и ветвь с родителем не заходили друг в друга. Короткий толстый
-  // кусок (чурка, на которую капсулы не хватает) — кольцами шаров толщиной в сам кусок.
+  // кусок с торцом пропила, на который капсулы не хватает, — кольцами шаров толщиной в сам кусок.
   capsules() {
     const out = [];
     for (const { axis: a, from, to, cutFrom, cutTo } of this.parts) {
@@ -177,7 +177,7 @@ export class Limb {
             ...around(p.p, q.p, (p.r + q.r) / 2),
           });
         }
-      } else if (to - from > 0 && cutFrom && cutTo && section(a, from).r >= TWIG) {
+      } else if (to - from > 0 && (cutFrom || cutTo) && section(a, from).r >= TWIG) {
         const q = pointAt(a, (from + to) / 2), half = (to - from) / 2;
         for (let ring = q.r - half; ring > -half / 2; ring -= 2 * half) {
           const count = Math.max(1, Math.round((2 * Math.PI * Math.max(0, ring)) / (2 * half)));

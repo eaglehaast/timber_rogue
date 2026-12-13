@@ -14,7 +14,7 @@ import { Arms } from './arms.js';
 import { Chips } from './chips.js';
 import { loadMaple, mapleKey, mapleRadii, variantsPerRadius, plantLimb, mapleZone as ZONE_H } from './maple-library.js';
 import { disposeOwnedGeometry } from './shared-geometry.js';
-import { DENSITY, loadLeafAtlas } from './maple.js';
+import { DENSITY, loadLeafAtlas, pointAt } from './maple.js';
 import { animateFall, coarseCapsules } from './art-fall.js';
 import { makeFallLeaves } from './fall-leaves.js';
 import { AUTO_BREAK_MIN_LENGTH, Kerf, combine, detachedAxisLength } from './limbs.js';
@@ -84,6 +84,7 @@ const MAX_TILT = THREE.MathUtils.degToRad(60);
 const MAX_TURN = THREE.MathUtils.degToRad(30);
 const SNAP_DIST = 0.03;   // прицел прилипает к начатому пропилу, если почти совпал с ним
 const SNAP_COS = Math.cos(THREE.MathUtils.degToRad(10));
+const CRUSH_DEPTH = 0.1;  // м — в инженерной сцене неглубокие опоры остаются целыми
 // Точная настройка пилы: шаг стрелками и замедление мыши с зажатым Shift.
 const STEP = THREE.MathUtils.degToRad(0.5);
 const PLAY = VOXEL / 4;    // настолько шина болтается в щели: цепь шире шины
@@ -1177,7 +1178,7 @@ function grab() {
     return;
   }
   const idx = tree.world.bodies.indexOf(body);
-  if (idx !== -1) tree.world.bodies.splice(idx, 1);
+  if (idx !== -1) tree.world.remove(body);
   const yawOffset = new THREE.Euler().setFromQuaternion(body.quaternion, 'YXZ').y - player.yaw;
   const worldPos = body.position.clone().add(tree.root.position);
   grasp = {
@@ -1223,6 +1224,7 @@ function letGo(why) {
     tree.world.add(body);
     body.velocity.set(0, 0, 0);
     body.spin.set(0, 0, 0);
+    body.fixedPose = false;
     body.wake();
   }
   if (why) notice(why);
@@ -1606,13 +1608,18 @@ function startFall(lean, hinge) {
   const fallingTree = round;
   round.fall.motion = animateFall(round, round.fall, {
     floor: ground, query: fallStand?.query, supports: bounds => supportCapsules(fallingTree, bounds), effects: fallLeaves,
+    engineering: engineeringEnabled,
     supportVersion: () => supportRevision - fallingTree.supportRevision,
     frame: () => treeFrame,
     moved: () => supportTreeMoved(fallingTree),
     held: () => { fallStand?.onHold?.(); fallObserver?.hold(fallingTree); },
     released: () => { fallStand?.onResume?.(); if (playing) fallObserver?.resume(fallingTree); },
     hit(count) { fallStand?.onImpact(count); crack(0.85); },
-    park(limb) { limbBody(limb, round.world.frame(limb.group, new THREE.Matrix4()), true).park(); },
+    park(limb) {
+      const body = limbBody(limb, round.world.frame(limb.group, new THREE.Matrix4()), true);
+      if (engineeringEnabled) body.fixedPose = true;
+      body.park();
+    },
   });
   fallStand?.onFall(lean.u, performance.now() - began);
   if (playing) fallObserver?.start(fallingTree);
@@ -1631,7 +1638,7 @@ function dropSaw() {
 
 // Отпиленный кусок — твёрдое тело: вес и момент инерции — по его кубикам, форма — вписанные в него шары.
 // Он не летит сам, а падает оттуда, где его отрезало: с пня, из подпила, со спинки.
-function dropPiece(part, frame = new THREE.Matrix4(), previous = null) {
+function dropPiece(part, frame = new THREE.Matrix4(), previous = null, group = null) {
   const { volume, center, inertia, balls } = part.form();
   const object = new THREE.Group();
   part.group.position.set(0, part.floor * VOXEL, 0).sub(center);
@@ -1650,6 +1657,7 @@ function dropPiece(part, frame = new THREE.Matrix4(), previous = null) {
   if (previous) {
     body.spin.copy(previous.spin);
     body.velocity.copy(previous.velocity).add(previous.spin.clone().cross(body.position.clone().sub(previous.position)));
+    if (group) startSettling(body, group);
   }
   body.voxels = part;
   if (engineeringEnabled) setPlayerWood(body, voxelPlayerWood(body));
@@ -1663,6 +1671,7 @@ function splitLog(log, row) {
   releaseSaw();
   dropSaw();
   if (!body) return;
+  const group = engineeringEnabled && (body.fixedPose || body.fallBranch || body.lockOnSleep) ? body.settlingGroup ?? new Set() : null;
   const frame = round.world.frame(log.group, new THREE.Matrix4())
     .multiply(new THREE.Matrix4().makeTranslation(0, -log.floor * VOXEL, 0));
   const layer = log.n * log.m, below = [];
@@ -1678,7 +1687,7 @@ function splitLog(log, row) {
       log.cutRows.delete(j);
     }
     log.removed.length = 0;
-    dropPiece(piece, frame, body);
+    dropPiece(piece, frame, body, group);
   }
   if (body.logs) {
     if (above) {
@@ -1688,12 +1697,12 @@ function splitLog(log, row) {
       body.logs.splice(body.logs.indexOf(log), 1);
       log.group.removeFromParent();
     }
-    const kept = relay(body);
-    if (kept) kept.velocity.add(body.spin.clone().cross(kept.position.clone().sub(body.position)));
+    const kept = relay(body, group);
+    if (kept && !group) kept.velocity.add(body.spin.clone().cross(kept.position.clone().sub(body.position)));
   } else {
     round.world.remove(body);
     body.object.removeFromParent();
-    if (above || below.length) dropPiece(log, frame, body);
+    if (above || below.length) dropPiece(log, frame, body, group);
   }
 }
 
@@ -1783,7 +1792,8 @@ function sever(limb, axis, s, chair) {
   limb.dress();
   const body = bodyOf(limb);
   const isHeld = Boolean(body && grasp?.body === body);
-  const simple = Boolean(body?.fixedPose || body?.fallBranch);
+  const simple = Boolean(body?.fixedPose || body?.fallBranch || body?.lockOnSleep);
+  const group = simple && engineeringEnabled ? body.settlingGroup ?? new Set() : null;
   const moved = (body?.limbs ?? []).filter(other => {
     if (other === limb) return false;
     let parent = other.group.parent;
@@ -1803,11 +1813,16 @@ function sever(limb, axis, s, chair) {
     for (const other of moved) piece.group.attach(other.group);
     body.limbs = body.limbs.filter(other => !moved.includes(other));
   }
-  if (body?.limbs) relay(body);
+  if (body?.limbs) relay(body, group);
   else if (body) {
     round.world.remove(body);
     body.object.removeFromParent();
-    limbBody(limb, frame, simple);
+    const remaining = limbBody(limb, frame, simple);
+    if (group) {
+      remaining.spin.copy(body.spin);
+      remaining.velocity.copy(body.velocity).add(body.spin.clone().cross(remaining.position.clone().sub(body.position)));
+      startSettling(remaining, group);
+    }
   } else {
     round.world.refit(limb.set, limb.shape);
     const stem = round.stems[limb.stem];
@@ -1815,10 +1830,11 @@ function sever(limb, axis, s, chair) {
     if (!round.top) weigh();
   }
   const pieceBody = moved.length ? lyingBody(upper, [piece, ...moved], [], simple) : limbBody(piece, frame, simple);
-  if (moved.length) {
+  if (moved.length || group) {
     pieceBody.spin.copy(body.spin);
     pieceBody.velocity.copy(body.velocity).add(body.spin.clone().cross(pieceBody.position.clone().sub(body.position)));
   }
+  if (group) startSettling(pieceBody, group);
   supportChanged(round, limb, piece, pieceBody);
   if (isHeld) regrip();
 }
@@ -1834,7 +1850,8 @@ function limbBody(limb, frame, simple = false) {
   round.root.add(object);
   const body = new Body(object, {
     mass, inertia, position: com.clone().applyMatrix4(frame), quaternion: new THREE.Quaternion().setFromRotationMatrix(frame),
-    capsules: (simple ? coarseCapsules(limb) : limb.shape).map((c) => ({ a: c.a.clone().sub(com), b: c.b.clone().sub(com), r: c.r, soft: c.soft, src: { limb, capsule: c } })),
+    capsules: (simple && !engineeringEnabled ? coarseCapsules(limb) : limb.shape)
+      .map((c) => ({ a: c.a.clone().sub(com), b: c.b.clone().sub(com), r: c.r, soft: simple && engineeringEnabled ? null : c.soft, src: { limb, capsule: c } })),
   });
   body.limb = limb;
   body.fallBranch = simple;
@@ -1883,8 +1900,8 @@ function lyingBody(upper, limbs, logs, simple = false) {
     ...placed.map((l) => ({ mass: l.mass, com: l.com.clone().applyMatrix4(l.m), inertia: turned(l.inertia, l.m) })),
     ...logs.map(({ heft: h }) => ({ mass: h.mass, com: h.com.clone().applyMatrix4(m), inertia: turned(h.inertia, m) })),
   ]);
-  const capsules = placed.flatMap(({ limb, m: lm }) => (simple ? coarseCapsules(limb) : limb.shape).map((c) => ({
-    a: c.a.clone().applyMatrix4(lm).sub(com), b: c.b.clone().applyMatrix4(lm).sub(com), r: c.r, soft: c.soft, src: { limb, capsule: c },
+  const capsules = placed.flatMap(({ limb, m: lm }) => (simple && !engineeringEnabled ? coarseCapsules(limb) : limb.shape).map((c) => ({
+    a: c.a.clone().applyMatrix4(lm).sub(com), b: c.b.clone().applyMatrix4(lm).sub(com), r: c.r, soft: simple && engineeringEnabled ? null : c.soft, src: { limb, capsule: c },
   })));
   for (const log of logs) {
     if (log.heft.balls) {
@@ -1911,6 +1928,7 @@ function lyingBody(upper, limbs, logs, simple = false) {
   object.attach(upper);
   const body = new Body(object, { mass, inertia, position: com, quaternion: new THREE.Quaternion(), capsules });
   Object.assign(body, { upper, limbs: placed.map((l) => l.limb), logs });
+  if (simple && engineeringEnabled) body.fallBranch = true;
   if (engineeringEnabled) {
     const wood = placed.flatMap(({ limb, m: lm }) => limbPlayerWood(limb, lm, com));
     wood.push(...body.capsules.filter((c) => c.src?.log && c.r >= 0.05));
@@ -1925,14 +1943,27 @@ function lyingBody(upper, limbs, logs, simple = false) {
 }
 
 // От лежащего дерева отпало что-то: тело то же, но с тем, что осталось, и движется оно, как двигалось.
-function relay(old) {
+function startSettling(body, group) {
+  body.fixedPose = false;
+  body.lockOnSleep = true;
+  body.settlingGroup = group;
+  group.add(body);
+  body.wake();
+}
+
+function relay(old, group) {
   round.world.remove(old);
   round.root.attach(old.upper);
   old.object.removeFromParent();
-  const body = lyingBody(old.upper, old.limbs, old.logs, old.fixedPose);
+  const simple = Boolean(old.fixedPose || old.fallBranch || old.lockOnSleep);
+  const body = lyingBody(old.upper, old.limbs, old.logs, simple);
   if (!body) return null;
   body.velocity.copy(old.velocity);
   body.spin.copy(old.spin);
+  if (group) {
+    body.velocity.add(old.spin.clone().cross(body.position.clone().sub(old.position)));
+    startSettling(body, group);
+  }
   return body;
 }
 
@@ -2208,13 +2239,18 @@ function snapLimbs() {
 
 // Ветви упавшего дерева, что ушли в землю, сломались там, где в неё упёрлись: что дальше — пропало под
 // деревом. Ствол и вторые лидеры не ломаются: на них дерево и легло.
-function crush(limb) {
+function crush(limb, deepOnly = false) {
   const frame = round.world.frame(limb.group, new THREE.Matrix4());
   const at = new THREE.Vector3();
   for (const { axis } of [...limb.parts]) {
     const part = limb.parts.find((p) => p.axis === axis);
     if (!part || axis.level === 0) continue;
-    const q = axis.points.find((p) => p.s >= part.from && p.s <= part.to && at.copy(p.p).applyMatrix4(frame).y - round.world.floor(at) < p.r);
+    const buried = (p, depth = 0) => at.copy(p.p).applyMatrix4(frame).y - round.world.floor(at) < p.r - depth;
+    const points = deepOnly
+      ? [pointAt(axis, part.from), ...axis.points.filter((p) => p.s > part.from && p.s < part.to), pointAt(axis, part.to)]
+      : axis.points.filter((p) => p.s >= part.from && p.s <= part.to);
+    if (deepOnly && !points.some((p) => buried(p, CRUSH_DEPTH))) continue;
+    const q = points.find((p) => buried(p));
     if (q) limb.split(axis, q.s).kerfs.forEach((k) => k.mark.geometry.dispose());
   }
   limb.dress();
@@ -2222,11 +2258,11 @@ function crush(limb) {
 
 function land(simple = false) {
   round.done = true;
-  if (!simple) {
-    fallStand?.onImpact(null);
+  if (!simple) fallStand?.onImpact(null);
+  if (!simple || engineeringEnabled) {
     const lying = [];
     round.upper.traverse((o) => { if (o.userData.limb) lying.push(o.userData.limb); });
-    lying.forEach(crush);
+    lying.forEach((limb) => crush(limb, simple));
   }
   lay(simple);
   round.fall.motion?.finish();
