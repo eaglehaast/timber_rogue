@@ -35,9 +35,9 @@ body[data-mode="engineering"].mobile-cut {--head:80px;--bottom:calc(158px + env(
 .ms-pitch b {font:bold 15px Georgia}
 .ms-left label {display:block;text-align:center}
 .ms-track {height:65px;position:relative;display:grid;align-items:center}
-.ms-track div {height:35px;position:relative;background:url(assets/hud/saw-tilt.png) center -14px/100% 127px no-repeat;transform:rotate(calc(-7deg * var(--side-input)));transition:transform .16s}
-.ms-track[data-tilt="45"] div {background-position-y:-51px}
-.ms-track[data-tilt="-45"] div {background-position-y:-84px}
+.ms-track div {height:35px;position:relative;background:url(assets/hud/saw-tilt.png) center -45px/100% 127px no-repeat;transform:rotate(calc(-7deg * var(--side-input)));transition:transform .16s}
+.ms-track[data-tilt="45"] div {background-position-y:-9px;background-size:104.9% 127px}
+.ms-track[data-tilt="-45"] div {background-position-y:-83px;background-size:104.1% 127px}
 .ms-track i {position:absolute;top:50%;left:calc(50% + var(--side-input)*(50% - 23px));transform:translate(-50%,-50%);transition:left .16s;width:35px;height:35px;border-radius:50%;border:1px solid #6f341f;background:linear-gradient(#c6744a,#95452c);box-shadow:inset 0 2px 1px #ffcf9f99,0 3px #622e20,0 5px 5px #341e1838;text-align:center;color:#fff7de;font:bold 20px/33px Arial}
 .ms-track:active i {box-shadow:inset 0 2px 4px #30201966,0 1px #443b30}
 .ms-track:focus-within i {outline:1px solid var(--ink);outline-offset:3px}
