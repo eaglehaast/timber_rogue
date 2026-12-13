@@ -3,8 +3,31 @@ import { pointAt } from './maple.js';
 
 export const HOLD_DROP_LOW = -0.32, PICK_RANGE = 3.6;
 
+function assessWoodpile(radius, cm, hasMajorFork) {
+  const thickEnough = radius >= 0.055;
+  return {
+    fitsPile: thickEnough && !hasMajorFork && cm >= 50 && cm <= 100,
+    needsCutting: thickEnough && (cm > 100 || hasMajorFork),
+  };
+}
+
 export function fitsWoodpile(radius, cm, hasMajorFork) {
-  return radius >= 0.055 && !hasMajorFork && cm >= 50 && cm <= 100;
+  return assessWoodpile(radius, cm, hasMajorFork).fitsPile;
+}
+
+export function limbWoodpile(part, sideParts) {
+  const radius = (pointAt(part.axis, part.from).r + pointAt(part.axis, part.to).r) / 2;
+  const hasMajorFork = sideParts.some((p) => p.axis.joint === 'codominant' || (p.to - p.from) > 0.45 || pointAt(p.axis, p.from).r > 0.028);
+  const cm = Math.round((part.to - part.from) * 100);
+  return { radius, hasMajorFork, ...assessWoodpile(radius, cm, hasMajorFork) };
+}
+
+export function voxelWoodpile(size) {
+  const maxCross = Math.max(size.x, size.z), minCross = Math.max(0.04, Math.min(size.x, size.z));
+  const isTwinBase = maxCross > minCross * 1.45 && maxCross > 0.42;
+  const radius = Math.max(0.05, (size.x + size.z) / 4);
+  const cm = Math.round(size.y * 100);
+  return { radius, cm, isTwinBase, ...assessWoodpile(radius, cm, isTwinBase) };
 }
 
 export function haulSpeed(wood) {
@@ -54,12 +77,11 @@ export function classifyLimbBody(body) {
     const cutVec = p1.p.clone().sub(p0.p);
     const length = mainPart.to - mainPart.from;
     const cutDir = cutVec.lengthSq() > 1e-6 ? cutVec.normalize() : new THREE.Vector3(0, 0, 1);
-    const radius = (p0.r + p1.r) / 2;
     const mass = Math.round(limb.weight.mass * 10) / 10;
     const cm = Math.round(length * 100);
 
     const sideParts = limb.parts.slice(1);
-    const hasMajorFork = sideParts.some((p) => p.axis.joint === 'codominant' || (p.to - p.from) > 0.45 || pointAt(p.axis, p.from).r > 0.028);
+    const { radius, hasMajorFork, fitsPile } = limbWoodpile(mainPart, sideParts);
     const isThickStem = radius >= 0.055;
     const isLog = isThickStem && !hasMajorFork;
     const minorTwigs = isLog ? sideParts.length : 0;
@@ -70,7 +92,6 @@ export function classifyLimbBody(body) {
     const canRoll = isLog && cm <= 100 && mass > 30;
     const tooHeavy = !fromBranch && isThickStem && (cm > 100 || hasMajorFork && mass > 28);
     const canDrag = !tooHeavy && !canRoll && (cm > 100 || mass > 30);
-    const fitsPile = fitsWoodpile(radius, cm, hasMajorFork);
     const kind = !isLog || canDrag ? (cm <= 40 && mass < 2.5 ? 'twig' : 'branch') : 'log';
 
     const title = tooHeavy
@@ -124,15 +145,11 @@ export function classifyLimbBody(body) {
   const size = localBox.isEmpty() ? new THREE.Vector3(0.3, 0.5, 0.3) : localBox.getSize(new THREE.Vector3());
   // На стоящем комле волокна идут вдоль Y, а ширина и глубина сечения — X и Z
   const length = size.y;
-  const maxCross = Math.max(size.x, size.z), minCross = Math.max(0.04, Math.min(size.x, size.z));
-  const isTwinBase = maxCross > minCross * 1.45 && maxCross > 0.42;
-  const radius = Math.max(0.05, (size.x + size.z) / 4);
+  const { radius, cm, isTwinBase, fitsPile } = voxelWoodpile(size);
   const cutDir = new THREE.Vector3(0, 1, 0);
   const mass = Math.round((1 / body.invMass) * 10) / 10;
-  const cm = Math.round(length * 100);
   const tooHeavy = isTwinBase || cm > 100;
   const canRoll = !tooHeavy && cm <= 100 && mass > 30;
-  const fitsPile = !tooHeavy && cm >= 50 && cm <= 100 && radius >= 0.055;
   const kind = fitsPile ? 'log' : 'chunk';
   const title = isTwinBase
     ? `Сдвоенный комель (${cm} см, ${mass} кг)`

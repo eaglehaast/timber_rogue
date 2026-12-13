@@ -11,6 +11,7 @@ import { fallDirection } from './physics.js';
 import { engineeringMassShadow } from './engineering-mass-shadow.js';
 import { gapSides } from './engineering-gap.js';
 import { updateCleanupVisibility } from './stand-view.js';
+import { formatWoodLength, woodLengths } from './engineering-length.js';
 
 const $ = name => document.getElementById('eng-' + name);
 const heights = ringHeights();
@@ -461,6 +462,7 @@ export function engineeringBench({game,camera,canvas,scene,reset,obstacles,resum
   }
   let tree, envelope, bodyMask, station, row, side, point, tilt=0;
   let phase='survey', orbit=null, owner=null, look=null, clock=0, previousDrawing='', forecast, leftAt=null, leftKey=null;
+  let lengthStamp='', lengths=null;
   let stickDirection='', repeatIn=0, approachIn=0, resumedAtTree=false;
   const state=()=>game.probe();
   const key=()=>pointKey(station,row,side,point);
@@ -511,7 +513,7 @@ export function engineeringBench({game,camera,canvas,scene,reset,obstacles,resum
     tilt=saved?.tilt??tilt;
     game.setEngineeringCut({...point,tilt,resume:saved?.saw});
     phase='work'; grid.draw(tree,s,r,index);
-    $('message').textContent=''; startOrbit(); sync(); previousDrawing='';
+    $('message').textContent=''; startOrbit(); sync(); previousDrawing=''; read(true);
   }
   function approach() {
     if(phase!=='survey') return;
@@ -550,7 +552,7 @@ export function engineeringBench({game,camera,canvas,scene,reset,obstacles,resum
     else game.setEngineeringPose(V(tree.base.x+2.7*Math.cos(a),0,tree.base.z+2.7*Math.sin(a)), Math.PI/2-a,0);
     phase='survey';orbit=point=null;
     status('Осмотр дерева','Подойди к дереву или нажми «Подойти к стволу»');
-    $('message').textContent=message;sync();
+    $('message').textContent=message;sync();read(true);
   }
   function step(direction) {
     if(cutting||phase!=='work'||owner!==null)return;
@@ -681,6 +683,24 @@ export function engineeringBench({game,camera,canvas,scene,reset,obstacles,resum
   }
   function read(force=false) {
     const {saw,player,trees}=state();
+    const fallen=phase==='work' && Boolean(station.body);
+    const lengthTarget=fallen && (station.kind==='log' || station.kind==='branch' && station.axis.stem!==undefined);
+    const stamp=lengthTarget ? [key(),station.log?.version,station.part?.from,station.part?.to,
+      ...(station.body.logs??[]).map(log=>log.version)].join('|') : '';
+    if(stamp!==lengthStamp) {
+      lengths=lengthTarget ? woodLengths(station,row) : null;
+      lengthStamp=stamp;
+      if(lengths) for(const [index,name] of ['near','far'].entries()) {
+        lengths[index].display=formatWoodLength(lengths[index]);
+        $(`length-${name}`).textContent=lengths[index].display;
+        $(`length-${name}-group`).dataset.multiple=String(Boolean(lengths[index].ends));
+        $(`fit-${name}`).textContent=lengths[index].fitsPile?'Подходит в поленницу':
+          lengths[index].needsCutting?'Нужна разделка':'Не подходит в поленницу';
+      }
+    }
+    $('plan-figure').hidden=fallen;
+    $('tree-values').hidden=fallen;
+    $('lengths').hidden=!lengths;
     if(bodyMask!==tree.body) {envelope=crownEnvelope(tree);bodyMask=tree.body;}
     const direction=tree.lean
       ? tree.lean.balanced ? tree.lean.u.clone() : fallDirection(tree.lean)
@@ -688,6 +708,7 @@ export function engineeringBench({game,camera,canvas,scene,reset,obstacles,resum
     const reach=Math.max(.1,envelope.height-(tree.voxels.cutHigh>=0 ? (tree.voxels.middle+.5)*.01 : station?.kind==='branch'?0:point?.y??0));
     forecast={dir:direction,reach,half:Math.atan2(envelope.spread,reach)};
     if(phase!=='done')sector.update(tree,forecast);
+    if(fallen) sector.group.visible=false;
     const standingCut=cutting && station.kind==='trunk' && Boolean(tree.standing & (1<<station.stemIndex));
     if(cutting && !standingCut){
       sector.group.visible=false;
@@ -697,7 +718,7 @@ export function engineeringBench({game,camera,canvas,scene,reset,obstacles,resum
     paintDrawing(cutting?mobile.plan:plan,g=>drawPlan(g,tree,envelope,forecast,player,obstacles,trees,cutting),cutting);
     const section=phase==='work'&&saw;
     $('value-a').textContent=Math.round(tree.mass)+' кг';
-    const strength=remainingStrength(tree.lean,tree.sec), strengthValue=$('strength');
+    const strength=fallen ? null : remainingStrength(tree.lean,tree.sec), strengthValue=$('strength');
     strengthValue.hidden=strength===null || phase==='done';
     if(!strengthValue.hidden) {
       $('value-b').textContent=decimal(strength.percent)+'%';
@@ -705,12 +726,12 @@ export function engineeringBench({game,camera,canvas,scene,reset,obstacles,resum
     }
     if(cutting) {
       mobile.read(strength,signed(tilt),saw?.pinched?'Шина зажата':saw?.blocked?'Корпус упёрся':
-        saw?.narrow || saw?.branchStopped || (!saw?.kerf && tree.squeeze)?'Щель сжимается':'');
+        saw?.narrow || saw?.branchStopped || (!saw?.kerf && tree.squeeze)?'Щель сжимается':'',lengths,fallen);
       return;
     }
-    const stamp=section?[key(),tree.voxels.version,saw.kerf?.left,saw.depth,tilt].join('|'):'';
-    if(section && (force || stamp!==previousDrawing)) paintDrawing(drawing,g=>drawSection(g,tree,point,saw));
-    previousDrawing=stamp;
+    const drawingStamp=section?[key(),tree.voxels.version,saw.kerf?.left,saw.depth,tilt].join('|'):'';
+    if(section && (force || drawingStamp!==previousDrawing)) paintDrawing(drawing,g=>drawSection(g,tree,point,saw));
+    previousDrawing=drawingStamp;
     if(phase==='work') {
       $('new').disabled=!saw?.depth;
       if(!saw?.kerf && tree.squeeze) $('message').textContent='Щель сужается под весом древесины.';
@@ -718,7 +739,7 @@ export function engineeringBench({game,camera,canvas,scene,reset,obstacles,resum
     }
   }
   function tick(dt) {
-    shadow.update(tree);
+    if(phase==='work' && station.body) shadow.hide(); else shadow.update(tree);
     const {player}=state();
     if(resumedAtTree) {leftAt=player.pos.clone();leftKey=null;resumedAtTree=false;}
     if(phase==='survey' && !tree.done && !leftAt && Math.hypot(player.pos.x-tree.base.x,player.pos.z-tree.base.z)<1.76) approach();
@@ -754,7 +775,7 @@ export function engineeringBench({game,camera,canvas,scene,reset,obstacles,resum
       leftAt=player.pos.clone();leftKey=null;
       phase='survey';orbit=point=null;bodyMask=null;
       status('Осмотр дерева','Подойди к дереву или нажми «Подойти к стволу»');
-      $('message').textContent='Участок отделился.';sync();return;
+      $('message').textContent='Участок отделился.';sync();read(true);return;
     }
     if(phase==='work') {
       const stick=game.engineeringStick;
