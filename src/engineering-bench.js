@@ -17,6 +17,7 @@ const decimal = n => n.toLocaleString('ru', { maximumFractionDigits: 1 });
 const V = (x=0,y=0,z=0) => new THREE.Vector3(x,y,z);
 const NAVIGATION_TIE = 1e-6;
 const MIN_DETACHED_LENGTH = .5;
+const FALLEN_STEM_STEP = .5;
 const identities = new WeakMap();
 let nextIdentity = 0;
 const identity = object => {
@@ -98,31 +99,39 @@ function spatialStations(tree, range) {
       limb.group.updateWorldMatrix(true,false);
       for(const part of limb.parts) {
         const axis=part.axis, first=Math.max(limb.root(axis),part.from)+.025, rows=[];
-        for(let i=0;first+i*ENGINEERING_RING_STEP<part.to-.025;i++) {
-          const s=first+i*ENGINEERING_RING_STEP, q=pointAt(axis,s);
+        const topOnly=axis.stem!==undefined;
+        const step=topOnly?FALLEN_STEM_STEP:ENGINEERING_RING_STEP;
+        const candidates=[];
+        for(let i=0;first+i*step<part.to-.025;i++) candidates.push(topOnly?first+i*step:i);
+        if(topOnly) for(const kerf of limb.kerfs) {
+          if(kerf.axis===axis && kerf.s>=first-.025 && kerf.s<part.to)
+            candidates.push(kerf.s);
+        }
+        for(const row of [...new Set(candidates)].sort((a,b)=>a-b)) {
+          const s=topOnly?row:first+row*step, q=pointAt(axis,s);
           if(q.r<.05) continue;
           if(!limb.shape.some(c=>c.axis===axis && s>=c.from-c.r && s<=c.to+c.r)) continue;
           const world=limb.group.localToWorld(q.p.clone());
           if(world.y+q.r<range.min || world.y-q.r>range.max) continue;
-          rows.push(i);
+          rows.push(row);
         }
-        if(rows.length) stations.push({kind:'branch',stemIndex:limb.stem,axis,limb,part,body,rows,first});
+        if(rows.length) stations.push({kind:'branch',stemIndex:limb.stem,axis,limb,part,body,rows,first,topOnly});
       }
     }
     for(const log of body.voxels ? [body.voxels] : body.logs ?? []) {
+      let low=log.ny, high=-1;
+      for(let row=0;row<log.ny;row++) {
+        if(![0,4,8,12].some(offset=>log.sums[row*16+offset]>0)) continue;
+        low=Math.min(low,row); high=row;
+      }
       if(!body.limbs?.length) {
-        let low=log.ny, high=-1;
-        for(let row=0;row<log.ny;row++) {
-          if(![0,4,8,12].some(offset=>log.sums[row*16+offset]>0)) continue;
-          low=Math.min(low,row); high=row;
-        }
         if((high-low+1)*VOXEL<MIN_DETACHED_LENGTH) continue;
       }
       log.group.updateWorldMatrix(true,false);
       const rows=[], sections=new Map();
       const candidates=new Set(log.cutRows ?? []);
-      for(let index=0;Math.round(index*ENGINEERING_RING_STEP/VOXEL)<log.ny;index++)
-        candidates.add(Math.round(index*ENGINEERING_RING_STEP/VOXEL));
+      for(let index=0;low+Math.floor(FALLEN_STEM_STEP/2/VOXEL)+Math.round(index*FALLEN_STEM_STEP/VOXEL)<=high;index++)
+        candidates.add(low+Math.floor(FALLEN_STEM_STEP/2/VOXEL)+Math.round(index*FALLEN_STEM_STEP/VOXEL));
       for(const row of [...candidates].sort((a,b)=>a-b)) {
         let minX=Infinity,maxX=-Infinity,minZ=Infinity,maxZ=-Infinity;
         for(let k=0;k<log.m;k++) for(let i=0;i<log.n;i++) if(log.at(i,row,k)) {
@@ -138,7 +147,7 @@ function spatialStations(tree, range) {
         if(world.y+radius<range.min || world.y-radius>range.max) continue;
         rows.push(row);sections.set(row,{center,radius});
       }
-      if(rows.length) stations.push({kind:'log',log,body,rows,sections});
+      if(rows.length) stations.push({kind:'log',log,body,rows,sections,topOnly:true});
     }
   }
   return stations;
@@ -154,7 +163,7 @@ function pointKey(station,row,side,point) {
 export function spatialNodes(tree, range) {
   const nodes=[];
   for(const station of spatialStations(tree,range)) {
-    for(const row of station.rows) for(let side=0;side<8;side++) {
+    for(const row of station.rows) for(let side=0;side<(station.topOnly?1:8);side++) {
       const point=contact(tree,station,row,side);
       if(!point) continue;
       if(station.body && (point.world.y<range.min || point.world.y>range.max)) continue;
@@ -173,7 +182,8 @@ function adjacentOnStation(from,to) {
     ? Math.abs(from.point.y-to.point.y)
     : Math.abs(from.point.s-to.point.s);
   const around=Math.min((from.side-to.side+8)%8,(to.side-from.side+8)%8);
-  return along<=ENGINEERING_RING_STEP+VOXEL/2+1e-6 && around<=1 && (along>1e-6 || around>0);
+  const step=a.topOnly?FALLEN_STEM_STEP:ENGINEERING_RING_STEP;
+  return along<=step+VOXEL/2+1e-6 && around<=1 && (along>1e-6 || around>0);
 }
 
 function sameStation(from,to) {
@@ -250,11 +260,14 @@ export function chooseSpatialNeighbor(current,candidates,direction,camera,reach)
 }
 
 function contact(tree, station, row, side, offset=0) {
-  const azimuth=pointAzimuth(side);
+  let azimuth=pointAzimuth(side);
   if(station.kind==='log') {
     const {log,sections}=station, section=sections.get(row);
     if(!section) return null;
-    const radial=V(Math.cos(azimuth),0,Math.sin(azimuth));
+    const radial=V(0,1,0).transformDirection(log.group.matrixWorld.clone().invert()).setY(0);
+    if(radial.lengthSq()<1e-12) radial.set(1,0,0);
+    radial.normalize();
+    azimuth=Math.atan2(radial.z,radial.x);
     const start=section.center.clone().addScaledVector(radial,section.radius*2+VOXEL);
     const worldStart=log.group.localToWorld(start.clone());
     const direction=radial.clone().negate().transformDirection(log.group.matrixWorld);
@@ -266,8 +279,15 @@ function contact(tree, station, row, side, offset=0) {
     return {...station,s:(log.floor+row+.5)*VOXEL,logRow:row,azimuth,radial,contact:local,world,y:world.y};
   }
   if(station.kind==='branch') {
-    const {limb,axis}=station, s=station.first+row*ENGINEERING_RING_STEP, q=pointAt(axis,s);
-    const radial=q.n.clone().multiplyScalar(Math.cos(azimuth)).addScaledVector(q.b,Math.sin(azimuth));
+    const {limb,axis}=station, s=station.topOnly?row:station.first+row*ENGINEERING_RING_STEP, q=pointAt(axis,s);
+    let radial;
+    if(station.topOnly) {
+      radial=V(0,1,0).transformDirection(limb.group.matrixWorld.clone().invert());
+      radial.addScaledVector(q.t,-radial.dot(q.t));
+      if(radial.lengthSq()<1e-12) radial.copy(q.n);
+      radial.normalize();
+      azimuth=Math.atan2(radial.dot(q.b),radial.dot(q.n));
+    } else radial=q.n.clone().multiplyScalar(Math.cos(azimuth)).addScaledVector(q.b,Math.sin(azimuth));
     const local=q.p.clone().addScaledVector(radial,girth(axis,q,azimuth)+offset);
     const world=limb.group.localToWorld(local.clone());
     return {...station,s,azimuth,radial,contact:local,world,y:world.y};
@@ -289,6 +309,17 @@ function makeGrid() {
     const currentIndex=station.rows.indexOf(row);
     for(const level of station.rows.filter((_,index)=>Math.abs(index-currentIndex)<=1)) {
       const current=level===row, vertices=[];
+      if(station.topOnly) {
+        const start=contact(tree,station,level,0,.010)?.world;
+        if(start) {
+          const along=station.kind==='log' ? V(0,1,0).transformDirection(station.log.group.matrixWorld)
+            : pointAt(station.axis,level).t.clone().transformDirection(station.limb.group.matrixWorld);
+          const size=current?.022:.010;
+          vertices.push(start.clone().addScaledVector(along,-size),start.addScaledVector(along,size));
+        }
+        group.add(new THREE.LineSegments(new THREE.BufferGeometry().setFromPoints(vertices),materials[current?0:1]));
+        continue;
+      }
       for(let i=0;i<8;i++) {
         const at=(s,d=.009)=>contact(tree,station,level,s,d)?.world;
         if(!at(i)) continue;
@@ -433,7 +464,7 @@ export function engineeringBench({game,camera,canvas,scene,reset,obstacles,resum
     $('manual-action').disabled=state().held!==2;
     $('hands').textContent=state().held===2?'Свободные руки ✓':'Выбрать свободные руки';
     if(!working) return;
-    $('station').textContent=decimal(point.y*100)+' см · '+(side+1)+'/8';
+    $('station').textContent=decimal(point.y*100)+' см'+(station.topOnly?' · сверху':' · '+(side+1)+'/8');
     $('angle').textContent=signed(tilt);
     $('angle-label').textContent=station.kind!=='trunk'?'Поворот в сечении':'Наклон шины';
     $('minus').disabled=tilt<=-44.99; $('plus').disabled=tilt>=44.99;
