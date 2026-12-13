@@ -74,7 +74,7 @@ export async function startFallStand({ engineering = false } = {}) {
     house.position.set(5,0,-11);
     house.rotation.y = -.35;
     scene.add(house);
-    obstacles.push({ kind: 'house', x: house.position.x, z: house.position.z, yaw: house.rotation.y, w: plan.w, d: plan.d });
+    obstacles.push({ kind: 'house', object: house, x: house.position.x, z: house.position.z, yaw: house.rotation.y, w: plan.w, d: plan.d });
     houseBounds = new THREE.Box3().setFromObject(house).expandByScalar(.3);
   } else {
     clearing(scene);
@@ -85,7 +85,7 @@ export async function startFallStand({ engineering = false } = {}) {
       house.position.set(5, 0, -11);
       house.rotation.y = -0.35;
       scene.add(house, makeFence({ open: () => false }));
-      obstacles.push({ kind: 'house', x: house.position.x, z: house.position.z, yaw: house.rotation.y, w: plan.w, d: plan.d });
+      obstacles.push({ kind: 'house', object: house, x: house.position.x, z: house.position.z, yaw: house.rotation.y, w: plan.w, d: plan.d });
       // open: () => false заканчивает обе боковые стороны при z=0 и убирает заднюю.
       obstacles.push({ kind: 'fence', points: [
         [-YARD.w/2, 0], [-YARD.w/2, YARD.d/2], [YARD.w/2, YARD.d/2], [YARD.w/2, 0],

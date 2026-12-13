@@ -187,6 +187,7 @@ const limbCuts = new WeakMap();
 let under = false;   // ветку пилить снизу вверх, верхней кромкой шины (U)
 const SEAT_HOLD_MS = 160; // короткое касание оставляет время выставить угол
 let cutAfter = 0;
+let engineeringControl = null;
 let trigger = false; // курок пилы — левая кнопка мыши — нажат
 let engineeringEnabled = false;
 // Деревья делянки и то, с которым сейчас имеем дело: у которого пила, а без пилы — ближайшее.
@@ -2389,7 +2390,7 @@ function update(dt) {
   showKit();
 
   if (mode === 'cut' && saw.limb && saw.kerf.closed.length && saw.kerf.onBlade(saw.kerf.closed, basis(saw), barL(), BAR_W)) stopCrosscut();
-  if (mode === 'cut') {
+  if (mode === 'cut' && engineeringControl?.feed !== 0) {
     const cut = saw, { kerf, limb } = cut;
     if (!kerf && !round.cuts.includes(cut)) round.cuts.push(cut);
     if (limb && !limb.kerfs.includes(kerf)) {
@@ -2397,8 +2398,24 @@ function update(dt) {
       limb.group.add(kerf.mark);
     }
     // Цепь режет кромкой: выпиливаем полосу, которую кромка прошла за кадр. Дальше, чем пускает корпус, не идёт.
-    const reach = Math.min(SAW_SPEED * dt * (saw.narrow ? 0.4 : 1), ahead(saw));
-    const step = Math.max(0, Math.min(reach, bodyRoom(saw, reach, woodOf(saw))));
+    const reach = Math.min(SAW_SPEED * dt * (engineeringControl?.feed ?? 1) * (saw.narrow ? 0.4 : 1), ahead(saw));
+    let step = Math.max(0, Math.min(reach, bodyRoom(saw, reach, woodOf(saw))));
+    // Нажим изменяет направление внутри прежней плоскости. Один проход bite
+    // обрабатывает и поворот, и подачу, включая первое критическое сечение.
+    if (engineeringControl && step && (engineeringControl.bias || cut.pressureAngle)) {
+      const current = cut.pressureAngle ?? 0;
+      const side = engineeringControl.bias * Math.sign(inWorld(cut).side.dot(right));
+      const delta = engineeringControl.pressureTurn(current, side, step, barL(), VOXEL);
+      if (delta) {
+        const q = cut.q.clone().multiply(new THREE.Quaternion().setFromAxisAngle(TURN, delta));
+        const room = bodyRoom({ ...cut, q }, step, woodOf(cut));
+        if (room >= step && (kerf || aimable(q))) {
+          cut.q.copy(q);
+          cut.pressureAngle = current + delta;
+          step = Math.min(step, ahead(cut));
+        }
+      }
+    }
     saw.blocked = step < reach;
     if (saw.blocked) say('body', 'Пила упёрлась корпусом в древесину. Смени сторону реза или поверни пилу');
     else unsay('body');
@@ -3268,6 +3285,7 @@ export async function attachGame({ scene: yard, camera: eyes, ground: floor, gro
     hasFallenWood: () => eligibleFallenTrees().length > 0,
     cleanFallenWood: cleanAllFallenTrees,
     setEngineeringPose, engineeringCameraHeight, engineeringAccessRange, setEngineeringCut, clearEngineeringCut, tiltEngineeringCut, selectEngineeringHands,
+    setEngineeringControl(control) { engineeringControl = control; },
     engineeringBar: () => ({ length: barL(), width: BAR_W }),
     get engineeringStick() { return stick; },
     // Для сценариев на стенде (files/scenario.mjs): нажать и отпустить курок, посмотреть внутреннее состояние.

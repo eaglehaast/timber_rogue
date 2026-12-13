@@ -34,8 +34,8 @@ export function crownEnvelope(tree) {
   return { height, spread };
 }
 
-export function paintDrawing(canvas, draw) {
-  const g = canvas.getContext('2d'), w = 320, h = 156;
+export function paintDrawing(canvas, draw, compact=false) {
+  const g = canvas.getContext('2d'), w = compact ? 208 : 320, h = 156;
   g.setTransform(canvas.width/w, 0, 0, canvas.height/h, 0, 0);
   g.clearRect(0, 0, w, h);
   g.strokeStyle = '#b2bdac55'; g.lineWidth = .55;
@@ -47,12 +47,14 @@ export function paintDrawing(canvas, draw) {
   draw(g);
 }
 
-export function drawPlan(g, tree, envelope, forecast, player, obstacles, trees) {
+export function drawPlan(g, tree, envelope, forecast, player, obstacles, trees, compact=false) {
   const { dir, reach, half } = forecast, scale = 66 / Math.max(reach, envelope.spread, 1);
-  const x = 138, y = 81;
+  const x = compact ? 104 : 138, y = compact ? 78 : 81;
+  const houses=[];
   const at = (px, pz) => [x + (px - tree.base.x)*scale, y + (pz - tree.base.z)*scale];
   g.strokeStyle = '#526b64'; g.lineWidth = 1.4;
   for (const obstacle of obstacles) {
+    if(compact && obstacle.kind==='fence') continue;
     let points;
     if (obstacle.kind === 'house') {
       const {x: hx, z: hz, w, d, yaw} = obstacle, c = Math.cos(yaw), s = Math.sin(yaw);
@@ -60,6 +62,7 @@ export function drawPlan(g, tree, envelope, forecast, player, obstacles, trees) 
         .map(([a,b]) => [hx + a*c + b*s, hz - a*s + b*c]);
     } else if (obstacle.kind === 'fence') points = obstacle.points;
     else throw new Error(`drawPlan: неизвестное препятствие ${obstacle.kind}`);
+    if(compact) houses.push(points);
     g.beginPath();
     points.forEach(([px,pz],i) => g[i ? 'lineTo' : 'moveTo'](...at(px,pz)));
     g.stroke();
@@ -75,9 +78,21 @@ export function drawPlan(g, tree, envelope, forecast, player, obstacles, trees) 
     g.fillStyle='#bc634355'; g.fill(); g.strokeStyle='#ad523d'; g.lineWidth=1.5; g.stroke();
     g.save(); g.clip(); g.strokeStyle='#a54f3460';
     for (let i=x-160;i<x+160;i+=7) segment(g,i,y+80,i+100,y-80);
+    if(compact){
+      g.strokeStyle='#713b24';g.lineWidth=1.6;g.setLineDash([9,3,2,3]);
+      segment(g,x,y,x+r*Math.cos(a),y+r*Math.sin(a));
+      g.setLineDash([]);
+      g.fillStyle='#ca2921db';
+      for(const house of houses){
+        g.beginPath();
+        house.forEach(([px,pz],i)=>g[i?'lineTo':'moveTo'](...at(px,pz)));
+        g.fill();
+      }
+    }
     g.restore();
   }
   g.fillStyle=ink; g.beginPath(); g.arc(x,y,Math.max(3,tree.shape.radius*scale),0,TAU); g.fill();
+  if(compact)return;
   const px=x+(player.pos.x-tree.base.x)*scale, py=y+(player.pos.z-tree.base.z)*scale;
   g.save(); g.translate(px,py); g.rotate(-player.yaw); g.fillStyle=blue;
   g.beginPath(); g.moveTo(0,-5); g.lineTo(3.5,4); g.lineTo(-3.5,4); g.closePath(); g.fill(); g.restore();
