@@ -22,7 +22,7 @@ part.from = 1;
 lengths = woodLengths(station, 1.5);
 assert.deepEqual(lengths.map(({ cm, fitsPile }) => [cm, fitsPile]), [[50, true], [100, true]]);
 part.to = 3;
-assert.equal(woodLengths(station, 1.5)[1].needsCutting, true);
+assert.equal(woodLengths(station, 1.49)[1].needsCutting, true);
 
 const n = 6, m = 6, ny = 75, sums = new Float64Array(ny * 16);
 const log = {

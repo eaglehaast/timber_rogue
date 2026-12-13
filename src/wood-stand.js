@@ -290,7 +290,7 @@ export async function startWoodStand() {
     sayNotice(customNotice || `В костёр: ${body.wood.title}`);
   }
 
-  // Приёмка подходящего полена (50–100 см) из зоны приёмки в поленницу (работает с любым игровым телом Limb).
+  // Приёмка подходящего полена из зоны приёмки в поленницу (работает с любым игровым телом Limb).
   function acceptLogIntoWoodpile(body) {
     const wIdx = world.bodies.indexOf(body);
     if (wIdx !== -1) world.bodies.splice(wIdx, 1);
@@ -523,7 +523,7 @@ export async function startWoodStand() {
   actionBtn.addEventListener('click', toggleHold);
   el('regrow').addEventListener('click', () => { held = null; spawnSampleItems(); });
 
-  // Быстрое тестовое добавление полена (50–100 см) через зону приёмки по клавише P
+  // Быстрое тестовое добавление полена через зону приёмки по клавише P
   function quickSpawnLogToPile() {
     const length = 0.52 + rnd() * 0.46;
     const twigs = rnd() < 0.35 ? 2 : 0;
