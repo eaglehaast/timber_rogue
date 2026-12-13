@@ -634,9 +634,9 @@ export function engineeringBench({game,camera,canvas,scene,reset,obstacles,resum
     if(resumedAtTree) {leftAt=player.pos.clone();leftKey=null;resumedAtTree=false;}
     if(phase==='survey' && !tree.done && !leftAt && Math.hypot(player.pos.x-tree.base.x,player.pos.z-tree.base.z)<1.76) approach();
     if(phase==='survey' && state().held!==2 && $('cleanup-choice').hidden) {
-      if(leftAt && player.pos.distanceTo(leftAt)>1.8) leftAt=null;
+      if(leftAt && !tree.done && player.pos.distanceTo(leftAt)>1.8) leftAt=null;
       approachIn-=dt;
-      if(!leftAt && approachIn<=0) {
+      if(approachIn<=0) {
         approachIn=.25;
         const nearStump=Math.hypot(player.pos.x-tree.base.x,player.pos.z-tree.base.z)<1.76;
         const nearBody=tree.world.bodies.some(body=>(body.playerWood??[]).some(c=>{
@@ -647,7 +647,17 @@ export function engineeringBench({game,camera,canvas,scene,reset,obstacles,resum
           return Math.hypot(player.pos.x-a.x-t*dx,player.pos.z-a.z-t*dz)<1.76+c.r
             && Math.max(a.y,b.y)+c.r>=player.pos.y && Math.min(a.y,b.y)-c.r<=player.pos.y+player.eye;
         }));
-        if(nearStump || nearBody) approach();
+        if(tree.done && leftAt) {
+          if(!nearStump && !nearBody) leftAt=null;
+          // После возврата или пропила подход разрешён при движении к древесине; после «Отойти» нужен выход из её области.
+          else if(!leftKey && player.pos.distanceTo(leftAt)>.2) {
+            const available=nodes();
+            const distance=pos=>available.reduce((best,node)=>
+              Math.min(best,Math.hypot(node.point.world.x-pos.x,node.point.world.z-pos.z)),Infinity);
+            if(distance(player.pos)<1.76 && distance(player.pos)+.05<distance(leftAt)) leftAt=null;
+          }
+        }
+        if(!leftAt && (nearStump || nearBody)) approach();
       }
     }
     if(phase==='work'&&!state().saw) {
