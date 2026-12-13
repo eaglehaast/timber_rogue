@@ -1,3 +1,11 @@
+/* #room задаёт размер для общих правил стенда на любом устройстве. */
+@media (min-width: 481px) {
+  body.portrait-stand #room {
+    width:clamp(320px, 50dvh, 480px);
+    justify-self:center;
+  }
+}
+body.portrait-stand .eng-head h1 {font-size:18px}
 .ms-top,.ms-controls {display:none}
 body[data-mode="engineering"].mobile-cut {--head:80px;--bottom:calc(206px + env(safe-area-inset-bottom));--side:0px}
 .mobile-cut #stick,.ms-open :is(.eng-head,.eng-caption,.eng-sheet,#eng-adjust,#eng-back) {display:none!important}
@@ -17,7 +25,7 @@ body[data-mode="engineering"].mobile-cut {--head:80px;--bottom:calc(206px + env(
 .ms-angle svg {width:38px}
 #engineering-stand .ms-map {padding:0;background:#e4ebe5;overflow:hidden}
 .ms-map canvas {display:block;width:100%;height:auto}
-.ms-map[aria-expanded=true] {position:absolute;right:10px;top:4px;width:min(88vw,380px);z-index:5}
+.ms-map[aria-expanded=true] {position:absolute;right:10px;top:4px;width:min(88cqw,380px);z-index:5}
 .ms-controls {bottom:0;height:var(--bottom);padding-bottom:env(safe-area-inset-bottom)!important;grid-template-columns:1fr 110px;border-top:1px solid var(--edge)}
 .ms-left output {display:block;min-height:20px;color:#903620;font-size:12px}
 #engineering-stand .ms-out {width:100%;font-size:15px;background:#e9e9d8;border-radius:4px}
@@ -39,9 +47,9 @@ body[data-mode="engineering"].mobile-cut {--head:80px;--bottom:calc(206px + env(
 .ms-right output {position:absolute;bottom:112px;right:0;background:#fff9e9;border:1px solid #807c63;border-radius:5px;padding:5px 6px 5px 19px;width:106px;text-align:center;pointer-events:none;font-size:12px}
 .ms-right strong {display:block;font:bold 16px Georgia;color:#833d27}
 .ms-right output:before {content:'';position:absolute;inset:6px auto 6px 7px;width:7px;background:linear-gradient(to top,#9b442b var(--feed),#b7bda8 0);mask:repeating-linear-gradient(to top,black 0 calc(10% - 1px),transparent calc(10% - 1px) 10%)}
-@media(max-width:370px){.ms-open .ms-top{gap:5px;font-size:11px;grid-template-columns:1fr auto 84px}.ms-angle svg{width:26px}.ms-angle strong,.ms-strength strong{font-size:16px}}
+@container(max-width:370px){.ms-open .ms-top{gap:5px;font-size:11px;grid-template-columns:1fr auto 84px}.ms-angle svg{width:26px}.ms-angle strong,.ms-strength strong{font-size:16px}}
 
-@media(max-width:740px) and (orientation:portrait){
+@container(max-width:740px) and (orientation:portrait){
   .ms-enabled .eng-plan {position:static}
   .ms-enabled[data-phase="work"] .eng-plan {display:none}
   .ms-enabled[data-phase="work"] .eng-sheet {display:flex;flex-direction:column}
