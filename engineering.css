@@ -31,7 +31,7 @@ body[data-mode="engineering"]:not(.touch) #stick { display: none; }
   position: absolute; inset: 0 0 auto; height: var(--head); display: flex; align-items: center; gap: 20px;
   padding: 0 clamp(12px,2.2vw,34px); border-bottom: 3px double var(--ink); background: var(--paper);
 }
-.eng-head h1 { margin: 0; font: bold clamp(18px,2.15vw,34px)/1 Georgia,serif; letter-spacing: -.045em; }
+.eng-head h1 { margin: 0; font: bold clamp(18px,2.15cqw,34px)/1 Georgia,serif; letter-spacing: -.045em; }
 .eng-head a { color: var(--ink); text-decoration: none; font-size: 13px; padding-block: 14px; }
 .eng-head #eng-cleanup-all { min-height: 34px; padding: 4px 8px; font-size: 12px; }
 .eng-head #eng-cleanup-all[hidden] { display: none; }
@@ -96,11 +96,11 @@ body[data-mode="engineering"].touch .eng-adjust { bottom: 108px; }
 #engineering-stand .eng-history button { padding-inline: 5px; font-size: 12px; border: 0; text-decoration: underline; text-underline-offset: 3px; }
 #eng-message { margin: 4px 0 0; font-size: 12px; color: #873a28; }
 #eng-message:empty { display: none; }
-@media (max-height: 570px), (max-width: 740px) {
+@container (max-height: 570px) or (max-width: 740px) {
   #eng-saw { position: sticky; bottom: 0; z-index: 1; }
 }
-@media (max-width: 740px) and (orientation: portrait) {
-  body[data-mode="engineering"] { --side: 0px; --head: 48px; --bottom: clamp(238px, 45dvh, 354px); }
+@container (max-width: 740px) and (orientation: portrait) {
+  body[data-mode="engineering"]:not(.mobile-cut) #stage { --side: 0px; --head: 48px; --bottom: clamp(238px, 45dvh, 354px); }
   .eng-head { gap: 10px; } .eng-head span { display: none; }
   #engineering-stand #eng-cleanup-all { margin-left: auto; }
   #engineering-stand #eng-reset { margin-left: 0; font-size: 11px; }
@@ -119,8 +119,8 @@ body[data-mode="engineering"].touch .eng-adjust { bottom: 108px; }
   #engineering-stand .eng-primary { min-height: 46px; }
   .eng-history { margin: 0; } .eng-history button { min-height: 44px; }
 }
-@media (max-height: 570px) and (orientation: landscape) {
-  body[data-mode="engineering"] { --head: 43px; --side: 296px; }
+@container (max-height: 570px) and (orientation: landscape) {
+  body[data-mode="engineering"]:not(.mobile-cut) #stage { --head: 43px; --side: 296px; }
   .eng-sheet { padding: 6px 10px; } .eng-species { display: none; }
   .eng-figure { margin: 1px 0; display: flex; align-items: center; gap: 7px; }
   #eng-drawing, #eng-plan { width: 60%; } .eng-figure figcaption { font-size: 9px; }

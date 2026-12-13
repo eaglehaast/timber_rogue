@@ -7,7 +7,9 @@ if (PHONE && mode !== 'game' && mode !== 'engineering') {
   location.replace('./#stands');
 } else {
   document.body.dataset.mode = mode;
-  document.body.classList.toggle('touch', PHONE);
+  const portrait = mode === 'engineering' && new URLSearchParams(location.search).get('ui') === 'mobile';
+  document.body.classList.toggle('portrait-stand', portrait);
+  document.body.classList.toggle('touch', PHONE || portrait);
   document.querySelector('#orientation').hidden = !PHONE;
   const loading = document.querySelector('#loading');
   if (mode === 'game') {
