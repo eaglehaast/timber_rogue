@@ -1,7 +1,7 @@
 import { pointAt } from './maple.js';
-import { fitsWoodpile } from './wood-handling.js';
+import { fitsWoodpile, WOODPILE_MIN_CM, WOODPILE_MAX_CM } from './wood-handling.js';
 
-const LOG_MIN = 0.5, LOG_TARGET = 0.8, LOG_MAX = 1;
+const LOG_MIN = WOODPILE_MIN_CM / 100, LOG_TARGET = 0.8, LOG_MAX = WOODPILE_MAX_CM / 100;
 const FIRE_AXIS_MAX = 2.5, STUB_MAX = 0.3, STUB_MASS_MAX = 0.5, DISCARD_LIMIT = 0.02;
 
 export function planAutoLogLengths(length) {
@@ -11,7 +11,7 @@ export function planAutoLogLengths(length) {
 
   const minCount = Math.ceil(length / LOG_MAX - 1e-9);
   const maxCount = Math.floor(length / LOG_MIN + 1e-9);
-  const preferredCount = Math.round(length / LOG_TARGET);
+  const preferredCount = Math.round(length / LOG_TARGET + 1e-9);
   const count = Math.max(minCount, Math.min(maxCount, preferredCount));
   const piece = length / count;
   if (piece < LOG_MIN - 1e-9 || piece > LOG_MAX + 1e-9)
@@ -32,7 +32,7 @@ export function planAutoLogLayerRanges(first, end, voxel) {
   const maxCount = Math.floor(rows / minRows);
   if (maxCount < minCount) return [[first, end]];
 
-  const preferredCount = Math.round(rows * voxel / LOG_TARGET);
+  const preferredCount = Math.round(rows * voxel / LOG_TARGET + 1e-9);
   const count = Math.max(minCount, Math.min(maxCount, preferredCount));
   const baseRows = Math.floor(rows / count), extraRows = rows % count;
   const ranges = [];

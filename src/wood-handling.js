@@ -2,12 +2,15 @@ import * as THREE from 'three';
 import { pointAt } from './maple.js';
 
 export const HOLD_DROP_LOW = -0.32, PICK_RANGE = 3.6;
+export const WOODPILE_MIN_CM = 50, WOODPILE_MAX_CM = 150;
+const BRANCH_DRAG_LENGTH_CM = 100;
+const pileLengthText = `${WOODPILE_MIN_CM}–${WOODPILE_MAX_CM} см`;
 
 function assessWoodpile(radius, cm, hasMajorFork) {
   const thickEnough = radius >= 0.055;
   return {
-    fitsPile: thickEnough && !hasMajorFork && cm >= 50 && cm <= 100,
-    needsCutting: thickEnough && (cm > 100 || hasMajorFork),
+    fitsPile: thickEnough && !hasMajorFork && cm >= WOODPILE_MIN_CM && cm <= WOODPILE_MAX_CM,
+    needsCutting: thickEnough && (cm > WOODPILE_MAX_CM || hasMajorFork),
   };
 }
 
@@ -89,9 +92,10 @@ export function classifyLimbBody(body) {
     // У ветви длина и вес влияют на способ переноски. Толстую заготовку из ствола сначала разделывают.
     const needsBranchTrim = isThickStem && hasMajorFork;
     const fromBranch = mainPart.axis.level > 0 && mainPart.axis.stem === undefined;
-    const canRoll = isLog && cm <= 100 && mass > 30;
-    const tooHeavy = !fromBranch && isThickStem && (cm > 100 || hasMajorFork && mass > 28);
-    const canDrag = !tooHeavy && !canRoll && (cm > 100 || mass > 30);
+    const canRoll = isLog && cm <= WOODPILE_MAX_CM && mass > 30;
+    const tooHeavy = !fromBranch && isThickStem && (cm > WOODPILE_MAX_CM || hasMajorFork && mass > 28);
+    const canDrag = !tooHeavy && !canRoll &&
+      (cm > WOODPILE_MAX_CM || !isLog && cm > BRANCH_DRAG_LENGTH_CM || mass > 30);
     const kind = !isLog || canDrag ? (cm <= 40 && mass < 2.5 ? 'twig' : 'branch') : 'log';
 
     const title = tooHeavy
@@ -107,18 +111,18 @@ export function classifyLimbBody(body) {
               : `Бревно (${cm} см, ${mass} кг)`;
 
     const verdict = canDrag ? 'Можно тащить по земле прямо к костру' : tooHeavy
-      ? (needsBranchTrim ? 'Сначала отпили крупные боковые ветки / развилку!' : 'Бревно длиннее метра — распили на части!')
+      ? (needsBranchTrim ? 'Сначала отпили крупные боковые ветки / развилку!' : `Бревно длиннее ${WOODPILE_MAX_CM} см — распили на части!`)
       : fitsPile
         ? (canRoll
-          ? 'В поленницу (50–100 см) · тяжёлое — катим по земле как колесо'
-          : minorTwigs > 0 ? 'В поленницу (50–100 см) · мелкие веточки и листва останутся на полене' : 'Подходит в поленницу (50–100 см)')
+          ? `В поленницу (${pileLengthText}) · тяжёлое — катим по земле как колесо`
+          : minorTwigs > 0 ? `В поленницу (${pileLengthText}) · мелкие веточки и листва останутся на полене` : `Подходит в поленницу (${pileLengthText})`)
         : needsBranchTrim
           ? 'С развилкой в поленницу не ляжет — отпили сук или брось в костёр'
           : kind === 'twig'
             ? 'Мелкая ветка от полена → в костёр'
             : kind === 'branch'
               ? `Крупная ветка (${mass} кг) → в костёр (горит с дымом)`
-              : `Короткий чурбак (${cm} см < 50 см) → пойдёт в костёр`;
+              : `Короткий чурбак (${cm} см < ${WOODPILE_MIN_CM} см) → пойдёт в костёр`;
 
     body.wood = {
       kind, length, cm, radius, mass, cutDir,
@@ -148,8 +152,8 @@ export function classifyLimbBody(body) {
   const { radius, cm, isTwinBase, fitsPile } = voxelWoodpile(size);
   const cutDir = new THREE.Vector3(0, 1, 0);
   const mass = Math.round((1 / body.invMass) * 10) / 10;
-  const tooHeavy = isTwinBase || cm > 100;
-  const canRoll = !tooHeavy && cm <= 100 && mass > 30;
+  const tooHeavy = isTwinBase || cm > WOODPILE_MAX_CM;
+  const canRoll = !tooHeavy && cm <= WOODPILE_MAX_CM && mass > 30;
   const kind = fitsPile ? 'log' : 'chunk';
   const title = isTwinBase
     ? `Сдвоенный комель (${cm} см, ${mass} кг)`
@@ -163,10 +167,10 @@ export function classifyLimbBody(body) {
   const verdict = isTwinBase
     ? 'Сдвоенное бревно — сначала раздели стволы пилой!'
     : tooHeavy
-      ? 'Бревно длиннее метра — распили на части!'
+      ? `Бревно длиннее ${WOODPILE_MAX_CM} см — распили на части!`
       : fitsPile
-        ? (canRoll ? 'В поленницу (50–100 см) · тяжёлое — катим как колесо' : 'Подходит в поленницу (50–100 см)')
-        : `Короткий кусок (${cm} см < 50 см) → пойдёт в костёр`;
+        ? (canRoll ? `В поленницу (${pileLengthText}) · тяжёлое — катим как колесо` : `Подходит в поленницу (${pileLengthText})`)
+        : `Короткий кусок (${cm} см < ${WOODPILE_MIN_CM} см) → пойдёт в костёр`;
 
   body.wood = {
     kind, length, cm, radius, mass, cutDir,
