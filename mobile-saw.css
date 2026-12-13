@@ -59,3 +59,4 @@ body[data-mode="engineering"].mobile-cut {--head:80px;--bottom:calc(158px + env(
 .mobile-cut #scene {cursor:grab;touch-action:none}
 .mobile-cut #scene:active {cursor:grabbing}
 .ms-points {position:absolute;inset:0;width:100%;height:100%;pointer-events:none}
+.ms-lengths {grid-column:1/-1;line-height:1.35;max-height:100%;overflow:auto;overflow-wrap:anywhere}

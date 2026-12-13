@@ -13,6 +13,7 @@ export function mobileSaw(stand, {begin, release, withdraw, changeTilt}) {
   stand.insertAdjacentHTML('beforeend', `
     <div class="ms-top">
       <div class="ms-strength">Прочность <strong>—</strong><div><i></i></div></div>
+      <div class="ms-lengths" hidden></div>
       <div class="ms-angle" aria-label="Наклон дерева">
         <svg viewBox="0 0 42 40" aria-hidden="true">
           <path d="M15 35V4" stroke="#718378" stroke-dasharray="2 2"/>
@@ -97,7 +98,13 @@ export function mobileSaw(stand, {begin, release, withdraw, changeTilt}) {
       el('pitch b').textContent=(value>0?'+':'')+value+'°';
       el('track').dataset.tilt=value;
     },
-    read(strength,angle,warning){
+    read(strength,angle,warning,lengths,fallen){
+      el('strength').hidden=fallen;
+      el('map').hidden=fallen;
+      el('angle').hidden=Boolean(lengths);
+      el('lengths').hidden=!lengths;
+      if(lengths) el('lengths').textContent=lengths.map((fragment,index)=>
+        `${index ? 'К вершине' : 'К комлю'}: ${fragment.display} · ${fragment.fitsPile ? 'в поленницу' : fragment.needsCutting ? 'разделать' : 'не подходит'}`).join(' / ');
       el('strength strong').textContent=strength?Math.round(strength.percent)+'%':'—';
       el('strength i').style.width=(strength?.percent??0)+'%';
       el('angle strong').textContent=angle;

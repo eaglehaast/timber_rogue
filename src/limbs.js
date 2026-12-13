@@ -256,7 +256,7 @@ export function strain(N, M, r) {
 }
 
 // За точкой s оси axis — та же ось дальше s и всё, что растёт на ней дальше: лежит ли там точка at оси a.
-const beyond = (axis, s) => (a, at) => {
+export const beyond = (axis, s) => (a, at) => {
   if (a === axis) return at > s;
   for (let c = a; c.parent; c = c.parent) if (c.parent === axis) return c.attach > s;
   return false;
