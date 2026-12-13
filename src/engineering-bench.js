@@ -16,6 +16,7 @@ const signed = n => (n > 0 ? '+' : '') + Math.round(n) + '°';
 const decimal = n => n.toLocaleString('ru', { maximumFractionDigits: 1 });
 const V = (x=0,y=0,z=0) => new THREE.Vector3(x,y,z);
 const NAVIGATION_TIE = 1e-6;
+const MIN_DETACHED_LENGTH = .5;
 const identities = new WeakMap();
 let nextIdentity = 0;
 const identity = object => {
@@ -89,6 +90,10 @@ function spatialStations(tree, range) {
     }
   });
   for(const body of tree.world.bodies) {
+    if(body.limb) {
+      const main=body.limb.parts[0];
+      if(main.to-main.from<MIN_DETACHED_LENGTH) continue;
+    }
     for(const limb of body.limbs ?? (body.limb ? [body.limb] : [])) {
       limb.group.updateWorldMatrix(true,false);
       for(const part of limb.parts) {
@@ -105,6 +110,14 @@ function spatialStations(tree, range) {
       }
     }
     for(const log of body.voxels ? [body.voxels] : body.logs ?? []) {
+      if(!body.limbs?.length) {
+        let low=log.ny, high=-1;
+        for(let row=0;row<log.ny;row++) {
+          if(![0,4,8,12].some(offset=>log.sums[row*16+offset]>0)) continue;
+          low=Math.min(low,row); high=row;
+        }
+        if((high-low+1)*VOXEL<MIN_DETACHED_LENGTH) continue;
+      }
       log.group.updateWorldMatrix(true,false);
       const rows=[], sections=new Map();
       const candidates=new Set(log.cutRows ?? []);
