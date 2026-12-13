@@ -22,7 +22,7 @@ const stumpNodes = spatialNodes(tree, range);
 assert.ok(stumpNodes.some(node => node.station.kind === 'trunk'), 'короткий пень остаётся доступен');
 
 function logWithRows(count, width = 6) {
-  const low = 10, ny = 50, group = new THREE.Group();
+  const low = 10, ny = 90, group = new THREE.Group();
   group.position.y = .8;
   group.rotation.z = Math.PI / 2;
   const sums = new Float64Array(ny * 16);
@@ -36,33 +36,41 @@ function logWithRows(count, width = 6) {
     at: (i, row, k) => i >= 0 && i < width && k >= 0 && k < width && row >= low && row < low + count,
   };
 }
-const shortLog = logWithRows(24), boundaryLog = logWithRows(25), longLog = logWithRows(35);
+const shortLog = logWithRows(24), boundaryLog = logWithRows(25), longLog = logWithRows(51);
 tree.world.bodies = [shortLog, boundaryLog, longLog].map(voxels => ({ voxels }));
 let nodes = spatialNodes(tree, range);
 assert.ok(!nodes.some(node => node.station.log === shortLog), 'комель короче 50 см не получает точек');
-assert.ok(nodes.some(node => node.station.log === boundaryLog), 'комель длиной ровно 50 см доступен');
-assert.ok(nodes.some(node => node.station.log === longLog), 'длинное наклонённое бревно доступно');
+assert.ok(!nodes.some(node => node.station.log === boundaryLog), 'комель длиной 50 см не получает новых точек');
+assert.ok(nodes.some(node => node.station.log === longLog), 'бревно длиннее метра доступно');
 assert.ok(nodes.some(node => node.station.kind === 'trunk'), 'пень остаётся доступен рядом с обломками');
 assert.equal(tree.world.bodies.length, 3, 'фрагменты остаются в сцене');
 
-const thinLog = logWithRows(35, 4);
+const thinLog = logWithRows(51, 4);
 tree.world.bodies = [{ voxels: thinLog }];
 assert.ok(!spatialNodes(tree, range).some(node => node.station.log === thinLog), 'порог диаметра сохранён');
 
-const axis = makeAxis([new THREE.Vector3(0, .8, 0), new THREE.Vector3(1, .8, 0)], () => .08, {});
+const axis = makeAxis([new THREE.Vector3(0, .8, 0), new THREE.Vector3(1.2, .8, 0)], () => .08, {});
+axis.stem = 0;
 function limbWithLength(length) {
   const part = { axis, from: 0, to: length };
-  return { parts: [part], group: new THREE.Group(), root: () => 0,
+  return { parts: [part], group: new THREE.Group(), root: () => 0, kerfs: [],
     shape: [{ axis, from: 0, to: length, r: .08 }] };
 }
-const shortLimb = limbWithLength(.49), boundaryLimb = limbWithLength(.5), longLimb = limbWithLength(.8);
+const shortLimb = limbWithLength(.49), boundaryLimb = limbWithLength(.5), longLimb = limbWithLength(1.2);
 tree.world.bodies = [shortLimb, boundaryLimb, longLimb].map(limb => ({ limb }));
 nodes = spatialNodes(tree, range);
 assert.ok(!nodes.some(node => node.station.limb === shortLimb), 'короткая отделённая ветвь не получает точек');
-assert.ok(nodes.some(node => node.station.limb === boundaryLimb), 'ветвь длиной ровно 50 см доступна');
-assert.ok(nodes.some(node => node.station.limb === longLimb), 'длинная отделённая ветвь доступна');
+assert.ok(!nodes.some(node => node.station.limb === boundaryLimb), 'ось длиной 50 см не получает новых точек');
+assert.ok(nodes.some(node => node.station.limb === longLimb), 'ось длиннее метра доступна');
 
+shortLog.cutRows.add(15);
+shortLimb.kerfs.push({axis,s:.2});
+tree.world.bodies = [{voxels: shortLog}, {limb: shortLimb}];
+nodes = spatialNodes(tree, range);
+assert.ok(nodes.some(node => node.station.log === shortLog && node.row === 15), 'начатый пропил короткого комля доступен');
+assert.ok(nodes.some(node => node.station.limb === shortLimb && node.point.s === .2), 'начатый пропил короткой оси доступен');
+shortLog.cutRows.clear();
 tree.world.bodies = [{ limbs: [longLimb], logs: [shortLog] }];
 nodes = spatialNodes(tree, range);
-assert.ok(nodes.some(node => node.station.log === shortLog), 'короткий комель, связанный с деревом, доступен');
+assert.ok(!nodes.some(node => node.station.log === shortLog), 'короткий комель, связанный с деревом, не получает новых точек');
 console.log('Короткие фрагменты, порог 50 см, длинная древесина и пень проверены.');
