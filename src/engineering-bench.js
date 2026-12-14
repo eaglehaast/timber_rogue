@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { walkingPanel } from './mobile-walk.js';
 import { mobileSaw } from './mobile-saw.js';
 import { markFallArea } from './mobile-sector.js';
 import { ENGINEERING_RING_STEP, ringHeights, pointAzimuth, trunkSurfacePoint } from './engineering-geometry.js';
@@ -456,6 +457,7 @@ export function engineeringBench({game,camera,canvas,scene,reset,obstacles,resum
   let lengthStamp='', lengths=null;
   let stickDirection='', repeatIn=0, approachIn=0, resumedAtTree=false;
   const state=()=>game.probe();
+  const walk=mobile && walkingPanel(stand,game,$,approach);
   const key=()=>pointKey(station,row,side,point);
   const nodes=()=>spatialNodes(tree,game.engineeringAccessRange());
   function status(title,hint='') {
@@ -477,6 +479,7 @@ export function engineeringBench({game,camera,canvas,scene,reset,obstacles,resum
   function sync() {
     const working=phase==='work', saw=state().saw;
     stand.dataset.phase=phase;
+    walk?.show(phase==='survey');
     if(mobile && cutting!==working){
       cutting=working;
       mobile.show(working);
@@ -824,9 +827,11 @@ export function engineeringBench({game,camera,canvas,scene,reset,obstacles,resum
       forecast.dir=V();
     }
     hazard?.(standingCut,tree,forecast);
-    paintDrawing(cutting?mobile.plan:plan,g=>drawPlan(g,tree,envelope,forecast,player,obstacles,trees,cutting),cutting);
+    const compact=cutting || (mobile && phase==='survey');
+    paintDrawing(compact?mobile.plan:plan,g=>drawPlan(g,tree,envelope,forecast,player,obstacles,trees,compact),compact);
     const section=phase==='work'&&saw;
     $('value-a').textContent=Math.round(tree.mass)+' кг';
+    if(phase==='survey')walk?.refresh();
     const strength=fallen ? null : remainingStrength(tree.lean,tree.sec), strengthValue=$('strength');
     strengthValue.hidden=strength===null || phase==='done';
     if(!strengthValue.hidden) {
@@ -851,7 +856,8 @@ export function engineeringBench({game,camera,canvas,scene,reset,obstacles,resum
     if(phase==='work' && station.body) shadow.hide(); else shadow.update(tree);
     const {player}=state();
     if(resumedAtTree) {leftAt=player.pos.clone();leftKey=null;resumedAtTree=false;}
-    if(phase==='survey' && !tree.done && !leftAt && Math.hypot(player.pos.x-tree.base.x,player.pos.z-tree.base.z)<1.76) approach();
+    if(phase==='survey') walk?.tick(dt);
+    if(phase==='survey' && state().held!==2 && !tree.done && !leftAt && Math.hypot(player.pos.x-tree.base.x,player.pos.z-tree.base.z)<1.76) approach();
     if(phase==='survey' && state().held!==2 && $('cleanup-choice').hidden) {
       if(leftAt && !tree.done && player.pos.distanceTo(leftAt)>1.8) leftAt=null;
       approachIn-=dt;

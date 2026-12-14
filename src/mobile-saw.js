@@ -1,7 +1,8 @@
+import { recall, keep } from './preferences.js';
 import { brassExit, sawDisplay } from './mobile-saw-display.js';
 
 // Доля предельной скорости. Ноль всегда останавливает подачу сразу.
-const speeds = [0, .3, .6, 1];
+const speeds = [0, .15, .3, .8];
 const positions = [-72, -36, 0, 36];
 export function effort(dy,current){
  if(dy>=28)return 3;
@@ -94,9 +95,15 @@ export function mobileSaw(stand, {begin, release, withdraw, changeTilt}) {
   const pitch=el('pitch input');
   pitch.oninput=()=>changeTilt(pitch.valueAsNumber);
   const display=sawDisplay(stand);
-  let pointer=null, startY, startX, lastY, lateral=false, level=2, active=false;
+  let pointer=null, startY, startX, lastY, lateral=false, level, active=false;
+  let preferred=recall('saw-speed',[2,1,3]);
   const control={feed:0,speed:0,bias:0,pressureTurn,advance:dt=>advanceFeed(control,dt),move:display.move};
   function select(value){
+    // Ноль приостанавливает текущий рез, сохраняя рабочую ступень.
+    if(value && value!==preferred){
+      preferred=value;
+      keep('saw-speed',value);
+    }
     level=value;
     gauge.value=String(level);
     gauge.setAttribute('aria-valuetext',['Пауза','Осторожный','Базовый','Сильный'][level]);
@@ -112,7 +119,7 @@ export function mobileSaw(stand, {begin, release, withdraw, changeTilt}) {
     select(gauge.valueAsNumber);
     if(pointer!==null)startY=lastY+positions[level];
   };
-  select(2);
+  select(preferred);
   function bias() {
     control.bias=slider.valueAsNumber;
     el('track').style.setProperty('--side-input',control.bias);
@@ -155,12 +162,12 @@ export function mobileSaw(stand, {begin, release, withdraw, changeTilt}) {
   return {
     control, plan:map.querySelector('canvas'),
     start,
-    stop(){pointer=null;active=false;select(2);},
+    stop(){pointer=null;active=false;select(preferred);},
     show(open){
       stand.classList.toggle('ms-open',open);
       document.body.classList.toggle('mobile-cut',open);
       map.setAttribute('aria-expanded','false');
-      if(!open){slider.value='0';bias();select(2);}
+      if(!open){slider.value='0';bias();select(preferred);}
     },
     tilt(value,locked){
       pitch.value=String(value);
