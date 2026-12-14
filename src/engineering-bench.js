@@ -577,7 +577,8 @@ export function engineeringBench({game,camera,canvas,scene,reset,obstacles,resum
     if(drag||phase!=='work'||owner!==null)return;
     if(cutting)return changeTilt(THREE.MathUtils.clamp(tilt+45*direction,-45,45));
     const desired=stepAngle(tilt,direction);
-    tilt+=game.tiltEngineeringCut(desired-tilt);
+    const sign=station.kind==='trunk'?-1:1;
+    tilt+=sign*game.tiltEngineeringCut(sign*(desired-tilt));
     $('message').textContent=Math.abs(desired-tilt)>.05?'Шину держат стенки пропила. Для другой плоскости начни новый пропил.':'';
     sync(); previousDrawing='';
   }

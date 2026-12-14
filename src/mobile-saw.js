@@ -9,6 +9,28 @@ export function pressureTurn(current, side, step, length, voxel) {
   return Math.max(-max, Math.min(max, side * Math.PI * 7 / 180 - current));
 }
 
+// Видимая часть офорта из этюда 05. Контуры строятся один раз при создании панели.
+function endGrain() {
+  const paths=[];
+  function ring(r,width) {
+    let d='';
+    for(let i=0;i<=72;i++){
+      const t=i*Math.PI/72;
+      const u=r*(1+.032*Math.sin(3*t+r/87)+.015*Math.cos(8*t)+.009*Math.sin(17*t+r/19)+.004*Math.sin(49*t));
+      const x=-8+8*r/94+u*Math.cos(t), y=12-12*r/94+u*.88*Math.sin(t);
+      d+=(i?'L':'M')+x.toFixed(1)+' '+y.toFixed(1);
+    }
+    paths.push(`<path d="${d}" stroke-width="${width}"/>`);
+  }
+  for(let i=9;i<=26;i++){
+    const r=i*3.5+1.1*Math.sin(i*1.38);
+    ring(r,i%4?.65:1.15);
+    if(i%3===0)ring(r+.95,.38);
+  }
+  ring(92,1.4);
+  return paths.join('');
+}
+
 export function mobileSaw(stand, {begin, release, withdraw, changeTilt}) {
   stand.insertAdjacentHTML('beforeend', `
     <div class="ms-top">
@@ -28,16 +50,23 @@ export function mobileSaw(stand, {begin, release, withdraw, changeTilt}) {
     </div>
     <button class="ms-out"><svg width="24" height="24" viewBox="0 0 32 32" fill="none" stroke="currentColor" stroke-width="2"><path d="M17 4H28V28H17M21 16H3L10 9M3 16L10 23"/></svg>Отойти</button>
     <div class="ms-controls">
-      <label class="ms-pitch">Наклон<input type="range" min="-45" max="45" step="45" value="0"><b>0°</b></label>
-      <div class="ms-left">
-        <output role="status"></output>
-        <label for="ms-bias">Нажим по шине</label>
-        <div class="ms-track"><div><i>↔</i></div>
+      <div class="ms-adjust">
+        <svg class="ms-wood" aria-hidden="true" viewBox="0 0 390 202" preserveAspectRatio="none">
+          <g transform="translate(181.5 -48.22) scale(1.21)" fill="none" stroke="#745634" opacity=".29">${endGrain()}</g>
+        </svg>
+        <div class="ms-pitch">
+          <b>Наклон</b>
+          <div class="ms-angles"><span>+45°</span><span>0°</span><span>−45°</span></div>
+          <input aria-label="Наклон шины" type="range" min="-45" max="45" step="45" value="0">
+        </div>
+        <div class="ms-left"><output role="status"></output></div>
+        <div class="ms-track" data-tilt="0">
+          <div class="ms-bar" aria-hidden="true"><div class="ms-roll"><i></i><i></i><i></i></div></div>
+          <label for="ms-bias">Нажим</label>
+          <div class="ms-stops"><span>Левый</span><span>Вся шина</span><span>Правый</span></div>
           <input type="range" id="ms-bias" min="-1" max="1" step="1" value="0">
         </div>
-        <div class="ms-stops"><span>Левый</span><span>Вся шина</span><span>Правый</span></div>
-      </div>
-      <div class="ms-right">
+      </div><div class="ms-right">
         <output hidden>Сильнее ↑<strong></strong>Слабее ↓</output>
         <button class="ms-trigger" aria-label="Пилить, вести вверх сильнее, вниз слабее">Пилить</button>
       </div>
@@ -95,7 +124,9 @@ export function mobileSaw(stand, {begin, release, withdraw, changeTilt}) {
     tilt(value,locked){
       pitch.value=String(value);
       pitch.disabled=locked;
-      el('pitch b').textContent=(value>0?'+':'')+value+'°';
+      pitch.setAttribute('aria-valuetext',value===0?'Горизонтально':value>0?'Сверху вниз':'Снизу вверх');
+      const angles=el('angles').children;
+      for(let i=0;i<3;i++) angles[i].classList.toggle('selected',value===45-45*i);
       el('track').dataset.tilt=value;
     },
     read(strength,angle,warning,lengths,fallen){
