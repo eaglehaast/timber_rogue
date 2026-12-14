@@ -5,12 +5,14 @@ globalThis.location={search:'?stand=engineering&ui=mobile'};
 T.TextureLoader.prototype.load=()=>new T.Texture();
 const ctx=new Proxy({createRadialGradient:()=>({addColorStop(){}})},{get:(o,k)=>o[k]??(()=>{})});
 const elements=new Map(), listeners={};
+const savedValues=new Map();
+globalThis.localStorage={getItem:k=>savedValues.get(k),setItem:(k,v)=>savedValues.set(k,String(v))};
 function el(key){
  if(elements.has(key))return elements.get(key);
  const e={clientWidth:400,clientHeight:540,
-   prepend(){},getBoundingClientRect:()=>({left:0,top:0}),
+   prepend(){},append(){},cloneNode(){return el(key+"-copy")},firstElementChild:{style:{}},getBoundingClientRect:()=>({left:0,top:0}),
    style:{setProperty(){}},dataset:{},
-   children:[0,1,2].map(()=>({classList:{toggle(){}}})),
+   children:[0,1,2].map(()=>({getAttribute(){},setAttribute(){},classList:{toggle(){}}})),
    classList:{toggle(k,v){this[k]=v},add(){},remove(){},contains(){return false}},
    addEventListener(k,f){const old=this[k];this[k]=e=>{old?.(e);f(e)}},
    getContext:()=>ctx,querySelector:el,
@@ -33,7 +35,7 @@ const game={probe:()=>state,enter(){},clearEngineeringCut(){state.saw=null},
    setEngineeringPose(pos,yaw,pitch,eye){state.player.pos.copy(pos);camera.position.copy(pos).setY(eye);camera.rotation.set(pitch,yaw,0,'YXZ')},
    engineeringAccessRange:()=>({min:0,max:2,reach:3}),hasFallenWood:()=>false,
    setEngineeringCut(point){state.saw=point.resume??{target:point,depth:0,q:new T.Quaternion(),edge:point.world,origin:point.world}},
-   engineeringStick:{side:0,ahead:0},engineeringCameraHeight:()=>1.6,engineeringBar:()=>({length:.46,width:.05}),
+   engineeringStick:{side:0,ahead:0,reset(){}},engineeringCameraHeight:()=>1.6,engineeringBar:()=>({length:.46,width:.05}),
    setEngineeringControl(c){control=c},press(){pressed=true},release(){pressed=false}};
 const bench=engineeringBench({game,camera,canvas:el('canvas'),scene,obstacles:[]});
 bench.start();el('eng-approach').onclick();
@@ -41,18 +43,19 @@ assert.ok(control);
 const btn=el('.ms-trigger');
 btn.onpointerdown({button:0,preventDefault(){},pointerId:8,clientX:200,clientY:130});
 bench.tick(1);
-assert.ok(pressed);assert.equal(control.feed,.6);
-btn.onpointermove({pointerId:8,clientX:200,clientY:34});assert.equal(control.feed,1);
+assert.ok(pressed);assert.equal(control.feed,.3);
+btn.onpointermove({pointerId:8,clientX:200,clientY:34});assert.equal(control.feed,.8);
 const speed=el('.ms-speed');
+assert.equal(savedValues.get('saw-speed'),'3');
 const tap=value=>{speed.valueAsNumber=value;speed.oninput()};
-tap(0);
+tap(0);assert.equal(savedValues.get('saw-speed'),'3');
 assert.equal(control.feed,0);
 assert.ok(pressed);
 tap(1);
-assert.equal(control.feed,.3);
+assert.equal(control.feed,.15);
 btn.onpointermove({pointerId:8,clientX:225,clientY:34});
 assert.equal(control.bias,1);
-assert.equal(control.feed,.3);
+assert.equal(control.feed,.15);
 btn.onpointermove({pointerId:8,clientX:200,clientY:34});
 assert.equal(control.bias,0);
 btn.onpointermove({pointerId:8,clientX:175,clientY:34});
@@ -60,14 +63,23 @@ assert.equal(control.bias,-1);
 el('.ms-track input').valueAsNumber=-1;el('.ms-track input').oninput();assert.equal(control.bias,-1);
 btn.pointercancel({pointerId:8});assert.ok(!pressed);assert.equal(control.feed,0);
 
+assert.equal(speed.value,'1');
 tap(3);
 assert.equal(control.feed,0);
 assert.ok(!pressed);
 btn.onpointerdown({button:0,preventDefault(){},pointerId:9,clientX:200,clientY:130});
-assert.equal(control.feed,1);
+assert.equal(control.feed,.8);
 btn.pointerup({pointerId:9});
 assert.equal(control.feed,0);
 assert.equal(control.speed,0);
+assert.equal(speed.value,'3');
+btn.onpointerdown({button:0,preventDefault(){},pointerId:10,clientX:200,clientY:130});
+assert.equal(control.feed,.8);
+btn.onpointermove({pointerId:10,clientX:200,clientY:202});
+assert.equal(control.feed,.15);
+btn.pointerup({pointerId:10});
+assert.equal(speed.value,'1');
+assert.equal(savedValues.get('saw-speed'),'1');
 
 // Выбранный угол не меняется при проходе через запил с другим наклоном.
 const pitch=el('.ms-pitch input');
@@ -97,5 +109,5 @@ const saved=state.saw;
 swipe(74,0,'pointercancel');assert.equal(state.saw,saved);
 swipe(8*74,0);assert.equal(state.saw,saved);
 el('.ms-out').onclick();assert.equal(control,null);
-el('eng-approach').onclick();bench.finish('Падение');assert.equal(control,null);
+el('eng-approach').onclick();assert.equal(speed.value,'1');bench.finish('Падение');assert.equal(control,null);
 console.log('Проверены обход, высота, восстановление запила, отмена жеста и подача.');

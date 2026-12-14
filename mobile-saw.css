@@ -87,3 +87,33 @@ body[data-mode="engineering"].mobile-cut {--head:80px;--bottom:calc(min(38.97436
 .mobile-cut #scene:active {cursor:grabbing}
 .ms-points {position:absolute;inset:0;width:100%;height:100%;pointer-events:none}
 .ms-lengths {grid-column:1/-1;line-height:1.35;max-height:100%;overflow:auto;overflow-wrap:anywhere}
+
+/* Обзор двора. Поле камеры совпадает с полем пиления. */
+.walking {display:none}
+body.walking-mode[data-mode=engineering] #stage {--head:80px;--bottom:calc(min(38.97436cqw,187.08px) + env(safe-area-inset-bottom));--side:0px}
+.walking-mode :is(.eng-caption,.eng-sheet,.eng-head h1,.eng-head a,.eng-head span){display:none}
+.walking-mode .eng-head{padding:0 3cqw;gap:2cqw;justify-content:space-between}
+.eng-head strong{display:none}
+.walking-mode .eng-head strong{display:block;color:#82572c;font:bold 4.5cqw Georgia;white-space:nowrap}
+.walking-mode .eng-head .ms-map{width:min(23cqw,94px);flex:none}
+.walking-mode .eng-head .ms-map[aria-expanded=true]{width:88cqw}
+.walking-mode #engineering-stand #eng-reset{margin:0;padding:0 2cqw;font-size:3.3cqw}
+.walking-mode .eng-cleanup{position:absolute;top:var(--head);margin:0;pointer-events:auto;z-index:2}
+.walking-mode .walking{display:flex;position:absolute;left:0;right:0;align-items:center;pointer-events:auto;color:#294340;user-select:none;-webkit-user-select:none}
+.walking-mode .walking{bottom:0;height:var(--bottom);border-top:1px solid #9a917c;padding-bottom:env(safe-area-inset-bottom);background:#f6efdb}
+.deck{position:relative;width:100%;height:100%;font:bold 3.2cqw Arial;isolation:isolate}
+.deck .ms-wood{z-index:-1;opacity:.72}
+#engineering-stand .deck .act{position:absolute;bottom:100%;left:.65cqw;background:linear-gradient(#f2daaa,#d7b67a);border:1.6px solid #39483b;box-shadow:inset 0 0 0 2px #f7e3bb,0 1px 2px #51301f55;border-radius:1.8cqw;min-height:11cqw;padding:0 3cqw;font:bold 4cqw Arial;color:#2e403a}
+.travel,.camera,.tools{position:absolute;top:0;height:100%;display:flex;align-items:center;justify-content:center;flex-direction:column;gap:1.3cqw;width:35%}
+.travel{left:1%}.camera{right:1%}
+.deck b{font:bold 2.85cqw Arial;text-transform:uppercase;letter-spacing:.11em}
+.tools{left:36%;width:28%}
+#engineering-stand .tools button{background:#f9f2df;border:1px solid #717a69;border-radius:2cqw;font:bold 3.45cqw Georgia;width:100%;height:41%;min-height:0;padding:1cqw;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:.5cqw}
+.tools img{max-width:100%;height:8.5cqw;object-fit:contain;pointer-events:none}
+#engineering-stand .tools [aria-pressed=true]{background:linear-gradient(165deg,#f6dfae,#dbb880);box-shadow:inset 0 0 0 .65cqw #fff0c8,0 .5cqw 0 #74462c;border:1.5px solid #75482c;color:#642b1d}
+body.walking-mode[data-mode=engineering] #engineering-stand #stick,.dial{color:#294340;position:relative;inset:auto!important;display:grid;place-items:center;width:29.5cqw!important;height:29.5cqw!important;border:none;touch-action:none;border-radius:50%;background:radial-gradient(circle,#b8ab87 0 29%,#ded4b6 30% 54%,#fff5dc 55% 65%,#b5a47f 66% 68%,transparent 69%)}
+.dial svg{position:absolute;inset:0;width:100%;height:100%;pointer-events:none}
+#engineering-stand .dial span{width:44%;height:44%;border-radius:50%;background:radial-gradient(circle at 37% 27%,#f6dfae,#c49859);border:.6cqw solid #394739;box-shadow:inset 0 0 0 .75cqw #ffe8b7,0 .7cqw .65cqw #51322466;display:grid;place-items:center;z-index:1}
+#engineering-stand .viewpad span{background:radial-gradient(circle at 37% 27%,#c96a47,#89331e);box-shadow:inset 0 0 0 .7cqw #ebb683,0 .7cqw .7cqw #51322466}
+.dial span:after{content:'';width:47%;height:47%;border:1px solid #54433088;border-radius:50%}
+.deck output:not(:empty){position:absolute;bottom:calc(100% + 14cqw);left:3cqw;right:3cqw;background:var(--paper);padding:2cqw;text-align:center;border-radius:1cqw}

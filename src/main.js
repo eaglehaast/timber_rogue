@@ -1,3 +1,4 @@
+import { recall, keep } from './preferences.js';
 import { makeCutGuide } from './cut-guide.js';
 import { trunkSurfacePoint } from './engineering-geometry.js';
 import { findResumableCut } from './cut-resume.js';
@@ -134,11 +135,6 @@ let sawPointer = null;
 // Угол обзора по вертикали. Широкий угол у ствола растягивает картинку и укачивает,
 // поэтому по умолчанию он умеренный, а клавиши − и = его меняют.
 let fov = fieldOfView();
-// Выбор пилы, шины и ракурса тоже запоминаем: что было в list под key, а нет — первое.
-const recall = (key, list) => {
-  try { return list.find((v) => String(v) === localStorage.getItem(key)) ?? list[0]; } catch { return list[0]; }
-};
-const keep = (key, value) => { try { localStorage.setItem(key, value); } catch {} };
 const aimPlane = makeCutGuide();
 // Инвентарь: две пилы, руки и приставная лестница. Пила — вещь: она в руках, на поясе или осталась
 // в дереве (left — её копия там, tree — у какого дерева). Зажатую в пропиле (stuck) не вынуть;
@@ -3278,9 +3274,9 @@ export async function attachGame({ scene: yard, camera: eyes, ground: floor, gro
     mode = 'free';
     trigger = false;
   };
-  const selectEngineeringHands = () => {
-    if (!engineeringEnabled || !playing) throw new Error('selectEngineeringHands: стенд не активен');
-    take(2);
+  const selectEngineeringTool = (index) => {
+    if (!engineeringEnabled || !playing) throw new Error('selectEngineeringTool: стенд не активен');
+    take(index);
   };
   const tiltEngineeringCut = (degrees) => {
     if (!engineeringEnabled || !playing || !saw) throw new Error('tiltEngineeringCut: пила не приложена');
@@ -3297,7 +3293,8 @@ export async function attachGame({ scene: yard, camera: eyes, ground: floor, gro
     spawn, placeWoodyard: woodyard?.placeByGate, regrow, canStand, enter, leave, tick, look, touchWalk, cost,
     hasFallenWood: () => eligibleFallenTrees().length > 0,
     cleanFallenWood: cleanAllFallenTrees,
-    setEngineeringPose, engineeringCameraHeight, engineeringAccessRange, setEngineeringCut, clearEngineeringCut, tiltEngineeringCut, selectEngineeringHands,
+    setEngineeringPose, engineeringCameraHeight, engineeringAccessRange, setEngineeringCut, clearEngineeringCut, tiltEngineeringCut,
+    selectEngineeringHands: () => selectEngineeringTool(2), selectEngineeringSaw: () => selectEngineeringTool(0),
     setEngineeringControl(control) { engineeringControl = control; },
     engineeringBarEnd(side) {
       const axis = new THREE.Vector3(1,0,0).applyQuaternion(sawModel.quaternion);
