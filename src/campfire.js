@@ -171,7 +171,7 @@ export function buildWoodpileFrame(pos = PILE_POS) {
   return group;
 }
 
-export function buildCampfire(origin, side, rnd) {
+export function buildCampfire(origin, side, rnd, { withSmoke = true } = {}) {
   const group = new THREE.Group();
   group.position.copy(origin);
   const ashMaterial = decal(ash);
@@ -197,10 +197,11 @@ export function buildCampfire(origin, side, rnd) {
     group.add(flame);
     return { flame, x, z, phase: rnd(), speed: 0.31 + rnd() * 0.37, size: 0.19 + rnd() * 0.18 };
   });
-  const smoke = new Smoke(new THREE.Vector3(0, 0.39, 0), rnd);
+  const smoke = withSmoke ? new Smoke(new THREE.Vector3(0, 0.39, 0), rnd) : null;
   const light = new THREE.PointLight(0xff823a, 1.1, 4.3);
   light.position.set(0, 0.60, 0);
-  group.add(smoke, light);
+  if (smoke) group.add(smoke);
+  group.add(light);
 
   // Искры живут одним коротким залпом, только при касании свежей ветки.
   const sparkCount = 9, coords = new Float32Array(sparkCount * 3);
@@ -226,12 +227,14 @@ export function buildCampfire(origin, side, rnd) {
   function tick(dt, time, burning) {
     coals.tick(dt, time);
     boost += ((burning ? 1 : 0) - boost) * -Math.expm1(-2.6 * dt);
-    smoke.top.set(landing.x * boost, coals.heightAt(landing.x * boost, landing.y * boost) + 0.06, landing.y * boost);
-    smoke.tick(dt);
-    for (const { sprite } of smoke.puffs) {
-      sprite.material.opacity *= 0.12 + boost * 0.67;
-      sprite.scale.multiplyScalar(0.49 + boost * 0.33);
-      sprite.visible = sprite.material.opacity > 0.012;
+    if (smoke) {
+      smoke.top.set(landing.x * boost, coals.heightAt(landing.x * boost, landing.y * boost) + 0.06, landing.y * boost);
+      smoke.tick(dt);
+      for (const { sprite } of smoke.puffs) {
+        sprite.material.opacity *= 0.12 + boost * 0.67;
+        sprite.scale.multiplyScalar(0.49 + boost * 0.33);
+        sprite.visible = sprite.material.opacity > 0.012;
+      }
     }
     light.intensity = (0.90 + 0.10 * Math.sin(time * 2.8)) * (1 + 0.75 * boost);
     tongues.forEach(({ flame, x, z, phase, speed, size }, i) => {
@@ -338,7 +341,7 @@ export function scorchLimb(limb, reach) {
 }
 
 // Единый контроллер хоздвора (плитняк + поленница + костёр) — работает одинаково на стенде (wood-stand.js) и в игре (main.js).
-export function createWoodyard({ scene, origin = new THREE.Vector3(), yaw = 0, withFence = true, withPaving = true, rnd = generator(42), onNotice = () => {}, onPileCount = () => {} }) {
+export function createWoodyard({ scene, origin = new THREE.Vector3(), yaw = 0, withFence = true, withPaving = true, withSmoke = true, rnd = generator(42), onNotice = () => {}, onPileCount = () => {} }) {
   const root = new THREE.Group();
   root.position.copy(origin);
   root.rotation.y = yaw;
@@ -351,7 +354,7 @@ export function createWoodyard({ scene, origin = new THREE.Vector3(), yaw = 0, w
   if (pad) root.add(pad.mesh);
   if (withFence) root.add(buildBackFence());
 
-  const campfire = buildCampfire(FIRE_POS, FIRE_SIDE, generator(394));
+  const campfire = buildCampfire(FIRE_POS, FIRE_SIDE, generator(394), { withSmoke });
   root.add(campfire.group);
   const fire = campfire.group.position;
   let pileDirection = 1;
