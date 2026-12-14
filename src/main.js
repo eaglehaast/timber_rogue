@@ -248,7 +248,7 @@ async function regrow(rnd = Math.random, progress) {
   awaitingCleanupChoice = false;
   clearTimeout(resultTimer);
   resultEl.hidden = cleanupButton.hidden = true;
-  const seeds = plots.map((_,slot) => mixedPlanting ? Math.floor(slot/mapleRadii.length)%variantsPerRadius : (rnd() * 2 ** 32) >>> 0);
+  const seeds = plots.map((plot,slot) => plot.seed ?? (mixedPlanting ? Math.floor(slot/mapleRadii.length)%variantsPerRadius : (rnd() * 2 ** 32) >>> 0));
   const legacyLeaves = plots.map((_, slot) => !fallStand?.artisticCrown?.(slot));
   if (legacyLeaves.some(Boolean)) await loadLeafAtlas();
   const resources = await Promise.all(plots.map((plot, slot) => loadMaple(plot.r, seeds[slot], !legacyLeaves[slot], legacyLeaves[slot])));
@@ -3110,7 +3110,7 @@ function tick(now, dt) {
 }
 
 // Стенд владеет сценой, камерой и кадром. Игра добавляет в его двор клёны, пилу, хоздвор (поленницу и костёр) и управление.
-export async function attachGame({ scene: yard, camera: eyes, ground: floor, groundNormal: normal, walkable: free, createWoodyard, treePlots = MAPLES, study, crowns, cameraObstacles }) {
+export async function attachGame({ scene: yard, camera: eyes, ground: floor, groundNormal: normal, walkable: free, createWoodyard, treePlots = MAPLES, study, crowns, cameraObstacles, woodyardOptions }) {
   if (study?.fallLeavesTexture === undefined) await loadLeafAtlas();
   engineeringEnabled = Boolean(study?.engineering);
   yardCrowns = crowns;
@@ -3149,6 +3149,7 @@ export async function attachGame({ scene: yard, camera: eyes, ground: floor, gro
     origin: engineeringEnabled ? new THREE.Vector3(10, 0, 9) : undefined,
     withFence: false,
     withPaving: !engineeringEnabled,
+    ...woodyardOptions,
     onNotice: (msg) => {
       notice(msg);
       if (round) {

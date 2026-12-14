@@ -438,7 +438,7 @@ export function makeGapArrows(camera,container) {
   };
 }
 
-export function engineeringBench({game,camera,canvas,scene,reset,obstacles,resumeAtTree}) {
+export function engineeringBench({game,camera,canvas,scene,reset,obstacles,resumeAtTree,spawn}) {
   const grid=makeGrid(), sector=makeSector(), shadow=engineeringMassShadow(scene), arrows=makeGapArrows(camera,$('gap-labels')), history=new Map(), drawing=$('drawing'), plan=$('plan');
   scene.add(grid.group,sector.group);
   const stand=document.getElementById('engineering-stand');
@@ -452,13 +452,14 @@ export function engineeringBench({game,camera,canvas,scene,reset,obstacles,resum
     dots.className='ms-points';
     stand.querySelector('.eng-view').prepend(dots);
   }
-  let tree, envelope, bodyMask, station, row, side, point, tilt=0;
+  let tree, landedTree, envelope, bodyMask, station, row, side, point, tilt=0;
   let phase='survey', orbit=null, owner=null, look=null, clock=0, previousDrawing='', forecast, leftAt=null, leftKey=null;
   let lengthStamp='', lengths=null;
   let stickDirection='', repeatIn=0, approachIn=0, resumedAtTree=false;
   const state=()=>game.probe();
   const walk=mobile && walkingPanel(stand,game,$,approach);
-  const key=()=>pointKey(station,row,side,point);
+  const keyOf=(s,r,i,p)=>`${tree.slot}/${pointKey(s,r,i,p)}`;
+  const key=()=>keyOf(station,row,side,point);
   const nodes=()=>spatialNodes(tree,game.engineeringAccessRange());
   function status(title,hint='') {
     $('status').textContent=title;
@@ -518,7 +519,7 @@ export function engineeringBench({game,camera,canvas,scene,reset,obstacles,resum
     tilt=saved?.tilt??(mobile?preferredTilt:tilt);
     game.setEngineeringCut({...point,tilt,resume:saved?.saw});
     phase='work';
-    if(mobile)available=nodes().map(n=>({...n,id:pointKey(n.station,n.row,n.side,n.point)}));
+    if(mobile)available=nodes().map(n=>({...n,id:keyOf(n.station,n.row,n.side,n.point)}));
     else grid.draw(tree,s,r,index);
     $('message').textContent=''; startOrbit(); sync(); previousDrawing=''; read(true);
   }
@@ -531,7 +532,7 @@ export function engineeringBench({game,camera,canvas,scene,reset,obstacles,resum
       const available=all.filter(node=>Math.hypot(node.point.world.x-pos.x,node.point.world.z-pos.z)<1.76);
       if(!available.length) { $('message').textContent='Подойди к древесине.'; return; }
       const previous=leftAt && leftAt.distanceTo(pos)<.2
-        && available.find(node=>pointKey(node.station,node.row,node.side,node.point)===leftKey);
+        && available.find(node=>keyOf(node.station,node.row,node.side,node.point)===leftKey);
       const start=previous || available.reduce((best,node)=>
         node.point.world.distanceToSquared(pos)<best.point.world.distanceToSquared(pos)?node:best);
       tilt=0;leftAt=null;seat(start.station,start.row,start.side);stickDirection='enter';
@@ -742,7 +743,7 @@ export function engineeringBench({game,camera,canvas,scene,reset,obstacles,resum
   $('cleanup-manual').onclick=()=>{
     $('cleanup-choice').hidden=true;
     status('Дерево на земле','Продолжай самостоятельную разделку или убери его позже.');
-    resumeAtTree();
+    resumeAtTree(landedTree);
     resumedAtTree=true;
   };
   $('new').onclick=()=>{seat(station,row,side,false);$('message').textContent='Новая плоскость. Предыдущий пропил сохранён.';};
@@ -774,10 +775,11 @@ export function engineeringBench({game,camera,canvas,scene,reset,obstacles,resum
   addEventListener('blur',cancelInput);
   document.addEventListener('visibilitychange',()=>{if(document.hidden)cancelInput();});
   function start() {
-    arrows.hide();tree=state().trees[0]; phase='survey'; history.clear(); point=orbit=null; bodyMask=null;leftAt=null;resumedAtTree=false;
+    arrows.hide();tree=state().round; landedTree=null; phase='survey'; history.clear(); point=orbit=null; bodyMask=null;leftAt=null;resumedAtTree=false;
     $('cleanup-choice').hidden=true;
     shadow.update(tree);
-    game.enter({x:tree.base.x,z:tree.base.z+4.4},0,document.body.classList.contains('touch'),false);
+    game.enter(spawn ?? {x:tree.base.x,z:tree.base.z+4.4},0,document.body.classList.contains('touch'),false);
+    tree=state().round;
     game.setEngineeringPose(state().player.pos,0,.12);
     status('Осмотр дерева','Подойди к дереву или нажми «Подойти к стволу»');
     $('message').textContent=''; sector.group.visible=true;sync();read(true);
@@ -787,10 +789,17 @@ export function engineeringBench({game,camera,canvas,scene,reset,obstacles,resum
     $('message').textContent='Сбрось стенд, чтобы повторить опыт.';if(forecast) read(true);
   }
   function landed() {
-    tree=state().trees[0]; phase='survey'; look=point=orbit=null; bodyMask=null;leftAt=null;resumedAtTree=false;
+    tree=landedTree=state().round; phase='survey'; look=point=orbit=null; bodyMask=null;leftAt=null;resumedAtTree=false;
     sector.group.visible=true; shadow.update(tree); arrows.hide();
     $('cleanup-choice').hidden=!game.hasFallenWood();
     status('Дерево на земле','Выбери уборку или продолжай самостоятельную разделку.');
+    $('message').textContent=''; sync(); read(true);
+  }
+  function held() {
+    tree=state().round; phase='survey'; look=point=orbit=null; bodyMask=null;leftAt=null;resumedAtTree=false;
+    sector.group.visible=true; shadow.update(tree); arrows.hide();
+    $('cleanup-choice').hidden=true;
+    status('Клён завис','Можно подойти к опоре.');
     $('message').textContent=''; sync(); read(true);
   }
   function read(force=false) {
@@ -853,6 +862,10 @@ export function engineeringBench({game,camera,canvas,scene,reset,obstacles,resum
     }
   }
   function tick(dt) {
+    if(phase==='survey' && state().round!==tree) {
+      tree=state().round; bodyMask=null; leftAt=null; leftKey=null;
+      shadow.update(tree); read(true);
+    }
     if(phase==='work' && station.body) shadow.hide(); else shadow.update(tree);
     const {player}=state();
     if(resumedAtTree) {leftAt=player.pos.clone();leftKey=null;resumedAtTree=false;}
@@ -922,5 +935,5 @@ export function engineeringBench({game,camera,canvas,scene,reset,obstacles,resum
     arrows.update(tree,saw,samples,show&&!drag,dt);
     clock+=dt;if(clock>=.1) {clock=0;read();updateCleanupVisibility($('cleanup-all'), game.hasFallenWood);}
   }
-  return {start,finish,landed,tick};
+  return {start,finish,landed,held,tick};
 }

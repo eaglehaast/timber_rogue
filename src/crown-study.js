@@ -11,13 +11,14 @@ export async function loadCrownSample(key) {
 }
 
 // Оси принадлежат общему ресурсу формы. Два дерева одного образца читают одну расстановку.
-export async function mixedYardCrowns(choice = 'grouped') {
+export async function mixedYardCrowns(choice = 'grouped', { lightweight = false } = {}) {
   const axisPlacements = new WeakMap(), samples = new Map();
-  const update = await crownStudy(choice,{fragments:{},placements:[]},axisPlacements);
+  const update = await crownStudy(choice,{fragments:{},placements:[]},axisPlacements,{groupedTree:lightweight});
   return {
-    grouped: choice === 'grouped',
+    grouped: choice === 'grouped' && !lightweight,
     update,
     capture: update.capture,
+    fallLeavesTexture: update.fallLeavesTexture,
     prepare(resource,key) {
       if (!samples.has(key)) {
         const load = loadCrownSample(key).then(sample => {
@@ -159,8 +160,8 @@ export function makeGroupedBatch(sources, geometry, material, depthMaterial) {
 
 export async function crownStudy(fixedMode,sample,axisPlacements,{groupedTree = false} = {}) {
   const yard = Boolean(axisPlacements);
-  if (groupedTree && (yard || fixedMode !== 'grouped')) {
-    throw new Error('crownStudy: художественная крона дерева требует grouped без контекста двора');
+  if (groupedTree && fixedMode !== 'grouped') {
+    throw new Error('crownStudy: художественная крона дерева требует grouped');
   }
   sample ??= await loadCrownSample('12-0');
   const base = new URL('../assets/crown-study/', import.meta.url);
@@ -472,7 +473,7 @@ export async function crownStudy(fixedMode,sample,axisPlacements,{groupedTree = 
   };
   function update(limbs,time,trunk,groupedContext) {
     const mode = fixedMode ?? select.value;
-    const usesFarGrouped = yard && mode === 'grouped';
+    const usesFarGrouped = yard && !groupedTree && mode === 'grouped';
     if (usesFarGrouped && (!groupedContext || !(groupedContext.far instanceof Map))) {
       throw new Error('crownStudy: для дальней grouped-кроны нужна карта источников');
     }

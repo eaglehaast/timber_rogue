@@ -95,7 +95,8 @@ function encode(data) {
 const directory = new URL('../assets/maples/', import.meta.url);
 await mkdir(directory, { recursive: true });
 const engineering = process.argv.slice(2);
-const engineeringSamples = { '--engineering-12-0': [12, 0], '--engineering-12-2': [12, 2], '--engineering-20-0': [20, 0] };
+const engineeringSamples = Object.fromEntries(mapleRadii.flatMap(cm =>
+  Array.from({ length: variantsPerRadius }, (_, variant) => [`--engineering-${cm}-${variant}`, [cm, variant]])));
 if (engineering.length && (engineering.length !== 1 || !Object.hasOwn(engineeringSamples, engineering[0])))
   throw new Error('Неизвестные параметры bake-maples: ' + engineering.join(' '));
 for (const cm of engineering.length ? [engineeringSamples[engineering[0]][0]] : mapleRadii) {

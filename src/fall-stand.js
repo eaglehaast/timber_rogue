@@ -5,6 +5,7 @@ import { tiles, soften } from './surface.js';
 import { blow, stepWind, wind } from './wind.js';
 import { createWoodyard } from './campfire.js';
 import { enterFirstPerson, updateStandView } from './stand-view.js';
+import { engineeringYardPlots } from './engineering-yard.js';
 const $ = id => document.getElementById(id);
 const floor = () => 0;
 const [grass] = tiles(['assets/textures/grass-clover.jpg']);
@@ -57,8 +58,10 @@ export async function startFallStand({ engineering = false } = {}) {
   renderer.shadowMap.type = THREE.PCFSoftShadowMap;
   const scene = new THREE.Scene(), camera = new THREE.PerspectiveCamera(40, 1, 0.07, 150);
   const compareCrowns = new URLSearchParams(location.search).has('crowns');
+  const supportFixture = new URLSearchParams(location.search).has('support');
+  const yardScene = engineering && !compareCrowns && !supportFixture;
   let houseBounds;
-  const obstacles = [];
+  const obstacles = [], staticBoxes = [];
   if (compareCrowns) {
     const [{planHouse,buildHouse},{makeWorld,RINGS},{driftClouds}] = await Promise.all([
       import('./house.js'),import('./world.js'),import('./sky.js')]);
@@ -82,19 +85,29 @@ export async function startFallStand({ engineering = false } = {}) {
       const [{ planHouse, buildHouse }, { makeFence, YARD }] = await Promise.all([import('./house.js'), import('./fence.js')]);
       const plan = planHouse(1, { doorWall: 'right' });
       const house = buildHouse(plan);
-      house.position.set(5, 0, -11);
-      house.rotation.y = -0.35;
-      scene.add(house, makeFence({ open: () => false }));
+      house.position.set(yardScene ? -13 : 5, 0, yardScene ? 0 : -11);
+      house.rotation.y = yardScene ? 0 : -0.35;
+      scene.add(house, yardScene ? makeFence({ cloudShadows: false }) : makeFence({ open: () => false }));
       obstacles.push({ kind: 'house', object: house, x: house.position.x, z: house.position.z, yaw: house.rotation.y, w: plan.w, d: plan.d });
-      // open: () => false заканчивает обе боковые стороны при z=0 и убирает заднюю.
-      obstacles.push({ kind: 'fence', points: [
-        [-YARD.w/2, 0], [-YARD.w/2, YARD.d/2], [YARD.w/2, YARD.d/2], [YARD.w/2, 0],
-      ] });
+      if (yardScene) {
+        houseBounds = new THREE.Box3().setFromObject(house);
+        staticBoxes.push({ root: house, box: houseBounds.clone() });
+        const x = YARD.w / 2, z = YARD.d / 2, h = 1.9, t = .16;
+        const box = (minX, minZ, maxX, maxZ) => new THREE.Box3(new THREE.Vector3(minX, 0, minZ), new THREE.Vector3(maxX, h, maxZ));
+        staticBoxes.push(...[
+          box(-x-t,-z-t,x+t,-z+t), box(-x-t,z-t,x+t,z+t),
+          box(-x-t,-z,-x+t,z), box(x-t,-z,x+t,z),
+        ].map(box => ({ box })));
+        obstacles.push({ kind: 'fence', points: [[-x,-z],[x,-z],[x,z],[-x,z],[-x,-z]] });
+      } else {
+        obstacles.push({ kind: 'fence', points: [
+          [-YARD.w/2, 0], [-YARD.w/2, YARD.d/2], [YARD.w/2, YARD.d/2], [YARD.w/2, 0],
+        ] });
+      }
     }
   }
   const query = new URLSearchParams(location.search);
-  const supportFixture = query.has('support');
-  let drawCrowns, sample;
+  let drawCrowns, sample, yardCrowns;
   let radius = engineering && !supportFixture ? .20 : .12;
   let seed = engineering && !supportFixture ? 27 : Number(query.get('seed') ?? 27) >>> 0;
   if (compareCrowns) {
@@ -132,7 +145,10 @@ export async function startFallStand({ engineering = false } = {}) {
       view.pitch = value === 'under' ? -1.28 : 0.12;
     };
   }
-  if (engineering) {
+  if (yardScene) {
+    const { mixedYardCrowns } = await import('./crown-study.js');
+    yardCrowns = await mixedYardCrowns('grouped', { lightweight: true });
+  } else if (engineering) {
     const { loadCrownSample, groupedTreeCrown } = await import('./crown-study.js');
     drawCrowns = await groupedTreeCrown(await loadCrownSample(mapleKey(radius, supportFixture ? 0 : seed)));
     if (!drawCrowns.fallLeavesTexture) throw new Error('Для осыпания художественной кроны нужен её рисунок');
@@ -146,9 +162,10 @@ export async function startFallStand({ engineering = false } = {}) {
   const study = {
     compareCrowns,
     engineering,
-    artisticCrown: engineering ? slot => slot === 0 : undefined,
+    artisticCrown: yardScene ? () => true : engineering ? slot => slot === 0 : undefined,
     captureCrown: drawCrowns?.capture,
-    fallLeavesTexture: engineering ? drawCrowns.fallLeavesTexture : undefined,
+    fallLeavesTexture: engineering ? (yardCrowns ?? drawCrowns).fallLeavesTexture : undefined,
+    query: yardScene ? bounds => staticBoxes.filter(item => item.box.intersectsBox(bounds)) : undefined,
     onFall(u, separation) {
       direction.copy(u);
       stage = 'falling';
@@ -160,7 +177,7 @@ export async function startFallStand({ engineering = false } = {}) {
       $('crown-cut').disabled = true;
       action.disabled = true;
       label.textContent = 'Дерево пошло';
-      seeFall = game.active;
+      seeFall = game.active && !yardScene;
       if (seeFall) {
         // Из-под пилы переходим туда, откуда видна вся дуга настоящего падения.
         const side = Math.atan2(-u.z, u.x);
@@ -175,6 +192,7 @@ export async function startFallStand({ engineering = false } = {}) {
     },
     onHold() {
       label.textContent = 'Клён завис на древесине соседа';
+      if (yardScene) bench?.held();
     },
     onResume() {
       label.textContent = 'Опора потеряна · клён продолжает падать';
@@ -192,18 +210,23 @@ export async function startFallStand({ engineering = false } = {}) {
     },
   };
   const game = await attachGame({ scene, camera, ground: floor, groundNormal: (x, z, out) => out.set(0, 1, 0),
-    walkable: (x, z) => Math.hypot(x, z) < 25 && !(houseBounds && x >= houseBounds.min.x && x <= houseBounds.max.x && z >= houseBounds.min.z && z <= houseBounds.max.z),
+    walkable: (x, z) => yardScene
+      ? Math.abs(x) < 19.49 && Math.abs(z) < 11.99 && !(x >= houseBounds.min.x - .35 && x <= houseBounds.max.x + .35 && z >= houseBounds.min.z - .35 && z <= houseBounds.max.z + .35)
+      : Math.hypot(x, z) < 25 && !(houseBounds && x >= houseBounds.min.x && x <= houseBounds.max.x && z >= houseBounds.min.z && z <= houseBounds.max.z),
     createWoodyard: engineering ? createWoodyard : undefined,
-    treePlots: supportFixture ? [{ x: 0, z: 0, r: radius }, { x: 4.4, z: 10.7, r: 0.2 }] : [{ x: 0, z: 0, r: radius }], study });
-  function resumePlayer(down) {
+    woodyardOptions: yardScene ? { origin: new THREE.Vector3(13, 0, 1), yaw: -Math.PI / 2, withSmoke: false } : undefined,
+    treePlots: yardScene ? engineeringYardPlots : supportFixture ? [{ x: 0, z: 0, r: radius }, { x: 4.4, z: 10.7, r: 0.2 }] : [{ x: 0, z: 0, r: radius }],
+    study, crowns: yardCrowns });
+  function resumePlayer(down, tree) {
     const side = new THREE.Vector3(-direction.z, 0, direction.x);
     const at = down ? direction.clone().multiplyScalar(1.65).addScaledVector(side, 0.78) : new THREE.Vector3(0, 0, 0.82);
+    if (yardScene && down) at.add(tree.base);
     const touch = engineering && document.body.classList.contains('touch');
     enterFirstPerson(game.enter, game.look, at, down ? Math.atan2(side.x, side.z) : 0, touch, engineering ? false : undefined, down);
     study.onPlayerResume();
   }
   const bench = engineering ? (await import('./engineering-bench.js')).engineeringBench({
-    game, camera, canvas, scene, reset, obstacles, resumeAtTree: () => resumePlayer(true),
+    game, camera, canvas, scene, reset, obstacles, resumeAtTree: tree => resumePlayer(true, tree), spawn: yardScene ? { x: 0, z: 0 } : undefined,
   }) : null;
   function observe() {
     if (game.active) game.leave();
@@ -249,7 +272,7 @@ export async function startFallStand({ engineering = false } = {}) {
   $('fall-reset').addEventListener('click', reset);
   manual.addEventListener('click', () => {
     if (game.active) { observe(); return; }
-    resumePlayer(stage === 'down');
+    resumePlayer(stage === 'down', game.probe().round);
   });
   addEventListener('keydown', e => {
     if (e.repeat || e.target.matches?.('select,input,textarea')) return;
