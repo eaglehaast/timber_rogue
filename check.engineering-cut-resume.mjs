@@ -128,3 +128,50 @@ assert.equal(game.tiltEngineeringCut(15), 0, 'во время реза накл�
 game.release();
 for (const tilt of [-46, 46, NaN]) assert.throws(() => setCut({ tilt }), /неподдерживаемый наклон/);
 console.log('Возврат к ±45° с восьми сторон, история пропилов и ограничение поворота проверены.');
+
+// Тот же игровой шаг, что у курка на телефоне. Измеряем путь кромки, а не только индикатор.
+const {advanceFeed,pressureTurn}=await import('./src/mobile-saw.js');
+async function mobileCut(feed,bias,hz) {
+  await reset(); bench.start(); get('eng-approach').onclick(); tick(50);
+  const control={feed,bias,speed:0,advance:dt=>advanceFeed(control,dt),pressureTurn,move(){}};
+  game.setEngineeringControl(control);
+  const cut=game.probe().saw;
+  game.press();
+  for(let i=0;i<hz/2;i++){
+    const previous=cut.depth;
+    game.tick(now+=1000/hz,1/hz);
+    assert.ok(cut.depth>previous && cut.depth-previous<=.2/hz+1e-10);
+  }
+  const depth=cut.depth, angle=cut.pressureAngle??0;
+  const wood=game.probe().round.voxels;
+  const version=wood.version;
+  assert.ok(version>0);
+  control.feed=0;
+  tick(10);
+  assert.equal(cut.depth,depth);
+  assert.equal(wood.version,version);
+  assert.equal(cut.pressureAngle??0,angle);
+  if(bias){
+    control.feed=.6;
+    control.bias=0;
+    tick(25);
+    assert.ok(Math.abs(cut.pressureAngle)<1e-10, 'возврат на всю шину выравнивает кромку');
+  }
+  game.release();
+  game.setEngineeringControl(null);
+  return {depth,angle,version};
+}
+const slow=await mobileCut(.3,0,60);
+const mid=await mobileCut(.6,0,60);
+const fast=await mobileCut(1,0,60);
+assert.ok(slow.depth<mid.depth && mid.depth<fast.depth);
+assert.ok(slow.version<mid.version && mid.version<fast.version);
+for(const hz of [30,120]){
+  const other=await mobileCut(.6,0,hz);
+  assert.ok(Math.abs(mid.depth-other.depth)<1e-9);
+  assert.equal(mid.version,other.version);
+}
+assert.equal(mid.angle,0);
+assert.ok((await mobileCut(.6,-1,60)).angle<0);
+assert.ok((await mobileCut(.6,1,60)).angle>0);
+console.log('Глубина за 0,5 с на трёх скоростях, мм:',[slow,mid,fast].map(c=>(c.depth*1000).toFixed(2)));

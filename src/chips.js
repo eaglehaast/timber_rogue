@@ -20,6 +20,7 @@ export class Chips extends THREE.InstancedMesh {
     this.frustumCulled = false; // щепки разлетаются по двору, а не сидят вокруг начала координат
     this.receiveShadow = true;
     this.flying = [];
+    this.outflow = [];
     this.next = 0;
     this.due = 0; // доля щепки, что набежала с прошлых кадров
   }
@@ -27,7 +28,11 @@ export class Chips extends THREE.InstancedMesh {
   // Цепь выпилила volume (м³) и выходит из древесины в точке at, двигаясь по направлению dir.
   // Струя — конус: в сторону щепка уходит тем дальше, чем дальше улетела, и куча ложится веером от реза.
   // Скорости — от нуля до SPEED поровну: щепки ложатся по всей длине веера, а у реза, где он узок, их гуще.
-  spray(at, dir, volume) {
+  spray(at, dir, volume, duration = 0) {
+    if (duration > 0) {
+      this.outflow.push({ at, dir, volume, duration });
+      return;
+    }
     for (this.due += volume * PER_M3; this.due >= 1; this.due--) {
       const chip = {
         i: this.next,
@@ -48,6 +53,14 @@ export class Chips extends THREE.InstancedMesh {
 
   // Полёт за dt: тяжесть тянет вниз, воздух тормозит. Упала на землю — ложится плашмя и больше не двигается.
   step(dt, height) {
+    for (let i = this.outflow.length - 1; i >= 0; i--) {
+      const row = this.outflow[i];
+      const part = row.volume * Math.min(1, dt / row.duration);
+      this.spray(row.at, row.dir, part);
+      row.volume -= part;
+      row.duration -= dt;
+      if (row.duration <= 0) this.outflow.splice(i, 1);
+    }
     if (!this.flying.length) return;
     const m = new THREE.Matrix4(), turn = new THREE.Quaternion();
     this.flying = this.flying.filter((c) => {
@@ -67,6 +80,7 @@ export class Chips extends THREE.InstancedMesh {
   }
 
   clear() {
+    this.outflow.length = 0;
     this.count = this.next = this.due = 0;
     this.flying = [];
   }

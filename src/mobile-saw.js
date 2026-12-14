@@ -1,6 +1,23 @@
-// Координаты жеста непрерывны, скорость и оба индикатора меняются одним шагом.
-export function feedPercent(startY, y) {
-  return Math.max(0, Math.min(10, 2 + Math.round((startY-y)/12))) * 10;
+import { brassExit, sawDisplay } from './mobile-saw-display.js';
+
+// Доля предельной скорости. Ноль всегда останавливает подачу сразу.
+const speeds = [0, .3, .6, 1];
+const positions = [-72, -36, 0, 36];
+export function effort(dy,current){
+ if(dy>=28)return 3;
+ if(dy<=-65)return 0;
+ if(dy<=-28&&dy>=-55)return 1;
+ if(Math.abs(dy)<=18)return 2;
+ return current;
+}
+
+// Средняя скорость за кадр по интегралу разгона, одинаковая дистанция при разных FPS.
+export function advanceFeed(control, dt){
+  if(!control.feed || !dt)return 0;
+  const tau=.085;
+  const change=(control.feed-control.speed)*-Math.expm1(-dt/tau);
+  control.speed+=change;
+  return control.feed-change*tau/dt;
 }
 
 // За один проход ни один конец не отступает и не выходит из полосы выборки.
@@ -48,11 +65,11 @@ export function mobileSaw(stand, {begin, release, withdraw, changeTilt}) {
       </div>
       <button class="ms-map" aria-label="Увеличить или уменьшить карту" aria-expanded="false"><canvas width="480" height="360"></canvas></button>
     </div>
-    <button class="ms-out"><svg width="24" height="24" viewBox="0 0 32 32" fill="none" stroke="currentColor" stroke-width="2"><path d="M17 4H28V28H17M21 16H3L10 9M3 16L10 23"/></svg>Отойти</button>
     <div class="ms-controls">
       <div class="ms-adjust">
+        <button class="ms-out" aria-label="Отойти"><svg viewBox="0 0 110 48">${brassExit}</svg></button>
         <svg class="ms-wood" aria-hidden="true" viewBox="0 0 390 202" preserveAspectRatio="none">
-          <g transform="translate(181.5 -48.22) scale(1.21)" fill="none" stroke="#745634" opacity=".29">${endGrain()}</g>
+          <g transform="translate(181.5 -32.46) scale(1.03)" fill="none" stroke="#745634" opacity=".29">${endGrain()}</g>
         </svg>
         <div class="ms-pitch">
           <b>Наклон</b>
@@ -61,29 +78,41 @@ export function mobileSaw(stand, {begin, release, withdraw, changeTilt}) {
         </div>
         <div class="ms-left"><output role="status"></output></div>
         <div class="ms-track" data-tilt="0">
-          <div class="ms-bar" aria-hidden="true"><div class="ms-roll"><i></i><i></i><i></i></div></div>
+          <div class="ms-bar" aria-hidden="true"><div class="ms-roll"><i></i><i></i><i></i><canvas class="ms-chain" width="804" height="136"></canvas></div></div>
           <label for="ms-bias">Нажим</label>
           <div class="ms-stops"><span>Левый</span><span>Вся шина</span><span>Правый</span></div>
           <input type="range" id="ms-bias" min="-1" max="1" step="1" value="0">
         </div>
       </div><div class="ms-right">
-        <output hidden>Сильнее ↑<strong></strong>Слабее ↓</output>
-        <button class="ms-trigger" aria-label="Пилить, вести вверх сильнее, вниз слабее">Пилить</button>
+        <svg class="ms-machine" aria-hidden="true" viewBox="0 0 140 152"></svg>
+        <input class="ms-speed" type="range" min="0" max="3" step="1" value="2" aria-label="Скорость пиления">
+        <button class="ms-trigger" aria-label="Пилить, вести вверх сильнее, вниз слабее"></button>
       </div>
     </div>`);
   const el = selector => stand.querySelector('.ms-'+selector);
-  const map=el('map'), trigger=el('trigger'), gauge=el('right output'), slider=el('track input');
+  const map=el('map'), trigger=el('trigger'), gauge=el('speed'), slider=el('track input');
   const pitch=el('pitch input');
   pitch.oninput=()=>changeTilt(pitch.valueAsNumber);
-  let startY, pointer=null;
-  const control={feed:0, bias:0, pressureTurn};
-  function showFeed(value) {
-    control.feed=value/100;
-    gauge.hidden=pointer===null;
-    gauge.querySelector('strong').textContent=value+'%';
-    trigger.textContent=gauge.hidden?'Пилить':'Пилим';
-    el('right').style.setProperty('--feed',value+'%');
+  const display=sawDisplay(stand);
+  let pointer=null, startY, startX, lastY, lateral=false, level=2, active=false;
+  const control={feed:0,speed:0,bias:0,pressureTurn,advance:dt=>advanceFeed(control,dt),move:display.move};
+  function select(value){
+    level=value;
+    gauge.value=String(level);
+    gauge.setAttribute('aria-valuetext',['Пауза','Осторожный','Базовый','Сильный'][level]);
+    control.feed=active?speeds[level]:0;
+    if(!control.feed)control.speed=0;
+    display.draw(level,active);
   }
+  function start(){
+    active=true;
+    select(level);
+  }
+  gauge.oninput=()=>{
+    select(gauge.valueAsNumber);
+    if(pointer!==null)startY=lastY+positions[level];
+  };
+  select(2);
   function bias() {
     control.bias=slider.valueAsNumber;
     el('track').style.setProperty('--side-input',control.bias);
@@ -101,25 +130,37 @@ export function mobileSaw(stand, {begin, release, withdraw, changeTilt}) {
     e.preventDefault();
     if(!begin(e.pointerId))return;
     trigger.setPointerCapture(e.pointerId);
-    startY=e.clientY;
     pointer=e.pointerId;
-    showFeed(20);
+    lastY=e.clientY;
+    startY=lastY+positions[level];
+    startX=e.clientX;
+    lateral=false;
+    start();
   };
   trigger.onpointermove=e=>{
     if(pointer!==e.pointerId)return;
-    const value=feedPercent(startY,e.clientY);
-    if(value!==Math.round(control.feed*100))showFeed(value);
+    lastY=e.clientY;
+    const dx=e.clientX-startX,dy=startY-lastY;
+    if(Math.abs(dx)>=20)lateral=true;
+    if(lateral){
+      const side=Math.abs(dx)<10?0:Math.abs(dx)>=20?Math.sign(dx):control.bias;
+      if(side!==control.bias){slider.valueAsNumber=side;bias()}
+      if(!side)lateral=false;
+    }
+    const value=effort(dy,level);
+    if(value!==level)select(value);
   };
   for(const event of ['pointerup','pointercancel','lostpointercapture'])
     trigger.addEventListener(event,e=>{if(pointer===e.pointerId)release();});
   return {
     control, plan:map.querySelector('canvas'),
-    stop(){pointer=null;showFeed(0);},
+    start,
+    stop(){pointer=null;active=false;select(2);},
     show(open){
       stand.classList.toggle('ms-open',open);
       document.body.classList.toggle('mobile-cut',open);
       map.setAttribute('aria-expanded','false');
-      if(!open){slider.value='0';bias();}
+      if(!open){slider.value='0';bias();select(2);}
     },
     tilt(value,locked){
       pitch.value=String(value);

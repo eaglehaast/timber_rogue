@@ -586,7 +586,7 @@ export function engineeringBench({game,camera,canvas,scene,reset,obstacles,resum
     if(drag||phase!=='work'||owner!==null||!state().saw)return false;
     owner=id; $('saw').classList.add('pressed');
     if(cutting){
-      if(typeof id==='string')mobile.control.feed=.2;
+      if(typeof id==='string')mobile.start();
       mobile.tilt(tilt,true);
     }
     if(orbit.t===1) game.press();

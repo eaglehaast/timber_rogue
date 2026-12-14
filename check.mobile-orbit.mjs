@@ -39,12 +39,35 @@ const bench=engineeringBench({game,camera,canvas:el('canvas'),scene,obstacles:[]
 bench.start();el('eng-approach').onclick();
 assert.ok(control);
 const btn=el('.ms-trigger');
-btn.onpointerdown({button:0,preventDefault(){},pointerId:8,clientY:130});
+btn.onpointerdown({button:0,preventDefault(){},pointerId:8,clientX:200,clientY:130});
 bench.tick(1);
-assert.ok(pressed);assert.equal(control.feed,.2);
-btn.onpointermove({pointerId:8,clientY:34});assert.equal(control.feed,1);
+assert.ok(pressed);assert.equal(control.feed,.6);
+btn.onpointermove({pointerId:8,clientX:200,clientY:34});assert.equal(control.feed,1);
+const speed=el('.ms-speed');
+const tap=value=>{speed.valueAsNumber=value;speed.oninput()};
+tap(0);
+assert.equal(control.feed,0);
+assert.ok(pressed);
+tap(1);
+assert.equal(control.feed,.3);
+btn.onpointermove({pointerId:8,clientX:225,clientY:34});
+assert.equal(control.bias,1);
+assert.equal(control.feed,.3);
+btn.onpointermove({pointerId:8,clientX:200,clientY:34});
+assert.equal(control.bias,0);
+btn.onpointermove({pointerId:8,clientX:175,clientY:34});
+assert.equal(control.bias,-1);
 el('.ms-track input').valueAsNumber=-1;el('.ms-track input').oninput();assert.equal(control.bias,-1);
 btn.pointercancel({pointerId:8});assert.ok(!pressed);assert.equal(control.feed,0);
+
+tap(3);
+assert.equal(control.feed,0);
+assert.ok(!pressed);
+btn.onpointerdown({button:0,preventDefault(){},pointerId:9,clientX:200,clientY:130});
+assert.equal(control.feed,1);
+btn.pointerup({pointerId:9});
+assert.equal(control.feed,0);
+assert.equal(control.speed,0);
 
 // Выбранный угол не меняется при проходе через запил с другим наклоном.
 const pitch=el('.ms-pitch input');

@@ -1,12 +1,17 @@
 import assert from 'node:assert/strict';
 import * as THREE from 'three';
-import {feedPercent,pressureTurn} from './src/mobile-saw.js';
+import {effort,advanceFeed,pressureTurn} from './src/mobile-saw.js';
 import {markFallArea} from './src/mobile-sector.js';
 
-const steps=new Set();
-for(let y=250;y>=0;y--)steps.add(feedPercent(150,y));
-assert.deepEqual([...steps],[0,10,20,30,40,50,60,70,80,90,100]);
-assert.equal(feedPercent(200,200),20);
+assert.deepEqual([-70,-36,0,30].map(dy=>effort(dy,2)),[0,1,2,3]);
+assert.equal(effort(23,3),3);
+assert.equal(effort(23,2),2);
+const drive={feed:1,speed:0};
+const first=advanceFeed(drive,.02);
+assert.ok(first>0 && first<drive.speed && drive.speed<1);
+drive.feed=.3;
+const second=advanceFeed(drive,.02);
+assert.ok(second>first && second<.3);
 assert.equal(pressureTurn(0,1,0,.4,.02),0);
 
 // Настоящая выборка древесины без загрузки картинок в Node.
@@ -53,3 +58,14 @@ assert.equal(shader.uniforms.fallRadius.value,8);
 mark(false,{base:center},forecast);
 assert.equal(shader.uniforms.fallRadius.value,0);
 console.log('Подача, выборка древесины и сектор проверены.',left,middle);
+
+const {Chips}=await import('./src/chips.js');
+const chips=new Chips();
+chips.spray(center,new THREE.Vector3(1,0,0),.0001,.2);
+for(let i=1;i<=10;i++){
+  chips.step(.02,()=>-1);
+  assert.ok(Math.abs(chips.count-30*i)<=1);
+}
+chips.clear();
+chips.step(.1,()=>-1);
+assert.equal(chips.count,0);
