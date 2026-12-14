@@ -2361,6 +2361,21 @@ function stepBack() {
   dropSaw();
 }
 
+function trunkCut(tree,stemIndex,y,azimuth,tilt) {
+  const stem = tree.shape.stems[stemIndex];
+  if (!stem) throw new Error(`setEngineeringCut: нет ствола с индексом ${stemIndex}`);
+  const outward = new THREE.Vector3(Math.cos(azimuth), 0, Math.sin(azimuth));
+  const point = trunkSurfacePoint(stem, y, azimuth);
+  const edge = new THREE.Vector3(point.x, point.y, point.z);
+  const side = new THREE.Vector3().crossVectors(UP, outward);
+  // Положительный угол на панели означает вход сверху вниз.
+  const radians = THREE.MathUtils.degToRad(-tilt);
+  const along = outward.clone().negate().multiplyScalar(Math.cos(radians)).addScaledVector(UP, Math.sin(radians));
+  const normal = new THREE.Vector3().crossVectors(side, along);
+  const q = new THREE.Quaternion().setFromRotationMatrix(new THREE.Matrix4().makeBasis(side, along, normal));
+  return { tree, origin: edge.clone(), edge: edge.clone(), q, depth: 0, under: false };
+}
+
 function update(dt) {
   if (!saw) round = climbing?.tree ?? nearest();
   const forward = forwardOf(player.yaw);
@@ -3199,19 +3214,6 @@ export async function attachGame({ scene: yard, camera: eyes, ground: floor, gro
       reach: REACH,
     };
   };
-  function trunkCut(tree,stemIndex,y,azimuth,tilt) {
-    const stem = tree.shape.stems[stemIndex];
-    if (!stem) throw new Error(`setEngineeringCut: нет ствола с индексом ${stemIndex}`);
-    const outward = new THREE.Vector3(Math.cos(azimuth), 0, Math.sin(azimuth));
-    const point = trunkSurfacePoint(stem, y, azimuth);
-    const edge = new THREE.Vector3(point.x, point.y, point.z);
-    const side = new THREE.Vector3().crossVectors(UP, outward);
-    const radians = THREE.MathUtils.degToRad(tilt);
-    const along = outward.clone().negate().multiplyScalar(Math.cos(radians)).addScaledVector(UP, Math.sin(radians));
-    const normal = new THREE.Vector3().crossVectors(side, along);
-    const q = new THREE.Quaternion().setFromRotationMatrix(new THREE.Matrix4().makeBasis(side, along, normal));
-    return { tree, origin: edge.clone(), edge: edge.clone(), q, depth: 0, under: false };
-  }
   const setEngineeringCut = (target) => {
     const { stemIndex, y, azimuth, tilt } = target;
     if (!engineeringEnabled || !playing) throw new Error('setEngineeringCut: стенд не активен');

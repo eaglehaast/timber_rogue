@@ -28,20 +28,22 @@ export function mobileSaw(stand, {begin, release, withdraw, changeTilt}) {
     </div>
     <button class="ms-out"><svg width="24" height="24" viewBox="0 0 32 32" fill="none" stroke="currentColor" stroke-width="2"><path d="M17 4H28V28H17M21 16H3L10 9M3 16L10 23"/></svg>Отойти</button>
     <div class="ms-controls">
-      <label class="ms-pitch">Наклон<input type="range" min="-45" max="45" step="45" value="0"><b>0°</b></label>
+      <div class="ms-adjust"><label class="ms-pitch">Наклон<input aria-label="Наклон шины" type="range" min="-45" max="45" step="45" value="0"><b>0°</b></label>
       <div class="ms-left">
         <output role="status"></output>
         <label for="ms-bias">Нажим по шине</label>
-        <div class="ms-track"><div><i>↔</i></div>
+        <div class="ms-track"><div aria-hidden="true"></div>
           <input type="range" id="ms-bias" min="-1" max="1" step="1" value="0">
         </div>
         <div class="ms-stops"><span>Левый</span><span>Вся шина</span><span>Правый</span></div>
       </div>
-      <div class="ms-right">
+      </div><div class="ms-right">
         <output hidden>Сильнее ↑<strong></strong>Слабее ↓</output>
         <button class="ms-trigger" aria-label="Пилить, вести вверх сильнее, вниз слабее">Пилить</button>
       </div>
     </div>`);
+  const layout=new URLSearchParams(location.search).get('controls');
+  stand.dataset.controls=['rows','pair'].includes(layout)?layout:'corner';
   const el = selector => stand.querySelector('.ms-'+selector);
   const map=el('map'), trigger=el('trigger'), gauge=el('right output'), slider=el('track input');
   const pitch=el('pitch input');
@@ -95,6 +97,7 @@ export function mobileSaw(stand, {begin, release, withdraw, changeTilt}) {
     tilt(value,locked){
       pitch.value=String(value);
       pitch.disabled=locked;
+      pitch.setAttribute('aria-valuetext',value===0?'Горизонтально':value>0?'Сверху вниз':'Снизу вверх');
       el('pitch b').textContent=(value>0?'+':'')+value+'°';
       el('track').dataset.tilt=value;
     },

@@ -1,0 +1,49 @@
+<!doctype html>
+<html lang="ru">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Timber Rogue · Примерка управления</title>
+<link rel="stylesheet" href="mobile-saw.css?v=028-4">
+<style>
+*{box-sizing:border-box}
+body{margin:0;background:#e4e6d9;color:#294340;--paper:#f3eddd;--edge:#a4a895;font:15px/1.45 Arial,sans-serif}
+main{max-width:480px;margin:6vh auto;background:var(--paper);container-type:inline-size}
+header,footer{padding:20px}
+h1{font:26px Georgia;margin:0 0 16px}
+nav{display:flex;gap:4px}
+nav button{flex:1;background:none;color:inherit;padding:12px 3px;border:1px solid var(--edge);cursor:pointer}
+nav [aria-pressed=true]{background:#294340;color:#fff9ec}
+#engineering-stand{position:relative;height:220px;--bottom:158px}
+.ms-open .ms-top,#engineering-stand.ms-open .ms-out{display:none}
+footer{border-top:1px solid var(--edge)}
+a{color:#8e402b}
+</style>
+<main>
+<header><h1>Наклон и нажим</h1>
+<nav><button data-id="corner">Уголком</button><button data-id="rows">Две строки</button><button data-id="pair">Рядом</button></nav>
+<p id="info"></p>
+</header>
+<section id="engineering-stand"></section>
+<footer>Попробуй оба регулятора. Удержание «Пилить» временно блокирует угол. Веди вверх или вниз, чтобы изменить подачу.<p><a>Открыть в игре →</a></p></footer>
+</main>
+<script type="module">
+import {mobileSaw} from './src/mobile-saw.js?v=028-4';
+const stand=document.querySelector('section');
+let angle=0;
+function changeTilt(value){
+  angle=value;
+  panel.tilt(angle,false);
+  document.querySelector('#info').textContent=angle===0?'0° · горизонтально':angle>0?'+45° · сверху вниз':'−45° · снизу вверх';
+}
+const panel=mobileSaw(stand,{changeTilt,begin(){panel.tilt(angle,true);return true},release(){panel.stop();panel.tilt(angle,false)}});
+panel.show(true);
+changeTilt(45);
+const buttons=document.querySelectorAll('nav button');
+for(const button of buttons)button.onclick=()=>{
+  stand.dataset.controls=button.dataset.id;
+  for(const other of buttons)other.setAttribute('aria-pressed',String(other===button));
+  document.querySelector('a').href='game.html?stand=engineering&ui=mobile&controls='+button.dataset.id;
+};
+buttons[0].click();
+</script>
+</html>
