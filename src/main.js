@@ -821,7 +821,7 @@ function cutProgress(voxels, cut, step, oldDepth, event) {
 }
 
 // Цепь выпиливает полосу, останавливаясь на первом критическом состоянии ствола.
-function bite(from, step, oldDepth) {
+function bite(from, step, oldDepth, chipTime = 0) {
   const cut = saw;
   const voxels = cut.kerf ? null : carveable(round);
   let critical = null, volume;
@@ -834,7 +834,7 @@ function bite(from, step, oldDepth) {
   } else volume = cut.kerf.carve(basis(cut), from, 0, barL());
   if (volume) {
     if (voxels) supportTreeMoved(round);
-    spray(cut, volume);
+    spray(cut, volume, chipTime);
   }
   return critical;
 }
@@ -843,7 +843,7 @@ function bite(from, step, oldDepth) {
 // к мотору, а у пилы, перевёрнутой под U, — к носу. Где выходит: луч с конца кромки (со стороны хода цепи,
 // чуть впереди кромки, где ещё не выпилено) упирается в кору. Если конец кромки сам в древесине, шина там
 // сидит в щели, и цепь выносит щепки из её устья — на коре позади кромки.
-function spray(cut, volume) {
+function spray(cut, volume, chipTime) {
   const { origin, along, side } = basis(cut), run = cut.under ? -1 : 1, wood = woodOf(cut);
   const end = origin.clone().addScaledVector(along, VOXEL).addScaledVector(side, (run * barL()) / 2);
   const hit = wood.pass(end, side.clone().multiplyScalar(-run), barL());
@@ -852,7 +852,7 @@ function spray(cut, volume) {
   const back = enter ? 0 : (wood.pass(end, along.clone().negate(), REACH)?.exit ?? 0);
   const w = inWorld(cut);
   const at = w.origin.addScaledVector(w.along, VOXEL - back).addScaledVector(w.side, run * (barL() / 2 - enter));
-  chips.spray(at, w.side.multiplyScalar(run), volume);
+  chips.spray(at, w.side.multiplyScalar(run), volume, chipTime);
 }
 
 // Зажатую пилу бросаем в стволе: там остаётся её копия, а руки свободны. Когда дерево легло,
@@ -2405,7 +2405,8 @@ function update(dt) {
   showKit();
 
   if (mode === 'cut' && saw.limb && saw.kerf.closed.length && saw.kerf.onBlade(saw.kerf.closed, basis(saw), barL(), BAR_W)) stopCrosscut();
-  if (mode === 'cut' && engineeringControl?.feed !== 0) {
+  const feed = engineeringControl ? (mode === 'cut' ? engineeringControl.advance(dt) : 0) : 1;
+  if (mode === 'cut' && feed) {
     const cut = saw, { kerf, limb } = cut;
     if (!kerf && !round.cuts.includes(cut)) round.cuts.push(cut);
     if (limb && !limb.kerfs.includes(kerf)) {
@@ -2413,13 +2414,15 @@ function update(dt) {
       limb.group.add(kerf.mark);
     }
     // Цепь режет кромкой: выпиливаем полосу, которую кромка прошла за кадр. Дальше, чем пускает корпус, не идёт.
-    const reach = Math.min(SAW_SPEED * dt * (engineeringControl?.feed ?? 1) * (saw.narrow ? 0.4 : 1), ahead(saw));
+    const rate = SAW_SPEED * feed * (saw.narrow ? 0.4 : 1);
+    const reach = Math.min(rate * dt, ahead(saw));
     let step = Math.max(0, Math.min(reach, bodyRoom(saw, reach, woodOf(saw))));
     // Нажим изменяет направление внутри прежней плоскости. Один проход bite
     // обрабатывает и поворот, и подачу, включая первое критическое сечение.
+    const orientation = engineeringControl ? Math.sign(inWorld(cut).side.dot(right)) : 0;
     if (engineeringControl && step && (engineeringControl.bias || cut.pressureAngle)) {
       const current = cut.pressureAngle ?? 0;
-      const side = engineeringControl.bias * Math.sign(inWorld(cut).side.dot(right));
+      const side = engineeringControl.bias * orientation;
       const delta = engineeringControl.pressureTurn(current, side, step, barL(), VOXEL);
       if (delta) {
         const q = cut.q.clone().multiply(new THREE.Quaternion().setFromAxisAngle(TURN, delta));
@@ -2437,7 +2440,11 @@ function update(dt) {
     const oldDepth = cut.depth;
     cut.edge.addScaledVector(basis(cut).along, step);
     cut.depth += step;
-    const critical = bite(-step - VOXEL, step, oldDepth);
+    // Весь ряд кубиков может исчезнуть за один кадр. Распределяем выход
+    // его щепок на время прохода ряда, не откладывая расчёт прочности.
+    const chipTime = engineeringControl ? (kerf?.cell ?? VOXEL) / (SAW_SPEED * engineeringControl.feed) : 0;
+    const critical = bite(-step - VOXEL, step, oldDepth, chipTime);
+    engineeringControl?.move(dt, feed, orientation * (cut.pressureAngle ?? 0), step);
     if (critical?.slide) startSlide(critical.slide);
     else if (critical) startFall(critical.lean, critical.hinge);
     else if (cut.log) {
@@ -2498,12 +2505,12 @@ function update(dt) {
       sawModel.quaternion.copy(at.quaternion);
     } else {
       const shake = new THREE.Vector3();
-      if (mode === 'cut') shake.set(Math.random() - .5, Math.random() - .5, Math.random() - .5).multiplyScalar(.006);
+      if (mode === 'cut' && feed) shake.set(Math.random() - .5, Math.random() - .5, Math.random() - .5).multiplyScalar(engineeringControl ? .0015 * feed : .006);
       moveSaw(saw, shake, dt);
     }
   }
   lamp(sawModel, !!saw && (saw.branchStopped || saw.narrow || saw.pinched || round.squeeze));
-  runChain(sawModel, trigger, Boolean(saw?.branchStopped || saw?.pinched || (saw?.chewed && mode === 'aim')), dt);
+  runChain(sawModel, trigger, Boolean(!feed || saw?.branchStopped || saw?.pinched || (saw?.chewed && mode === 'aim')), dt, feed);
 
   if (fly) flyCamera(dt, shift);
   else frame(dt);

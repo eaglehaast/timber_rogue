@@ -3,15 +3,15 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Timber Rogue · Примерка управления</title>
-<link rel="stylesheet" href="mobile-saw.css?v=028-5">
+<link rel="stylesheet" href="mobile-saw.css?v=029-1">
 <style>
 *{box-sizing:border-box}
 body{margin:0;background:#e4e6d9;color:#294340;--paper:#f3eddd;--edge:#a4a895;font:15px/1.45 Arial,sans-serif}
 main{max-width:480px;margin:6vh auto;background:var(--paper);container-type:inline-size}
 header,footer{padding:20px}
 h1{font:26px Georgia;margin:0 0 16px}
-#engineering-stand{position:relative;height:calc(51.795cqw + 72px);--bottom:51.795cqw}
-.ms-open .ms-top,#engineering-stand.ms-open .ms-out{display:none}
+#engineering-stand{position:relative;height:calc(38.97436cqw + 72px);--bottom:38.97436cqw}
+.ms-open .ms-top{display:none}
 footer{border-top:1px solid var(--edge)}
 a{color:#8e402b}
 </style>
@@ -19,11 +19,11 @@ a{color:#8e402b}
 <header><h1>Наклон и нажим</h1>
 <p id="info"></p>
 </header>
-<section id="engineering-stand"></section>
+<section id="engineering-stand"><button id="back" hidden>Вернуться к пиле</button></section>
 <footer>Попробуй оба регулятора. Удержание «Пилить» временно блокирует угол. Веди вверх или вниз, чтобы изменить подачу.<p><a href="game.html?stand=engineering&ui=mobile">Открыть в игре →</a></p></footer>
 </main>
 <script type="module">
-import {mobileSaw} from './src/mobile-saw.js?v=028-5';
+import {mobileSaw} from './src/mobile-saw.js?v=029-1';
 const stand=document.querySelector('section');
 let angle=0;
 function changeTilt(value){
@@ -31,7 +31,34 @@ function changeTilt(value){
   panel.tilt(angle,false);
   document.querySelector('#info').textContent=angle===0?'0° · горизонтально':angle>0?'+45° · сверху вниз':'−45° · снизу вверх';
 }
-const panel=mobileSaw(stand,{changeTilt,begin(){panel.tilt(angle,true);return true},release(){panel.stop();panel.tilt(angle,false)}});
+const back=document.querySelector('#back');
+let frame,last,turn=0;
+function tick(now){
+  const dt=Math.min(.05,(now-last)/1000);
+  last=now;
+  const c=panel.control;
+  const speed=c.advance(dt), step=.2*dt*speed;
+  turn+=c.pressureTurn(turn,c.bias,step,.7,.02);
+  c.move(dt,speed,turn,step);
+  frame=requestAnimationFrame(tick);
+}
+function release(){
+  turn=0;
+  cancelAnimationFrame(frame);
+  panel.stop();
+  panel.tilt(angle,false);
+}
+const panel=mobileSaw(stand,{changeTilt,begin(){
+  panel.tilt(angle,true);
+  last=performance.now();
+  frame=requestAnimationFrame(tick);
+  return true;
+},release,withdraw(){
+  release();
+  panel.show(false);
+  back.hidden=false;
+}});
+back.onclick=()=>{back.hidden=true;panel.show(true)};
 panel.show(true);
 changeTilt(45);
 </script>

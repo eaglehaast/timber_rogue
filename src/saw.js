@@ -229,9 +229,9 @@ export function dressSaw(saw, name, bar) {
 const RUN = 15;         // м/с
 const SPIN_DOWN = 0.5;  // с — за столько тормоз останавливает цепь
 const BLUR_SPEED = 3;   // м/с — ниже этой скорости видны движущиеся звенья
-export function runChain(saw, pressed, jammed, dt) {
+export function runChain(saw, pressed, jammed, dt, throttle = 1) {
   const v = saw.userData.chain;
-  const speed = jammed ? 0 : pressed ? RUN : Math.max(0, v - (RUN * dt) / SPIN_DOWN);
+  const speed = jammed ? 0 : pressed ? RUN * throttle : Math.max(0, v - (RUN * dt) / SPIN_DOWN);
   saw.userData.chain = speed;
   saw.getObjectByName('chain').visible = speed === 0;
   saw.getObjectByName('blur').visible = speed >= BLUR_SPEED;
