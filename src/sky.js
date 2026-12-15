@@ -70,6 +70,7 @@ THREE.ShaderChunk.worldpos_vertex += `
 #endif`;
 THREE.ShaderChunk.lights_pars_begin += `
 #ifdef USE_SHADOWMAP
+#define USE_CLOUD_SHADOWS
 uniform struct CloudShade { sampler2D map; mat4 matrix; } cloudShade;
 float cloudLight() {
   vec4 at = cloudShade.matrix * vec4(vCloudWorld, 1.0);
