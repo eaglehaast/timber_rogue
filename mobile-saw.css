@@ -103,6 +103,7 @@ body.walking-mode[data-mode=engineering] #stage {--head:80px;--bottom:calc(min(3
 .walking-mode .walking{bottom:0;height:var(--bottom);border-top:1px solid #9a917c;padding-bottom:env(safe-area-inset-bottom);background:#f6efdb}
 .deck{position:relative;width:100%;height:100%;font:bold 3.2cqw Arial;isolation:isolate}
 .deck .ms-wood{z-index:-1;opacity:.72}
+.walking-mode .deck .ms-wood{display:none}
 #engineering-stand .deck .act{position:absolute;bottom:100%;left:.65cqw;background:linear-gradient(#f2daaa,#d7b67a);border:1.6px solid #39483b;box-shadow:inset 0 0 0 2px #f7e3bb,0 1px 2px #51301f55;border-radius:1.8cqw;min-height:11cqw;padding:0 3cqw;font:bold 4cqw Arial;color:#2e403a}
 .travel,.camera,.tools{position:absolute;top:0;height:100%;display:flex;align-items:center;justify-content:center;flex-direction:column;gap:1.3cqw;width:35%}
 .travel{left:1%}.camera{right:1%}

@@ -30,30 +30,36 @@ export function markFallArea(group, obstacles) {
   axis.computeLineDistances();
   const origin={value:new THREE.Vector2()}, direction={value:new THREE.Vector2()};
   const radius={value:0}, cosine={value:1};
+  const houseBounds=new THREE.Box3();
   const materials=new Set();
   for(const obstacle of obstacles) if(obstacle.kind==='house'){
+    houseBounds.expandByObject(obstacle.object);
     obstacle.object.traverse(child=>{
       if(child.isMesh)for(const m of [child.material].flat())materials.add(m);
     });
   }
+  const baseY={value:houseBounds.isEmpty()?0:houseBounds.min.y};
+  const height={value:houseBounds.isEmpty()?0:houseBounds.max.y-houseBounds.min.y};
   for(const material of materials){
     const prepare=material.onBeforeCompile, key=material.customProgramCacheKey();
     material.customProgramCacheKey=()=>key+'-fall-area';
     material.onBeforeCompile=function(shader,renderer){
       prepare.call(this,shader,renderer);
-      Object.assign(shader.uniforms,{fallOrigin:origin,fallDirection:direction,fallRadius:radius,fallCos:cosine});
-      shader.vertexShader='varying vec2 fallXZ;\n'+shader.vertexShader.replace('#include <project_vertex>',`
+      Object.assign(shader.uniforms,{fallOrigin:origin,fallDirection:direction,fallRadius:radius,fallCos:cosine,fallBaseY:baseY,fallHeight:height});
+      shader.vertexShader='varying vec2 fallXZ; varying float fallY;\n'+shader.vertexShader.replace('#include <project_vertex>',`
         #include <project_vertex>
-        fallXZ = cameraPosition.xz + (vec4(mvPosition.xyz,0.) * viewMatrix).xz;`);
-      shader.fragmentShader=`varying vec2 fallXZ;
+        fallXZ = cameraPosition.xz + (vec4(mvPosition.xyz,0.) * viewMatrix).xz;
+        fallY = cameraPosition.y + (vec4(mvPosition.xyz,0.) * viewMatrix).y;`);
+      shader.fragmentShader=`varying vec2 fallXZ; varying float fallY;
         uniform vec2 fallOrigin,fallDirection;
-        uniform float fallRadius,fallCos;
+        uniform float fallRadius,fallCos,fallBaseY,fallHeight;
       `+shader.fragmentShader.replace('#include <opaque_fragment>',`
         #include <opaque_fragment>
         vec2 deltaXZ=fallXZ-fallOrigin;
         float rangeXZ=length(deltaXZ);
+        float lower=1.-smoothstep(fallBaseY+fallHeight*.15,fallBaseY+fallHeight*.4,fallY);
         if(rangeXZ<fallRadius && dot(deltaXZ,fallDirection)>=fallCos*rangeXZ)
-          gl_FragColor.rgb=mix(gl_FragColor.rgb,vec3(.75,.008,.004),.64);`);
+          gl_FragColor.rgb=mix(gl_FragColor.rgb,vec3(.75,.008,.004),.2*lower);`);
     };
     material.needsUpdate=true;
   }

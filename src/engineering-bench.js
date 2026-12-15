@@ -29,7 +29,17 @@ const identity = object => {
   return identities.get(object);
 };
 
-export function remainingStrength(lean, sec) {
+export function formatTreeTilt(tilt) {
+  if(tilt===0) return 'Дерево прямое';
+  const degrees=Math.round(THREE.MathUtils.radToDeg(tilt));
+  return degrees+'°';
+}
+
+export function remainingStrength(tree) {
+  const {lean,sec}=tree;
+  const fullStandingMask=(1<<tree.stems.length)-1;
+  if(tree.stems.length && tree.voxels.cutHigh===-1 && tree.standing===fullStandingMask)
+    return {percent:100,color:'green'};
   if (!lean || !sec || !sec.intact.length || lean.load == null) return null;
   if (!Number.isFinite(lean.load)) throw new Error(`remainingStrength: неверная нагрузка ${lean.load}`);
   const used=THREE.MathUtils.clamp(lean.load,0,1);
@@ -841,14 +851,14 @@ export function engineeringBench({game,camera,canvas,scene,reset,obstacles,resum
     const section=phase==='work'&&saw;
     $('value-a').textContent=Math.round(tree.mass)+' кг';
     if(phase==='survey')walk?.refresh();
-    const strength=fallen ? null : remainingStrength(tree.lean,tree.sec), strengthValue=$('strength');
+    const strength=fallen ? null : remainingStrength(tree), strengthValue=$('strength');
     strengthValue.hidden=strength===null || phase==='done';
     if(!strengthValue.hidden) {
       $('value-b').textContent=decimal(strength.percent)+'%';
       strengthValue.dataset.color=strength.color;
     }
     if(cutting) {
-      mobile.read(strength,Math.round(THREE.MathUtils.radToDeg(tree.lean?.tilt??0))+'°',saw?.pinched?'Шина зажата':saw?.blocked?'Корпус упёрся':
+      mobile.read(strength,formatTreeTilt(tree.lean?.tilt??0),saw?.pinched?'Шина зажата':saw?.blocked?'Корпус упёрся':
         saw?.narrow || saw?.branchStopped || (!saw?.kerf && tree.squeeze)?'Щель сжимается':'',lengths,fallen);
       return;
     }

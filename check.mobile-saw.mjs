@@ -1,4 +1,5 @@
 import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
 import * as THREE from 'three';
 import {effort,advanceFeed,pressureTurn} from './src/mobile-saw.js';
 import {markFallArea} from './src/mobile-sector.js';
@@ -51,12 +52,24 @@ group.add(new THREE.Mesh(),new THREE.Line(),new THREE.Line(new THREE.BufferGeome
 const mark=markFallArea(group,[{kind:'house',object:house}]);
 const shader={...THREE.ShaderLib.lambert,uniforms:{}};
 house.material.onBeforeCompile(shader);
+assert.match(shader.vertexShader,/fallXZ = cameraPosition\.xz \+ \(vec4\(mvPosition\.xyz,0\.\) \* viewMatrix\)\.xz/);
 assert.match(shader.fragmentShader,/deltaXZ/);
+assert.match(shader.fragmentShader,/if\(rangeXZ<fallRadius && dot\(deltaXZ,fallDirection\)>=fallCos\*rangeXZ\)/);
+assert.match(shader.fragmentShader,/varying float fallY/);
+assert.match(shader.fragmentShader,/float lower=1\.-smoothstep\(fallBaseY\+fallHeight\*\.15,fallBaseY\+fallHeight\*\.4,fallY\)/);
+assert.match(shader.fragmentShader,/mix\(gl_FragColor\.rgb,vec3\(\.75,\.008,\.004\),\.2\*lower\)/);
 const forecast={dir:new THREE.Vector3(0,0,-1),reach:8,half:.35};
 mark(true,{base:center},forecast);
 assert.equal(shader.uniforms.fallRadius.value,8);
 mark(false,{base:center},forecast);
 assert.equal(shader.uniforms.fallRadius.value,0);
+const walking=readFileSync(new URL('./src/mobile-walk.js',import.meta.url),'utf8');
+const mobile=readFileSync(new URL('./src/mobile-saw.js',import.meta.url),'utf8');
+const css=readFileSync(new URL('./mobile-saw.css',import.meta.url),'utf8');
+assert.match(walking,/deck\.prepend\(find\('ms-wood'\)\.cloneNode\(true\)\)/);
+assert.match(walking,/toggle\('walking-mode',on\)/);
+assert.match(css,/\.walking-mode \.deck \.ms-wood\s*\{\s*display:none\s*\}/);
+assert.match(mobile,/<div class="ms-adjust">[\s\S]*?<svg class="ms-wood"/);
 console.log('Подача, выборка древесины и сектор проверены.',left,middle);
 
 const {Chips}=await import('./src/chips.js');
