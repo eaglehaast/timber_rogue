@@ -27,6 +27,12 @@ export function pressureTurn(current, side, step, length, voxel) {
   return Math.max(-max, Math.min(max, side * Math.PI * 7 / 180 - current));
 }
 
+export function strengthDisplay(strength) {
+  return strength === null
+    ? { label: '—', width: '0%' }
+    : { label: Math.round(strength.percent) + '%', width: strength.percent + '%' };
+}
+
 // Видимая часть офорта из этюда 05. Контуры строятся один раз при создании панели.
 function endGrain() {
   const paths=[];
@@ -184,8 +190,9 @@ export function mobileSaw(stand, {begin, release, withdraw, changeTilt}) {
       el('lengths').hidden=!lengths;
       if(lengths) el('lengths').textContent=lengths.map((fragment,index)=>
         `${index ? 'К вершине' : 'К комлю'}: ${fragment.display} · ${fragment.fitsPile ? 'в поленницу' : fragment.needsCutting ? 'разделать' : 'не подходит'}`).join(' / ');
-      el('strength strong').textContent=strength?Math.round(strength.percent)+'%':'—';
-      el('strength i').style.width=(strength?.percent??0)+'%';
+      const readout=strengthDisplay(strength);
+      el('strength strong').textContent=readout.label;
+      el('strength i').style.width=readout.width;
       el('angle strong').textContent=angle;
       el('left output').textContent=warning;
     }
