@@ -114,7 +114,7 @@ function paintedMetal(finish, brightness = 1) {
   return material;
 }
 
-export function buildGarage(site, variantName = 'arched') {
+export function buildGarage(site, variantName = 'arched', { ground = groundAt } = {}) {
   const variant = GARAGE_VARIANTS[variantName] ?? GARAGE_VARIANTS.welded;
   const group = new THREE.Group();
   group.name = 'garage';
@@ -371,7 +371,7 @@ export function buildGarage(site, variantName = 'arched') {
   const feet = [-1, 1].flatMap(side => [-1, 0, 1].map(end => ({ x: side * (halfWidth - 0.10), z: end * (halfDepth - 0.12) })));
   function place(nextSite) {
     const cosine = Math.cos(nextSite.angle), sine = Math.sin(nextSite.angle);
-    const grounds = feet.map(foot => groundAt(nextSite.x + cosine * foot.x + sine * foot.z,
+    const grounds = feet.map(foot => ground(nextSite.x + cosine * foot.x + sine * foot.z,
       nextSite.z - sine * foot.x + cosine * foot.z));
     const top = Math.max(...grounds) + 0.14;
     group.position.set(nextSite.x, top - BASE, nextSite.z);
@@ -382,7 +382,7 @@ export function buildGarage(site, variantName = 'arched') {
         const x = pos.getX(i), z = pos.getZ(i);
         const worldX = nextSite.x + cosine * x + sine * z;
         const worldZ = nextSite.z - sine * x + cosine * z;
-        const bottom = groundAt(worldX, worldZ) - group.position.y - 0.02;
+        const bottom = ground(worldX, worldZ) - group.position.y - 0.02;
         const high = typeof door.top === 'function' ? door.top(x) : door.top;
         pos.setY(i, bottom + (high - bottom) * door.rises[i]);
       }

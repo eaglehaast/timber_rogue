@@ -60,7 +60,15 @@ export async function startFallStand({ engineering = false } = {}) {
   const compareCrowns = new URLSearchParams(location.search).has('crowns');
   const supportFixture = new URLSearchParams(location.search).has('support');
   const yardScene = engineering && !compareCrowns && !supportFixture;
+  const query = new URLSearchParams(location.search);
+  let seed = engineering && !supportFixture ? 27 : Number(query.get('seed') ?? 27) >>> 0;
+  if (yardScene && query.has('seed')) {
+    const value = query.get('seed');
+    if (!/^\d+$/.test(value) || Number(value) > 0xffffffff) throw new RangeError(`Неверное зерно двора: ${value}`);
+    seed = Number(value);
+  }
   let houseBounds;
+  let buildings, blocksBuildings;
   const obstacles = [], staticBoxes = [];
   if (compareCrowns) {
     const [{planHouse,buildHouse},{makeWorld,RINGS},{driftClouds}] = await Promise.all([
@@ -90,6 +98,11 @@ export async function startFallStand({ engineering = false } = {}) {
       scene.add(house, yardScene ? makeFence({ cloudShadows: false }) : makeFence({ open: () => false }));
       obstacles.push({ kind: 'house', object: house, x: house.position.x, z: house.position.z, yaw: house.rotation.y, w: plan.w, d: plan.d });
       if (yardScene) {
+        const { buildMainYardBuildings, blocksYardBuildings } = await import('./main-yard-buildings.js');
+        buildings = await buildMainYardBuildings(seed);
+        blocksBuildings = blocksYardBuildings;
+        scene.add(...buildings.objects);
+        staticBoxes.push(...buildings.boxes);
         houseBounds = new THREE.Box3().setFromObject(house);
         staticBoxes.push({ root: house, box: houseBounds.clone() });
         const x = YARD.w / 2, z = YARD.d / 2, h = 1.9, t = .16;
@@ -106,10 +119,8 @@ export async function startFallStand({ engineering = false } = {}) {
       }
     }
   }
-  const query = new URLSearchParams(location.search);
   let drawCrowns, sample, yardCrowns;
   let radius = engineering && !supportFixture ? .20 : .12;
-  let seed = engineering && !supportFixture ? 27 : Number(query.get('seed') ?? 27) >>> 0;
   if (compareCrowns) {
     const picker = $('crown-sample');
     for (const cm of mapleRadii) for (let i=0;i<variantsPerRadius;i++) {
@@ -212,6 +223,7 @@ export async function startFallStand({ engineering = false } = {}) {
   const game = await attachGame({ scene, camera, ground: floor, groundNormal: (x, z, out) => out.set(0, 1, 0),
     walkable: (x, z) => yardScene
       ? Math.abs(x) < 19.49 && Math.abs(z) < 11.99 && !(x >= houseBounds.min.x - .35 && x <= houseBounds.max.x + .35 && z >= houseBounds.min.z - .35 && z <= houseBounds.max.z + .35)
+        && !blocksBuildings(buildings.boxes, x, z)
       : Math.hypot(x, z) < 25 && !(houseBounds && x >= houseBounds.min.x && x <= houseBounds.max.x && z >= houseBounds.min.z && z <= houseBounds.max.z),
     createWoodyard: engineering ? createWoodyard : undefined,
     woodyardOptions: yardScene ? { origin: new THREE.Vector3(13, 0, 1), yaw: -Math.PI / 2, withSmoke: false } : undefined,

@@ -56,9 +56,9 @@ export function planYardBanya(seed, x, z, toward) {
 }
 
 // На соседском участке тот же сруб стоит на суше, у двери обычные ступени.
-export function buildYardBanya({ seed, x, z, angle }) {
+export function buildYardBanya({ seed, x, z, angle }, { smoke = true } = {}) {
   const plan = cabinPlan(seed);
-  const group = buildHouse(plan, { logs: BANYA_LOGS, logDetail: { step: 0.54, sides: 12 }, Smoke });
+  const group = buildHouse(plan, { logs: BANYA_LOGS, logDetail: { step: 0.54, sides: 12 }, Smoke: smoke ? Smoke : undefined });
   const door = plan.openings[0];
   group.add(buildPorch(seed + 211, door, { along: 'x', at: -D / 2 }, { base: PLINTH, face: R, tambour: false }));
   group.position.set(x, height(x, z), z);
