@@ -9,7 +9,7 @@ import { engineeringYardPlots } from './engineering-yard.js';
 const $ = id => document.getElementById(id);
 const floor = () => 0;
 
-function clearingSky(scene) {
+function clearingSky(scene, yardScene) {
   const sky = document.createElement('canvas');
   sky.width = 2; sky.height = 256;
   const ctx = sky.getContext('2d'), gradient = ctx.createLinearGradient(0, 0, 0, 256);
@@ -18,8 +18,22 @@ function clearingSky(scene) {
   gradient.addColorStop(1, '#e0e4d4');
   ctx.fillStyle = gradient;
   ctx.fillRect(0, 0, 2, 256);
-  scene.background = new THREE.CanvasTexture(sky);
-  scene.background.colorSpace = THREE.SRGBColorSpace;
+  const map = new THREE.CanvasTexture(sky);
+  map.colorSpace = THREE.SRGBColorSpace;
+  if (!yardScene) {
+    scene.background = map;
+    return;
+  }
+  // Светлая полоса остаётся у горизонта, даже когда игрок поднимает взгляд к облакам.
+  const geometry = new THREE.SphereGeometry(1, 32, 24);
+  const { position, uv } = geometry.attributes;
+  for (let i = 0; i < position.count; i++) uv.setY(i, Math.min(1, .64 + .62 * position.getY(i)));
+  const dome = new THREE.Mesh(geometry, new THREE.MeshBasicMaterial({
+    map, side: THREE.BackSide, depthWrite: false, toneMapped: false,
+  }));
+  dome.renderOrder = -1;
+  scene.add(dome);
+  return dome;
 }
 
 function clearingLight(scene) {
@@ -52,7 +66,7 @@ export async function startFallStand({ engineering = false } = {}) {
     if (!/^\d+$/.test(value) || Number(value) > 0xffffffff) throw new RangeError(`Неверное зерно двора: ${value}`);
     seed = Number(value);
   }
-  let houseBounds;
+  let houseBounds, dome;
   let buildings, blocksBuildings;
   const obstacles = [], staticBoxes = [];
   if (compareCrowns) {
@@ -73,7 +87,7 @@ export async function startFallStand({ engineering = false } = {}) {
     obstacles.push({ kind: 'house', object: house, x: house.position.x, z: house.position.z, yaw: house.rotation.y, w: plan.w, d: plan.d });
     houseBounds = new THREE.Box3().setFromObject(house).expandByScalar(.3);
   } else {
-    clearingSky(scene);
+    dome = clearingSky(scene, yardScene);
     clearingLight(scene);
     if (!yardScene) {
       scene.fog = new THREE.Fog(0xe0e4d4, 24, 69);
@@ -90,13 +104,13 @@ export async function startFallStand({ engineering = false } = {}) {
       if (yardScene) {
         // Из дальнего угла двора должно быть видно всё кольцо радиусом 140 м.
         camera.far = 200;
-        const [{ buildMainYardBuildings, blocksYardBuildings }, { buildVillage }] = await Promise.all([
-          import('./main-yard-buildings.js'), import('./village.js'),
+        const [{ buildMainYardBuildings, blocksYardBuildings }, { buildVillage }, { yardClouds }] = await Promise.all([
+          import('./main-yard-buildings.js'), import('./village.js'), import('./yard-clouds.js'),
         ]);
-        const [structures, village] = await Promise.all([buildMainYardBuildings(seed), buildVillage(seed)]);
+        const [structures, village, clouds] = await Promise.all([buildMainYardBuildings(seed), buildVillage(seed), yardClouds()]);
         buildings = structures;
         blocksBuildings = blocksYardBuildings;
-        scene.add(...buildings.objects, village);
+        scene.add(...buildings.objects, village, clouds);
         staticBoxes.push(...buildings.boxes);
         houseBounds = new THREE.Box3().setFromObject(house);
         staticBoxes.push({ root: house, box: houseBounds.clone() });
@@ -381,6 +395,7 @@ export async function startFallStand({ engineering = false } = {}) {
         if (afterHit >= 3) saveResult();
       }
     }
+    if (dome) dome.position.copy(camera.position);
     renderer.render(scene, camera);
     requestAnimationFrame(frame);
   }
