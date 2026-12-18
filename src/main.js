@@ -1132,7 +1132,7 @@ function carryLadder() {
     ladderModel.visible = true;
     return;
   }
-  ladderModel.visible = playing && !fly && kit[held]?.ladder;
+  ladderModel.visible = playing && !fly && Boolean(kit[held].ladder);
   if (!ladderModel.visible) {
     ladderPreview = null;
     return;

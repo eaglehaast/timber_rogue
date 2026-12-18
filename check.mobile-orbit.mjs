@@ -28,7 +28,7 @@ const tree={body:1,stumps:[],standing:1,world:{bodies:[]},
    base:new T.Vector3(),upper:new T.Group(),root:new T.Group(),com:new T.Vector3(.2,4,0),sway:new T.Vector3(),
    shape:{radius:.2,stems:[{center:()=>new T.Vector3(),outline:()=>.2,radius:.2,contains:()=>true}]},
    voxels:{solid:()=>true,cutHigh:-1,version:0},mass:200};
-const state={trees:[tree],player:{pos:new T.Vector3(0,0,4),yaw:0},held:0},camera=new T.PerspectiveCamera(),scene=new T.Scene();
+const state={round:tree,trees:[tree],player:{pos:new T.Vector3(0,0,4),yaw:0},held:0},camera=new T.PerspectiveCamera(),scene=new T.Scene();
 let control=null,pressed=false;
 const game={probe:()=>state,enter(){},clearEngineeringCut(){state.saw=null},
    engineeringBarEnd(){return new T.Vector3()},

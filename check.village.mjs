@@ -14,7 +14,7 @@ globalThis.fetch = async path => {
 THREE.TextureLoader.prototype.load = (path, done) => {
   requests.push(path);
   const bytes = readFileSync(path);
-  const image = { complete: true };
+  const image = { complete: true, src: path };
   if (path.startsWith('assets/village/') && path.endsWith('.webp')) {
     assert.equal(bytes.toString('ascii', 12, 16), 'VP8X');
     assert.equal(bytes.readUInt32LE(4) + 8, bytes.length);
@@ -29,7 +29,7 @@ THREE.TextureLoader.prototype.load = (path, done) => {
 const { buildVillage, planVillage } = await import('./src/village.js');
 const { YARD } = await import('./src/fence.js');
 const { villageHeight } = await import('./src/village-ground.js');
-const layouts = new Set(), used = new Set();
+const layouts = new Set(), used = new Set(['tufts.webp']);
 for (const seed of [...Array(12).keys(), 27, 0xffffffff]) {
   const plan = planVillage(seed);
   assert.deepEqual(planVillage(seed), plan);
@@ -42,9 +42,16 @@ for (const seed of [...Array(12).keys(), 27, 0xffffffff]) {
   requests.length = 0;
   const village = await buildVillage(seed);
   const images = requests.filter(file => file.startsWith('assets/village/'));
-  assert.deepEqual(images.sort(), [...names.map(n => n + '.webp'), 'street.png']
+  assert.deepEqual(images.sort(), [...names.map(n => n + '.webp'), 'street.png', 'tufts.webp']
     .map(n => 'assets/village/' + n).sort());
-  assert.equal(requests.filter(file => file === 'assets/textures/half/grass-tufts.webp').length, 1);
+  assert.ok(!requests.some(file => file.endsWith('/grass-tufts.webp')));
+  const grass = village.children.filter(obj => obj.material?.map?.image.src === 'assets/village/tufts.webp');
+  assert.equal(grass.length, 1);
+  const blades = grass[0].geometry.attributes.position;
+  assert.ok(blades.count > 0);
+  for (let i = 0; i < blades.count; i++) {
+    assert.ok(Math.abs(blades.getX(i)) > YARD.w / 2 || Math.abs(blades.getZ(i)) > YARD.d / 2);
+  }
   assert.equal(requests.filter(file => /tushna-\d+\.webp$/.test(file)).length, 2);
   assert.ok(!requests.some(file => /cloud|sun\.|moon\.|tushna-mid/.test(file)));
   assert.ok(village.getObjectByName(plan.vehicle.name).position.z > YARD.d / 2);

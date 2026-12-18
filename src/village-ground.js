@@ -86,7 +86,7 @@ function clumps(shadeRoots) {
   for (const [name, data, size] of [['position', pos, 3], ['uv', uv, 2], ['normal', normals, 3], ['color', colors, 3]])
     geo.setAttribute(name, new THREE.Float32BufferAttribute(data, size));
   geo.setIndex(index);
-  const [map] = tiles(['assets/textures/grass-tufts.webp']);
+  const [map] = tiles(['assets/village/tufts.webp']);
   return new THREE.Mesh(geo, new THREE.MeshLambertMaterial({ map, vertexColors: true, alphaTest: .29, alphaToCoverage: true }));
 }
 
