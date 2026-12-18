@@ -1156,6 +1156,7 @@ function reachable(eye, look) {
     const from = eye.clone().sub(tree.root.position);
     for (const body of tree.world.bodies) {
       if (kit.some((item) => item.body === body)) continue;
+      if (from.distanceToSquared(body.position) > (PICK_RANGE + body.reach) ** 2) continue;
       const hit = rayHit(body, from, look, best?.t ?? PICK_RANGE);
       if (hit) best = { tree, body, ...hit };
     }
@@ -1165,11 +1166,15 @@ function reachable(eye, look) {
   return best;
 }
 
-function grab() {
-  const got = reachable(eyeOf(), lookOf());
+function reachableWood(body, at) {
+  const eye = eyeOf();
+  const got = reachable(eye, at.clone().sub(eye).normalize());
+  return got?.body === body ? got : null;
+}
+
+function grab(got = reachable(eyeOf(), lookOf())) {
   if (!got) return;
   const { tree, body } = got;
-  if (!body.wood) classifyLimbBody(body);
   if (body.wood.tooHeavy) {
     notice(body.wood.verdict || 'Бревно тяжёлое — распили на части!');
     return;
@@ -2725,6 +2730,8 @@ function hint() {
     const action = rolling ? 'Катишь' : grasp.body.wood.canDrag ? 'Тащишь по земле' : 'Несёшь';
     return `${action} · ${grasp.body.wood.title} · отпустить`;
   }
+  // В инженерном дворе доступность и подсказку определяет выбранная отметка.
+  if (engineeringEnabled) return '';
   const got = reachable(eyeOf(), lookOf());
   if (!got) return '';
   return got.body.wood?.tooHeavy
@@ -3218,11 +3225,11 @@ export async function attachGame({ scene: yard, camera: eyes, ground: floor, gro
       reach: REACH,
     };
   };
-  const setEngineeringCut = (target) => {
+  const setEngineeringCut = (target, tree = round) => {
     const { stemIndex, y, azimuth, tilt } = target;
     if (!engineeringEnabled || !playing) throw new Error('setEngineeringCut: стенд не активен');
     if (!Number.isFinite(tilt) || tilt < -45 || tilt > 45) throw new Error(`setEngineeringCut: неподдерживаемый наклон шины ${tilt}`);
-    const tree = round;
+    if (trees[tree.slot] !== tree) throw new Error('Выбранное дерево отсутствует во дворе');
     if (target.kind === 'log') {
       const { log, logRow, radial } = target;
       const belongs = tree.world.bodies.some(body => body.voxels === log || body.logs?.includes(log));
@@ -3296,6 +3303,12 @@ export async function attachGame({ scene: yard, camera: eyes, ground: floor, gro
     cleanFallenWood: cleanAllFallenTrees,
     setEngineeringPose, engineeringCameraHeight, engineeringAccessRange, setEngineeringCut, clearEngineeringCut, tiltEngineeringCut,
     selectEngineeringHands: () => selectEngineeringTool(2), selectEngineeringSaw: () => selectEngineeringTool(0),
+    reachableWood,
+    handleEngineeringWood(target) {
+      if (!engineeringEnabled || !playing || mode !== 'free' || held !== 2) return;
+      if (grasp) letGo();
+      else if (target) grab(reachableWood(target.body, target.at));
+    },
     setEngineeringControl(control) { engineeringControl = control; },
     engineeringBarEnd(side) {
       const axis = new THREE.Vector3(1,0,0).applyQuaternion(sawModel.quaternion);

@@ -1,5 +1,6 @@
+import {woodAction} from './yard-targets.js';
 import {bindStick} from './player.js';
-export function walkingPanel(stand,game,$,approach) {
+export function walkingPanel(stand,game,$,interact) {
  const dial=Array.from({length:48},(_,i)=>'<path transform="rotate('+i*7.5+' 60 60)" d="M60 4v'+(i%6?3:7)+'"/>').join('');
  const ring='<svg viewBox="0 0 120 120" aria-hidden="true"><g fill="none" stroke="currentColor"><circle cx="60" cy="60" r="58"/><circle cx="60" cy="60" r="49"/>'+dial+
  '<path stroke-width="2.7" d="M53 24l7-7 7 7M53 96l7 7 7-7M24 53l-7 7 7 7M96 53l7 7-7 7"/></g></svg>';
@@ -21,21 +22,26 @@ export function walkingPanel(stand,game,$,approach) {
  header.prepend(mass);
  stand.append($('cleanup-choice'));
  const [saw,hands]=find('tools').children, act=find('act'), msg=deck.querySelector('output');
- let timeout,active=false;
+ let timeout,active=false,aim,tracking=false;
  function notify(text){
    clearTimeout(timeout);
    msg.textContent=text;
    timeout=setTimeout(()=>msg.textContent='',2100);
  }
  function refresh(){
-   const {held,grasp}=game.probe(),free=held===2;
+   const {held,grasp,woodyard}=game.probe(),free=held===2;
    if(saw.getAttribute('aria-pressed')!==String(!free)){
      saw.setAttribute('aria-pressed',!free);
      hands.setAttribute('aria-pressed',free);
    }
-   const label=free?(grasp?'Отпустить':'Взять'):'Подойти →';
+   const zone=grasp && woodyard.dropZoneAt(grasp.worldPos);
+   const label=grasp ? zone==='paving' && grasp.body.wood.fitsPile ? 'В поленницу' : zone ? 'В костёр' : 'Отпустить'
+     : !free ? 'Подойти →' : aim?.body ? woodAction(aim.body.wood) : 'Взять';
    if(act.textContent!==label)act.textContent=label;
-   const weight=$('value-a').textContent;
+   act.hidden=tracking && !grasp && (!aim || free!==(aim.type!=='saw'));
+   act.dataset.tone=grasp?'hand':aim?.type??'';
+   const kg=grasp?.mass ?? aim?.mass;
+   const weight=!tracking ? $('value-a').textContent : kg==null ? free?'Руки':'Пила' : kg.toLocaleString('ru',{maximumFractionDigits:1})+' кг';
    if(mass.textContent!==weight)mass.textContent=weight;
  }
  saw.onclick=()=>{
@@ -44,11 +50,7 @@ export function walkingPanel(stand,game,$,approach) {
    refresh();
  };
  hands.onclick=()=>$('hands').click();
- act.onclick=()=>{
-   if(game.probe().held!==2)return approach();
-   $('manual-action').click();
-   notify($('message').textContent);
- };
+ act.onclick=interact;
  // Малые отклонения нужны для точного наведения, полный ход — для разворота.
  const curve=v=>v*Math.abs(v);
  return {
@@ -64,7 +66,12 @@ export function walkingPanel(stand,game,$,approach) {
      }
      if(on)refresh();
    },
-   refresh,
+   refresh,notify,
+   target(next){
+     const changed=!tracking || next?.body!==aim?.body || next?.tree!==aim?.tree || next?.type!==aim?.type;
+     tracking=true;aim=next;
+     if(changed) {msg.textContent='';refresh();}
+   },
    tick(dt){
      if(tilt.side||tilt.ahead)game.look(curve(tilt.side)*2.1*dt,-curve(tilt.ahead)*1.45*dt);
    }

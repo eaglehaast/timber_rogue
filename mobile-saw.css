@@ -104,7 +104,7 @@ body.walking-mode[data-mode=engineering] #stage {--head:80px;--bottom:calc(min(3
 .deck{position:relative;width:100%;height:100%;font:bold 3.2cqw Arial;isolation:isolate}
 .deck .ms-wood{z-index:-1;opacity:.72}
 .walking-mode .deck .ms-wood{display:none}
-#engineering-stand .deck .act{position:absolute;bottom:100%;left:.65cqw;background:linear-gradient(#f2daaa,#d7b67a);border:1.6px solid #39483b;box-shadow:inset 0 0 0 2px #f7e3bb,0 1px 2px #51301f55;border-radius:1.8cqw;min-height:11cqw;padding:0 3cqw;font:bold 4cqw Arial;color:#2e403a}
+#engineering-stand .deck .act{position:absolute;bottom:100%;left:.65cqw;background:linear-gradient(#f2daaa,#d7b67a);border:1.6px solid #39483b;box-shadow:inset 0 0 0 2px #f7e3bb,0 1px 2px #51301f55;border-radius:1.8cqw;min-height:max(44px,11cqw);padding:0 3cqw;font:bold 4cqw Arial;color:#2e403a}
 .travel,.camera,.tools{position:absolute;top:0;height:100%;display:flex;align-items:center;justify-content:center;flex-direction:column;gap:1.3cqw;width:35%}
 .travel{left:1%}.camera{right:1%}
 .deck b{font:bold 2.85cqw Arial;text-transform:uppercase;letter-spacing:.11em}
@@ -118,3 +118,6 @@ body.walking-mode[data-mode=engineering] #engineering-stand #stick,.dial{color:#
 #engineering-stand .viewpad span{background:radial-gradient(circle at 37% 27%,#c96a47,#89331e);box-shadow:inset 0 0 0 .7cqw #ebb683,0 .7cqw .7cqw #51322466}
 .dial span:after{content:'';width:47%;height:47%;border:1px solid #54433088;border-radius:50%}
 .deck output:not(:empty){position:absolute;bottom:calc(100% + 14cqw);left:3cqw;right:3cqw;background:var(--paper);padding:2cqw;text-align:center;border-radius:1cqw}
+
+#engineering-stand .deck .act[data-tone=hand] {background:linear-gradient(#c0e2cc,#88b7ac);box-shadow:inset 0 0 0 2px #e5f2d9,0 1px 2px #233a3355}
+#engineering-stand .deck .act[data-tone=heavy] {background:linear-gradient(#b55138,#863924);color:#fff4d9;box-shadow:inset 0 0 0 2px #e99e74,0 1px 2px #51301f55}

@@ -249,6 +249,7 @@ export async function startFallStand({ engineering = false } = {}) {
   }
   const bench = engineering ? (await import('./engineering-bench.js')).engineeringBench({
     game, camera, canvas, scene, reset, obstacles, resumeAtTree: tree => resumePlayer(true, tree), spawn: yardScene ? { x: 0, z: 0 } : undefined,
+    buildings: yardScene ? [houseBounds, ...buildings.objects.map(root => new THREE.Box3().setFromObject(root))] : undefined,
   }) : null;
   function observe() {
     if (game.active) game.leave();
