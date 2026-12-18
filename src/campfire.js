@@ -1,7 +1,6 @@
 import { disposeOwnedGeometry } from './shared-geometry.js';
 import * as THREE from 'three';
 import { buildEmberBed, coalAtlasUV, coalEmission, isOnEmberBed } from './ember-bed.js';
-import { Smoke } from './smoke.js';
 import { decal, tiles, soften } from './surface.js';
 import { classifyLimbBody } from './wood-handling.js';
 import { generator } from './random.js';
@@ -171,7 +170,7 @@ export function buildWoodpileFrame(pos = PILE_POS) {
   return group;
 }
 
-export function buildCampfire(origin, side, rnd, { withSmoke = true } = {}) {
+export function buildCampfire(origin, side, rnd, { Smoke } = {}) {
   const group = new THREE.Group();
   group.position.copy(origin);
   const ashMaterial = decal(ash);
@@ -197,7 +196,7 @@ export function buildCampfire(origin, side, rnd, { withSmoke = true } = {}) {
     group.add(flame);
     return { flame, x, z, phase: rnd(), speed: 0.31 + rnd() * 0.37, size: 0.19 + rnd() * 0.18 };
   });
-  const smoke = withSmoke ? new Smoke(new THREE.Vector3(0, 0.39, 0), rnd) : null;
+  const smoke = Smoke ? new Smoke(new THREE.Vector3(0, 0.39, 0), rnd) : null;
   const light = new THREE.PointLight(0xff823a, 1.1, 4.3);
   light.position.set(0, 0.60, 0);
   if (smoke) group.add(smoke);
@@ -341,7 +340,7 @@ export function scorchLimb(limb, reach) {
 }
 
 // Единый контроллер хоздвора (плитняк + поленница + костёр) — работает одинаково на стенде (wood-stand.js) и в игре (main.js).
-export function createWoodyard({ scene, origin = new THREE.Vector3(), yaw = 0, withFence = true, withPaving = true, withSmoke = true, rnd = generator(42), onNotice = () => {}, onPileCount = () => {} }) {
+export function createWoodyard({ scene, origin = new THREE.Vector3(), yaw = 0, withFence = true, withPaving = true, Smoke, rnd = generator(42), onNotice = () => {}, onPileCount = () => {} }) {
   const root = new THREE.Group();
   root.position.copy(origin);
   root.rotation.y = yaw;
@@ -354,7 +353,7 @@ export function createWoodyard({ scene, origin = new THREE.Vector3(), yaw = 0, w
   if (pad) root.add(pad.mesh);
   if (withFence) root.add(buildBackFence());
 
-  const campfire = buildCampfire(FIRE_POS, FIRE_SIDE, generator(394), { withSmoke });
+  const campfire = buildCampfire(FIRE_POS, FIRE_SIDE, generator(394), { Smoke });
   root.add(campfire.group);
   const fire = campfire.group.position;
   let pileDirection = 1;

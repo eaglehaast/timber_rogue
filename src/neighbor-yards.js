@@ -287,7 +287,7 @@ export function buildNeighborYards(sites, river) {
   for (const site of sites) {
     const inner = site.sign * YARD.w / 2, outer = inner + site.sign * 24;
     site.house.position.set(site.x, height(site.x, site.z), site.z);
-    scene.add(site.house, buildYardBanya(site.bath), buildOuthouse(site.outhouse), makeNeighborFence({
+    scene.add(site.house, buildYardBanya(site.bath, { Smoke }), buildOuthouse(site.outhouse), makeNeighborFence({
       left: Math.min(inner, outer), right: Math.max(inner, outer), outer,
       front: site.front, shore: river.shore, seed: site.seed,
       gate: site.gate,

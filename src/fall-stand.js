@@ -1,16 +1,15 @@
 import * as THREE from 'three';
 import { mapleKey, mapleRadii, variantsPerRadius } from './maple-library.js';
 import { attachGame } from './main.js';
-import { tiles, soften } from './surface.js';
+import { makeLawn } from './surface.js';
 import { blow, stepWind, wind } from './wind.js';
 import { createWoodyard } from './campfire.js';
 import { enterFirstPerson, updateStandView } from './stand-view.js';
 import { engineeringYardPlots } from './engineering-yard.js';
 const $ = id => document.getElementById(id);
 const floor = () => 0;
-const [grass] = tiles(['assets/textures/grass-clover.jpg']);
 
-function clearing(scene) {
+function clearingSky(scene) {
   const sky = document.createElement('canvas');
   sky.width = 2; sky.height = 256;
   const ctx = sky.getContext('2d'), gradient = ctx.createLinearGradient(0, 0, 0, 256);
@@ -21,20 +20,6 @@ function clearing(scene) {
   ctx.fillRect(0, 0, 2, 256);
   scene.background = new THREE.CanvasTexture(sky);
   scene.background.colorSpace = THREE.SRGBColorSpace;
-  scene.fog = new THREE.Fog(0xe0e4d4, 24, 69);
-  addLawn(scene,200);
-  clearingLight(scene);
-}
-
-function addLawn(scene,size) {
-  grass.repeat.set(size/2, size/2);
-  const mat = soften(new THREE.MeshLambertMaterial({ map: grass, color: 0xd2c9af }), {
-    cells: [5, 4], contrast: 0.50, saturation: 0.47, scales: [0.10, 0.44], low: [0.68, 0.73, 0.60], high: [1.04, 1.0, 0.88],
-  });
-  const ground = new THREE.Mesh(new THREE.PlaneGeometry(size, size), mat);
-  ground.rotation.x = -Math.PI / 2;
-  ground.receiveShadow = true;
-  scene.add(ground);
 }
 
 function clearingLight(scene) {
@@ -79,7 +64,7 @@ export async function startFallStand({ engineering = false } = {}) {
     const world = await makeWorld(renderer,scene,[RINGS.far],{raysEnabled:false});
     driftClouds(0);
     world.light(camera);
-    addLawn(scene,2*RINGS.far[1]);
+    scene.add(makeLawn(2 * RINGS.far[1]));
     const plan = planHouse(1,{doorWall:'right'});
     const house = buildHouse(plan, { Smoke });
     house.position.set(5,0,-11);
@@ -88,20 +73,30 @@ export async function startFallStand({ engineering = false } = {}) {
     obstacles.push({ kind: 'house', object: house, x: house.position.x, z: house.position.z, yaw: house.rotation.y, w: plan.w, d: plan.d });
     houseBounds = new THREE.Box3().setFromObject(house).expandByScalar(.3);
   } else {
-    clearing(scene);
+    clearingSky(scene);
+    clearingLight(scene);
+    if (!yardScene) {
+      scene.fog = new THREE.Fog(0xe0e4d4, 24, 69);
+      scene.add(makeLawn(200));
+    }
     if (engineering) {
       const [{ planHouse, buildHouse }, { makeFence, YARD }] = await Promise.all([import('./house.js'), import('./fence.js')]);
       const plan = planHouse(1, { doorWall: 'right' });
       const house = buildHouse(plan);
       house.position.set(yardScene ? -13 : 5, 0, yardScene ? 0 : -11);
       house.rotation.y = yardScene ? 0 : -0.35;
-      scene.add(house, yardScene ? makeFence({ cloudShadows: false }) : makeFence({ open: () => false }));
+      scene.add(house, yardScene ? makeFence() : makeFence({ open: () => false }));
       obstacles.push({ kind: 'house', object: house, x: house.position.x, z: house.position.z, yaw: house.rotation.y, w: plan.w, d: plan.d });
       if (yardScene) {
-        const { buildMainYardBuildings, blocksYardBuildings } = await import('./main-yard-buildings.js');
-        buildings = await buildMainYardBuildings(seed);
+        // Из дальнего угла двора должно быть видно всё кольцо радиусом 140 м.
+        camera.far = 200;
+        const [{ buildMainYardBuildings, blocksYardBuildings }, { buildVillage }] = await Promise.all([
+          import('./main-yard-buildings.js'), import('./village.js'),
+        ]);
+        const [structures, village] = await Promise.all([buildMainYardBuildings(seed), buildVillage(seed)]);
+        buildings = structures;
         blocksBuildings = blocksYardBuildings;
-        scene.add(...buildings.objects);
+        scene.add(...buildings.objects, village);
         staticBoxes.push(...buildings.boxes);
         houseBounds = new THREE.Box3().setFromObject(house);
         staticBoxes.push({ root: house, box: houseBounds.clone() });
@@ -226,7 +221,8 @@ export async function startFallStand({ engineering = false } = {}) {
         && !blocksBuildings(buildings.boxes, x, z)
       : Math.hypot(x, z) < 25 && !(houseBounds && x >= houseBounds.min.x && x <= houseBounds.max.x && z >= houseBounds.min.z && z <= houseBounds.max.z),
     createWoodyard: engineering ? createWoodyard : undefined,
-    woodyardOptions: yardScene ? { origin: new THREE.Vector3(13, 0, 1), yaw: -Math.PI / 2, withSmoke: false } : undefined,
+    woodyardOptions: yardScene ? { origin: new THREE.Vector3(13, 0, 1), yaw: -Math.PI / 2 }
+      : engineering ? { Smoke: (await import('./smoke.js')).Smoke } : undefined,
     treePlots: yardScene ? engineeringYardPlots : supportFixture ? [{ x: 0, z: 0, r: radius }, { x: 4.4, z: 10.7, r: 0.2 }] : [{ x: 0, z: 0, r: radius }],
     study, crowns: yardCrowns });
   function resumePlayer(down, tree) {

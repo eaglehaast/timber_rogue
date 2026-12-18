@@ -1,9 +1,11 @@
 import * as THREE from 'three';
 import { mode } from './device.js';
 import { EYE } from './player.js';
-import { makePanorama } from './panorama.js';
+import { makePanorama, RINGS } from './panorama.js';
 import { makeSky, sunlight, castShadows } from './sky.js';
 import { Rays } from './rays.js';
+
+export { RINGS };
 
 // Небо светит в тень почти так же, как солнце на свету: тень на досках и стволах прозрачная, а не чёрная.
 // Снизу в тень светит залитый солнцем луг. Тень облака гасит солнце там, где лежит (sky.js), а отсвет
@@ -12,11 +14,6 @@ import { Rays } from './rays.js';
 // длинные тени деревьев ложатся поперёк луга, а сквозь щели правого забора по траве тянутся полосы света.
 const SUN_POWER = 2.2, MEADOW = new THREE.Color(0x8f8a66);
 const SUN = new THREE.Vector3().setFromSphericalCoords(1, THREE.MathUtils.degToRad(90 - 22), THREE.MathUtils.degToRad(180 - 80));
-
-// Окружение локации — два кольца внутри неба: средний план (луг, стога, сараи) сразу за полосой травы
-// за забором и горы за ним. Самое красивое место гор — перед игроком на старте.
-// far — как далеко изображённое: луг и сараи — в сотнях метров, горы — в километрах (по ним бегут тени облаков).
-export const RINGS = { middle: ['tushna-mid', 45, 300], far: ['tushna', 140, 3000] };
 
 // Свет, небо и панорамы rings — в scene. Возвращает лучи солнца (рисуются поверх кадра) и light(camera):
 // перед кадром сколько солнца у камеры проходит сквозь облака (0..1) — по нему гаснет отсвет луга.

@@ -176,7 +176,7 @@ async function rebuild(seed) {
   game.placeWoodyard(woodCenter, door, -Math.PI / 2);
   const gas = planGas(plan, at, { fence, gate: GATES.at });
   const power = planPower(plan, at, gas, { fence, keep: [WICKET, GATES, road.keep] });
-  const banya = perf.measure('banya', () => buildBanya(banyaSite, river, power, { plan, at }));
+  const banya = perf.measure('banya', () => buildBanya(banyaSite, river, power, { plan, at }, { Smoke }));
   house.position.set(at.x, at.y, at.z);
   // Вертикальные пучки растут только во дворе, от улицы до реки.
   const lawn = (x, z) => (Math.abs(x) < YARD.w / 2 && z < fence && z > river.shore(x) ? 1 : 0);
@@ -392,7 +392,7 @@ if (canopy !== null && !['stock', 'paper', 'grouped'].includes(canopy))
 const crowns = canopy === 'paper' || canopy === 'grouped'
   ? await (await import('./crown-study.js')).mixedYardCrowns(canopy === 'paper' ? 'trial' : 'grouped')
   : null;
-const game = await attachGame({ crowns, scene, camera, ground, groundNormal, walkable, createWoodyard, treePlots,
+const game = await attachGame({ crowns, scene, camera, ground, groundNormal, walkable, createWoodyard, woodyardOptions: { Smoke }, treePlots,
   cameraObstacles: () => cameraBuildings });
 // Точка появления — у фактических ворот забора; её задаёт rebuild() после каждого нового участка.
 let spawnPoint = null;

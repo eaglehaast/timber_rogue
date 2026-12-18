@@ -19,7 +19,7 @@ export async function buildMainYardBuildings(seed) {
     building = buildShed(planShed(40, UTILITY), seed);
   } else if (kind === 'banya') {
     const { buildYardBanya } = await import('./banya.js');
-    building = buildYardBanya({ seed, x: UTILITY.x, z: -9.2, angle: Math.PI }, { smoke: false });
+    building = buildYardBanya({ seed, x: UTILITY.x, z: -9.2, angle: Math.PI });
   } else if (kind === 'greenhouse') {
     const { buildGreenhouse } = await import('./greenhouse.js');
     building = buildGreenhouse(seed);

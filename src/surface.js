@@ -90,6 +90,18 @@ export function soften(material, { contrast, saturation, scales: [a, b], low, hi
   return material;
 }
 
+export function makeLawn(size, geometry = new THREE.PlaneGeometry(size, size)) {
+  const [grass] = tiles(['assets/textures/grass-clover.jpg']);
+  grass.repeat.set(size / 2, size / 2);
+  const mat = soften(new THREE.MeshLambertMaterial({ map: grass, color: 0xd2c9af, vertexColors: geometry.hasAttribute('color') }), {
+    cells: [5, 4], contrast: 0.50, saturation: 0.47, scales: [0.10, 0.44], low: [0.68, 0.73, 0.60], high: [1.04, 1.0, 0.88],
+  });
+  const ground = new THREE.Mesh(geometry, mat);
+  ground.rotation.x = -Math.PI / 2;
+  ground.receiveShadow = true;
+  return ground;
+}
+
 // Развёртки труб и опор — набор картинок rows штук столбиком, с общими краями: каждая клетка uv берёт свою.
 // Нарисованы под игру, поэтому не смягчаем. И картинка на земле или на стене поверх поверхности (decal):
 // с прозрачностью, сдвинута к камере, чтобы не мерцать с тем, на чём лежит.

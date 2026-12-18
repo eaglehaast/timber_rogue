@@ -31,7 +31,7 @@ export const BOARD = 0.1; // м: такую ширину доски изобра
 // Средний цвет краски на картинках досок (линейный).
 export const PAINT = 'vec3(0.067, 0.24, 0.63)';
 // Сталь ворот (стойки-трубы, петли, засовы) красить не нужно — у неё своя картинка, а тень та же, что у досок.
-function material(map, paint = true, color = COLOR, cloudShadows = true) {
+function material(map, paint = true, color = COLOR) {
   const material = new THREE.MeshLambertMaterial({ map });
   material.onBeforeCompile = (shader) => {
     if (paint) shader.fragmentShader = shader.fragmentShader.replace('#include <map_fragment>', `#include <map_fragment>
@@ -41,11 +41,14 @@ function material(map, paint = true, color = COLOR, cloudShadows = true) {
     // тонкая доска с двух сторон одинаково повёрнута к солнцу. Тень возвращает часть этого света.
     shader.fragmentShader = shader.fragmentShader.replace('#include <aomap_fragment>', `#include <aomap_fragment>
         #if NUM_DIR_LIGHTS > 0
-          vec3 fenceSun = directionalLights[0].color * ${cloudShadows ? 'cloudLight() * ' : ''}abs(dot(normal, directionalLights[0].direction)) * BRDF_Lambert(diffuseColor.rgb);
+          vec3 fenceSun = directionalLights[0].color * abs(dot(normal, directionalLights[0].direction)) * BRDF_Lambert(diffuseColor.rgb);
+          #ifdef USE_CLOUD_SHADOWS
+            fenceSun *= cloudLight();
+          #endif
           reflectedLight.directDiffuse = mix(fenceSun, reflectedLight.directDiffuse, ${SHADOW});
         #endif`);
   };
-  material.customProgramCacheKey = () => (paint ? `fence-${color}` : 'fence-steel') + (cloudShadows ? '' : '-clear');
+  material.customProgramCacheKey = () => paint ? `fence-${color}` : 'fence-steel';
   return material;
 }
 // Картинки досок загружаются один раз на всю игру: забор и дощатые части избы (attic.js) красят
@@ -266,7 +269,7 @@ function assembleFence(sections, seed, finish) {
 }
 
 // open(x) задаёт конец боковых заборов у воды и убирает заднюю сторону.
-export function makeFence({ open, cloudShadows = true } = {}) {
+export function makeFence({ open } = {}) {
   const x = YARD.w / 2, z = YARD.d / 2;
   // Без заднего забора боковые стороны за двором спускаются под горку к воде.
   const end = open ?? (() => -z), rest = open ? ((px, pz) => (pz < -z ? height(px, -z) : -Infinity)) : undefined;
@@ -276,9 +279,7 @@ export function makeFence({ open, cloudShadows = true } = {}) {
   ];
   if (!open) sections.push({ a: { x, z: -z }, b: { x: -x, z: -z }, look: LOOK });
   sections.push({ a: { x: -x, z: end(-x) }, b: { x: -x, z }, look: LOOK, rest });
-  const finish = cloudShadows ? materials : Object.fromEntries(Object.entries(materials).map(([name, list]) =>
-    [name, list.map(old => material(old.map, name !== 'steel', COLOR, false))]));
-  return assembleFence(sections, 7, finish);
+  return assembleFence(sections, 7, materials);
 }
 
 const neighboringFinishes = new Map();

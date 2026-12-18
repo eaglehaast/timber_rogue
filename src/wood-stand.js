@@ -12,6 +12,7 @@ import {
   HOLD_DROP_LOW, PICK_RANGE, PAVING_POS, PAVING_HALF, PILE_POS, PILE_SIZE, FIRE_POS, FIRE_SIDE, BODY_RADIUS,
   makeYardPaving, buildBackFence, buildWoodpileFrame, buildCampfire, scorchLimb, classifyLimbBody, dragBranch, haulSpeed, blocksYard,
 } from './campfire.js';
+import { Smoke } from './smoke.js';
 import { isOnEmberBed } from './ember-bed.js';
 import { generator } from './random.js';
 
@@ -181,7 +182,7 @@ export async function startWoodStand() {
   scene.add(buildBackFence());
 
   const rnd = generator(42);
-  const campfire = buildCampfire(FIRE_POS, FIRE_SIDE, generator(394));
+  const campfire = buildCampfire(FIRE_POS, FIRE_SIDE, generator(394), { Smoke });
   scene.add(campfire.group);
 
   const worldRoot = new THREE.Group();
