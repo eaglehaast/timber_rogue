@@ -12,7 +12,7 @@ export function yardBuildingKind(seed) {
 
 export async function buildMainYardBuildings(seed) {
   const toilet = buildOuthouse({ ...TOILET, seed });
-  let building;
+  let building, garage;
   const kind = yardBuildingKind(seed);
   if (kind === 'shed') {
     const { buildShed, planShed } = await import('./shed.js');
@@ -26,7 +26,7 @@ export async function buildMainYardBuildings(seed) {
     building.position.set(UTILITY.x, 0, UTILITY.z);
   } else if (kind === 'garage') {
     const { buildGarage, GAME_GARAGE } = await import('./garage.js');
-    const garage = buildGarage({ ...UTILITY, angle: 0 }, GAME_GARAGE.variant, { ground: () => 0 });
+    garage = buildGarage({ ...UTILITY, angle: 0 }, GAME_GARAGE.variant, { ground: () => 0 });
     garage.setColor(GAME_GARAGE.color);
     building = garage.group;
   } else {
@@ -43,7 +43,7 @@ export async function buildMainYardBuildings(seed) {
     });
     return parts;
   });
-  return { kind, objects, boxes };
+  return { kind, objects, boxes, garage };
 }
 
 export function blocksYardBuildings(boxes, x, z, radius = 0.35) {

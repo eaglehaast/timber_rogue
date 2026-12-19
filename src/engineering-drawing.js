@@ -84,10 +84,10 @@ export function paintDrawing(canvas, draw, compact=false) {
   for (let y=0; y<h; y+=12) { g.moveTo(0,y); g.lineTo(w,y); }
   g.stroke();
   g.font = '11px ui-monospace, Menlo, monospace'; g.lineJoin = 'round';
-  draw(g);
+  return draw(g);
 }
 
-export function drawPlan(g, tree, envelope, forecast, player, obstacles, trees, compact=false) {
+export function drawPlan(g, tree, envelope, forecast, player, obstacles, trees, compact=false, threats=new Set()) {
   const { dir, reach, half } = forecast, scale = 66 / Math.max(reach, forecast.other?.reach ?? 0, ...(forecast.tips ?? []).map(p=>p.length()), envelope.spread, 1);
   const x = compact ? 104 : 138, y = compact ? 78 : 81;
   const houses=[];
@@ -99,14 +99,20 @@ export function drawPlan(g, tree, envelope, forecast, player, obstacles, trees, 
       const {x: hx, z: hz, w, d, yaw} = obstacle, c = Math.cos(yaw), s = Math.sin(yaw);
       points = [[-w/2,-d/2], [w/2,-d/2], [w/2,d/2], [-w/2,d/2], [-w/2,-d/2]]
         .map(([a,b]) => [hx + a*c + b*s, hz - a*s + b*c]);
-    } else if (obstacle.kind === 'fence') points = obstacle.points;
+    } else if (obstacle.kind === 'fence' || obstacle.kind === 'utility') points = obstacle.points;
     else throw new Error(`drawPlan: неизвестное препятствие ${obstacle.kind}`);
     if(compact && obstacle.kind==='house') houses.push(points);
     if(obstacle.kind==='fence') g.setLineDash([5,3]);
+    if(obstacle.kind==='utility') {
+      g.strokeStyle=threats.has(obstacle.utility)?'#b72e22':'#73796d';
+      g.lineWidth=threats.has(obstacle.utility)?2:1;
+      if(obstacle.utility==='power') g.setLineDash([2,2]);
+    }
     g.beginPath();
     points.forEach(([px,pz],i) => g[i ? 'lineTo' : 'moveTo'](...at(px,pz)));
     g.stroke();
-    if(obstacle.kind==='fence') g.setLineDash([]);
+    if(obstacle.kind==='fence' || obstacle.kind==='utility') g.setLineDash([]);
+    if(obstacle.kind==='utility') {g.strokeStyle='#526b64';g.lineWidth=1.4;}
   }
   for (const other of trees) {
     if (other === tree) continue;

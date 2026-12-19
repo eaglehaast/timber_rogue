@@ -4,6 +4,7 @@ import { height, normal } from './terrain.js';
 import { tiles, strips, decal, merge } from './surface.js';
 import { route, curve, tube } from './pipe.js';
 import { R, COURSE, PLINTH, THICKEST, OVERHANG, blind } from './house.js';
+import { boxesAlongPath } from './utility-collision.js';
 
 // Газовая линия по каталогу ChatGPT «Газовая линия и ввод в дом» (2026-11-08, по видео Никиты).
 // Улица: жёлтая труба на тёмных круглых стойках, в открытом седле, выше забора (Никита: 2,5–3 м),
@@ -54,17 +55,36 @@ export function planGas(plan, at, { fence, gate }) {
   const wall = door === 'left' ? 'right' : 'left', out = wall === 'right' ? 1 : -1;
   const [a, b] = blind(plan, wall, CLEAR).filter(([a, b]) => b - a >= ROOM).at(-1);
   const wallX = at.x + (out * plan.w) / 2;
-  return { seed: plan.seed, floor: at.y, street: fence + STREET, gate, branch: { x: wallX + out * BRANCH.out, z: at.z + Math.max((a + b) / 2, b - 0.25), wallX, out } };
+  const branch = { x: wallX + out * BRANCH.out, z: at.z + Math.max((a + b) / 2, b - 0.25), wallX, out };
+  const street = fence + STREET, left = gate - ARCH.w / 2 - MAIN.r, right = gate + ARCH.w / 2 + MAIN.r;
+  const a0 = left - ARCH.low, a1 = right + ARCH.low;
+  const streetPosts = [];
+  for (let x = gasArchOuterPost(gate); x < REACH; x += SPAN) streetPosts.push(x);
+  for (let x = a0 - 0.5; x > -REACH; x -= SPAN) streetPosts.push(x);
+  const archPosts = [left + ARCH.high + 0.15, right - ARCH.high - 0.15];
+  const branchPosts = [];
+  const span = street - branch.z, count = Math.ceil(span / BRANCH_SPAN);
+  for (let i = 1; i < count; i++) branchPosts.push({ x: branch.x, z: street - (span * i) / count });
+  return { seed: plan.seed, floor: at.y, street, gate, branch, streetPosts, archPosts, branchPosts };
 }
 
-export function buildGas({ seed, floor, street, gate, branch }) {
+export function buildGas({ seed, floor, street, gate, branch, streetPosts, archPosts, branchPosts }, { collision = false } = {}) {
   const rnd = generator(seed + 7);
   const set = () => Math.floor(rnd() * 1000);
   const parts = Object.fromEntries(Object.keys(MAT).map((name) => [name, []]));
+  const fallObstacles = [];
+  const previewRoutes = [];
   const put = (name, geometry, matrix) => parts[name].push(matrix ? geometry.applyMatrix4(matrix) : geometry);
   const V = (x, y, z) => new THREE.Vector3(x, y, z);
   // Трубка: развёртка на TILE метров у трубы улицы, у тонких — короче во столько раз, во сколько они тоньше.
-  const pipe = (path, r) => tube(path, r, { set: set(), tile: (TILE * r) / MAIN.r, sides: SIDES });
+  const pipe = (path, r, blocksPlayer = false, preview = false) => {
+    const points = path.map(point => point.p);
+    if (collision) {
+      fallObstacles.push(...boxesAlongPath(points, r, 'gas', { blocksPlayer }));
+      if (preview) previewRoutes.push(points.map(point => [point.x, point.z]));
+    }
+    return tube(path, r, { set: set(), tile: (TILE * r) / MAIN.r, sides: SIDES });
+  };
   const line = (...points) => curve(points);
   // Труба идёт ровно, на высоте ввода в дом; стойки под ней по земле — какой длины выйдут.
   const H = floor + MAIN.axis, z = street;
@@ -73,12 +93,12 @@ export function buildGas({ seed, floor, street, gate, branch }) {
   // её жёлтый край снаружи (правая трубка перехода идёт к арке с другой стороны).
   const left = gate - ARCH.w / 2 - MAIN.r, right = gate + ARCH.w / 2 + MAIN.r, top = floor + ARCH.h + MAIN.r;
   const a0 = left - ARCH.low, a1 = right + ARCH.low;
-  put('yellow', pipe(line(V(-REACH, H, z), V(a0 - TILE, H, z)), MAIN.r));
+  put('yellow', pipe(line(V(-REACH, H, z), V(a0 - TILE, H, z)), MAIN.r, false, true));
   put('turn', pipe(line(V(a0 - TILE, H, z), V(a0, H, z)), MAIN.r));
   put('oxide', pipe(route([V(a0, H, z), V(left, H, z), V(left, top, z), V(right, top, z), V(right, H, z), V(a1, H, z)],
-    (i) => (i === 1 || i === 4 ? ARCH.low : ARCH.high)), MAIN.r));
+    (i) => (i === 1 || i === 4 ? ARCH.low : ARCH.high)), MAIN.r, false, true));
   put('turn', pipe(line(V(a1 + TILE, H, z), V(a1, H, z)), MAIN.r));
-  put('yellow', pipe(line(V(a1 + TILE, H, z), V(REACH, H, z)), MAIN.r));
+  put('yellow', pipe(line(V(a1 + TILE, H, z), V(REACH, H, z)), MAIN.r, false, true));
 
   // Цемент — картинка сверху на земле (лежит по её скату), стойка в её середине; какая из FEET и как повёрнута — наугад.
   const feet = (x, zz) => {
@@ -89,9 +109,9 @@ export function buildGas({ seed, floor, street, gate, branch }) {
     put('footing', plane, new THREE.Matrix4().compose(V(x, height(x, zz) + 0.005, zz), slope, V(1, 1, 1)));
   };
   // Стойка: круглая труба от цемента до седла — гнутой полосы толщиной 4 мм, что подхватывает трубу радиуса held снизу на 200°.
-  const stand = (x, zz, held, post, axis, y = H) => {
+  const stand = (x, zz, held, post, axis, y = H, blocksPlayer = false) => {
     const seat = y - held - 0.006;
-    put('post', pipe(line(V(x, height(x, zz) - 0.05, zz), V(x, seat, zz)), post));
+    put('post', pipe(line(V(x, height(x, zz) - 0.05, zz), V(x, seat, zz)), post, blocksPlayer));
     const saddle = new THREE.Shape().absarc(0, 0, held + 0.006, THREE.MathUtils.degToRad(170), THREE.MathUtils.degToRad(370), false)
       .absarc(0, 0, held + 0.002, THREE.MathUtils.degToRad(370), THREE.MathUtils.degToRad(170), true);
     put('iron', new THREE.ExtrudeGeometry(saddle, { depth: 0.06, bevelEnabled: false, curveSegments: 12 }).translate(0, 0, -0.03)
@@ -100,19 +120,15 @@ export function buildGas({ seed, floor, street, gate, branch }) {
     feet(x, zz);
   };
   // Стойки улицы — от арки наружу, у самых колен и дальше через SPAN; у тройника стойку отодвигаем.
-  const posts = [];
-  for (let x = gasArchOuterPost(gate); x < REACH; x += SPAN) posts.push(x);
-  for (let x = a0 - 0.5; x > -REACH; x -= SPAN) posts.push(x);
-  for (const x of posts) stand(Math.abs(x - branch.x) < 0.3 ? branch.x + Math.sign(x - branch.x || 1) * 0.3 : x, z, MAIN.r, POST.r, 'x');
+  for (const x of streetPosts) stand(Math.abs(x - branch.x) < 0.3 ? branch.x + Math.sign(x - branch.x || 1) * 0.3 : x, z, MAIN.r, POST.r, 'x', H, true);
   // Высокие стойки арки — под перемычкой, сразу за верхними коленами: держат её снизу седлом.
-  for (const x of [left + ARCH.high + 0.15, right - ARCH.high - 0.15]) stand(x, z, MAIN.r, POST.r, 'x', top);
+  for (const x of archPosts) stand(x, z, MAIN.r, POST.r, 'x', top, true);
 
   // Тройник на улице и отвод: над забором вдоль бока к месту ввода, коленом к стене и в стену.
   const { x, wallX, out } = branch;
   put('yellow', pipe(line(V(x - 0.11, H, z), V(x + 0.11, H, z)), MAIN.r * 1.15));
-  put('yellow', pipe(route([V(x, H, z), V(x, H, branch.z), V(wallX, H, branch.z)], () => ELBOW), BRANCH.r));
-  const span = z - branch.z, count = Math.ceil(span / BRANCH_SPAN);
-  for (let i = 1; i < count; i++) stand(x, z - (span * i) / count, BRANCH.r, POST.branch, 'z');
+  put('yellow', pipe(route([V(x, H, z), V(x, H, branch.z), V(wallX, H, branch.z)], () => ELBOW), BRANCH.r, false, true));
+  for (const post of branchPosts) stand(post.x, post.z, BRANCH.r, POST.branch, 'z', H, true);
 
   // Кран между коленом и стеной: корпус — тело вращения (шар между двумя муфтами с гранями), шток вверх,
   // красная рукоятка-флажок вдоль трубы.
@@ -132,6 +148,9 @@ export function buildGas({ seed, floor, street, gate, branch }) {
   put('seal', new THREE.RingGeometry(r, sleeve, SIDES).applyMatrix4(toWall), new THREE.Matrix4().setPosition(face, H, branch.z));
 
   const group = new THREE.Group();
+  group.name = 'gas-utilities';
+  group.userData.fallObstacles = fallObstacles;
+  group.userData.previewRoutes = previewRoutes.map(points => ({ utility: 'gas', points }));
   for (const [name, list] of Object.entries(parts)) {
     if (!list.length) continue;
     const mesh = new THREE.Mesh(merge(list), MAT[name]);

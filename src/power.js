@@ -4,6 +4,7 @@ import { height } from './terrain.js';
 import { tiles, strips, decal, merge } from './surface.js';
 import { route, curve, sag, resample, tube, twist } from './pipe.js';
 import { R, COURSE, PLINTH, THICKEST, OVERHANG, blind } from './house.js';
+import { boxesAlongPath } from './utility-collision.js';
 
 // Уличная электрика по каталогу ChatGPT «Двор: электричество» (2026-11-08, по видео и фото Никиты).
 // Вдоль улицы — опоры старой линии: бетонные, пропитанные деревянные и деревянные на бетонной приставке.
@@ -111,16 +112,32 @@ export function planPower(plan, at, gas, { fence, keep }) {
   return { seed: plan.seed, poles, feeder, hand, house: { anchor, out, floor: at.y, box: at.z + box, conduit: at.z + conduit } };
 }
 
-export function buildPower({ seed, poles, feeder, hand, house }) {
+export function powerTap(power, index) {
+  const pole = power.poles[index];
+  if (!pole) throw new RangeError(`powerTap: нет опоры ${index}`);
+  return new THREE.Vector3(pole.x, height(pole.x, pole.z) + POLE.top - HOOKS.at(-1).drop - 0.3, pole.z);
+}
+
+export function buildPower({ seed, poles, feeder, hand, house }, { collision = false } = {}) {
   const rnd = generator(seed + 31);
   const set = () => Math.floor(rnd() * 1000);
   const parts = Object.fromEntries(Object.keys(MAT).map((name) => [name, []]));
+  const fallObstacles = [], previewRoutes = [];
   const put = (name, geometry, matrix) => parts[name].push(matrix ? geometry.applyMatrix4(matrix) : geometry);
   const V = (x, y, z) => new THREE.Vector3(x, y, z);
   const UP = V(0, 1, 0);
   const smooth = (points, n = 24) => curve(new THREE.CatmullRomCurve3(points, false, 'centripetal').getPoints(n));
   // Жгут: две скрученные жилы вдоль пути.
   const bundle = (path) => twist(path, 2, SIP.r, SIP.pitch).forEach((p) => put('sip', tube(p, SIP.r, { sides: 6 })));
+  const recordBundle = path => {
+    const points = path.map(point => point.p);
+    if (collision) {
+      fallObstacles.push(...boxesAlongPath(points, SIP.r * 1.1, 'power', { step: 0.75 }));
+      if (points.at(-1).distanceTo(points[0]) > 2)
+        previewRoutes.push({ utility: 'power', points: points.map(point => [point.x, point.z]) });
+    }
+    bundle(path);
+  };
 
   // Анкерный зажим: дужка вокруг ушка eye, клиновой корпус от неё в сторону пролёта dir.
   // near — откуда выходит хвост жгута, far — откуда начинается пролёт.
@@ -146,6 +163,10 @@ export function buildPower({ seed, poles, feeder, hand, house }) {
         : V(crook[0], 0, crook[1]).multiplyScalar((top - y) / (top - bend)).setY(y));
     const M = new THREE.Matrix4().makeRotationFromEuler(new THREE.Euler(lean[0], 0, lean[1])).setPosition(x, height(x, z), z)
       .multiply(new THREE.Matrix4().makeRotationY(-Math.PI / 2));
+    if (collision) {
+      const polePath = [0, 2.8, bend, top].map(y => axis(y).applyMatrix4(M));
+      fallObstacles.push(...boxesAlongPath(polePath, 0.2, 'power', { blocksPlayer: true }));
+    }
     // Бетон — восьмигранник гранью к улице: вершины трубки начинаются с +x, поворачиваем на полграни.
     const sides = kind === 'concrete' ? 8 : 12, facet = kind === 'concrete' ? Math.PI / 8 : 0;
     const piece = (name, from, to, points) => put(name, tube(route(points ?? [axis(from), axis(to)], () => 8), (s) => radius(from + s), { set: set(), tile: POLE.strip, sides })
@@ -238,7 +259,12 @@ export function buildPower({ seed, poles, feeder, hand, house }) {
     const depth = WIRE.sag[0] + rnd() * (WIRE.sag[1] - WIRE.sag[0]);
     spans.push(HOOKS.map((_, j) => {
       const a = built[i - 1].wires[j], b = built[i].wires[j], d = depth * (0.9 + 0.2 * rnd());
-      put('wire', tube(sag(a, b, d, 40), WIRE.r, { sides: 5 }));
+      const path = sag(a, b, d, 40);
+      if (collision) {
+        fallObstacles.push(...boxesAlongPath(path.map(point => point.p), WIRE.r, 'power', { step: 0.75 }));
+        if (j === 0) previewRoutes.push({ utility: 'power', points: path.map(point => [point.p.x, point.p.z]) });
+      }
+      put('wire', tube(path, WIRE.r, { sides: 5 }));
       return (t) => a.clone().lerp(b, t).setY(a.y + (b.y - a.y) * t - 4 * d * t * (1 - t));
     }));
   }
@@ -261,7 +287,7 @@ export function buildPower({ seed, poles, feeder, hand, house }) {
   const fromPole = clamp(poleEye, houseEye.clone().sub(poleEye).normalize());
   const toPole = clamp(houseEye, poleEye.clone().sub(houseEye).normalize());
   const rise = fromPole.far.y - toPole.far.y;
-  bundle(sag(toPole.far, fromPole.far, Math.min(SIP.sag[0] + rnd() * (SIP.sag[1] - SIP.sag[0]), 0.2 * rise), 64));
+  recordBundle(sag(toPole.far, fromPole.far, Math.min(SIP.sag[0] + rnd() * (SIP.sag[1] - SIP.sag[0]), 0.2 * rise), 64));
 
   // Счётчик под кронштейном лицом к дому, на планке и двух хомутах. Оба жгута входят в него снизу: к дому —
   // петлёй от анкерного зажима сбоку от счётчика, от проводов — по опоре (сбоку от счётчика и кронштейна),
@@ -284,18 +310,20 @@ export function buildPower({ seed, poles, feeder, hand, house }) {
   const inlet = (x) => V(x, -METER.h / 2 - 0.012, 0).applyMatrix4(meter);
   for (const x of [-0.045, 0.045]) put('clamp', new THREE.CylinderGeometry(0.012, 0.014, 0.024, 10).translate(x, -METER.h / 2 - 0.012, 0), meter);
   const across = toHouse.clone().applyAxisAngle(UP, Math.PI / 2).transformDirection(M), down = (y) => V(0, -y, 0);
-  bundle(smooth([fromPole.near, fromPole.near.clone().add(down(0.15)).addScaledVector(across, -0.13), inlet(-0.045).add(down(0.2)).addScaledVector(across, -0.03),
+  recordBundle(smooth([fromPole.near, fromPole.near.clone().add(down(0.15)).addScaledVector(across, -0.13), inlet(-0.045).add(down(0.2)).addScaledVector(across, -0.03),
     inlet(-0.045).add(down(0.05)), inlet(-0.045)], 40));
   const around = toHouse.clone().applyAxisAngle(UP, 1);
   const onPole = (y, gap = 0.014) => world(axis(y).addScaledVector(around, radius(y) + gap));
   const [upper, lower] = [1, 3], ya = top - HOOKS[lower].drop - 0.3, yb2 = top - HOOKS[upper].drop - 0.3;
-  bundle(smooth([inlet(0.045), inlet(0.045).add(down(0.06)), inlet(0.045).add(down(0.18)).addScaledVector(across, 0.05), onPole(ym - 0.1), onPole(ym + 0.1), onPole(yb), onPole(ya)], 50));
+  recordBundle(smooth([inlet(0.045), inlet(0.045).add(down(0.06)), inlet(0.045).add(down(0.18)).addScaledVector(across, 0.05), onPole(ym - 0.1), onPole(ym + 0.1), onPole(yb), onPole(ya)], 50));
   const toward = Math.sign(house.anchor.x - poles[feeder].x);
   const span = spans[toward > 0 ? feeder : feeder - 1];
   const tap = (j, from) => {
     const length = Math.abs(poles[feeder + toward].x - poles[feeder].x), t = 0.5 / length;
     const w = span[j](toward > 0 ? t : 1 - t);
-    put('sip', tube(smooth([from, from.clone().add(V(0, 0.15, 0)), w.clone().add(V(0, -0.08, 0)), w]), SIP.r * 1.1, { sides: 6 }));
+    const path = smooth([from, from.clone().add(V(0, 0.15, 0)), w.clone().add(V(0, -0.08, 0)), w]);
+    if (collision) fallObstacles.push(...boxesAlongPath(path.map(point => point.p), SIP.r * 1.1, 'power', { step: 0.75 }));
+    put('sip', tube(path, SIP.r * 1.1, { sides: 6 }));
     put('clamp', new THREE.BoxGeometry(0.05, 0.05, 0.035).translate(w.x, w.y - 0.012, w.z));
   };
   tap(lower, onPole(ya));
@@ -318,7 +346,7 @@ export function buildPower({ seed, poles, feeder, hand, house }) {
   const path = route([V(hood, high - 0.06, z), V(hood, high + 0.04, z), V(cx, high + 0.04, z), V(cx, low, z), V(cx, low, gland), V(cx, bottom - 0.012, gland)],
     (i) => (i < 3 ? 0.04 : Math.abs(z - gland) / 2 - 0.002));
   put('conduit', tube(resample(path, CONDUIT.rib / 4), (s) => CONDUIT.r * (1 - 0.09 * (0.5 + 0.5 * Math.cos((2 * Math.PI * s) / CONDUIT.rib))), { sides: 10 }));
-  bundle(smooth([toPole.near, toPole.near.clone().add(V(0, -0.1, 0)), V(hood, high - 0.24, z + Math.sign(toPole.near.z - z) * 0.03), V(hood, high - 0.16, z), V(hood, high - 0.07, z)], 30));
+  recordBundle(smooth([toPole.near, toPole.near.clone().add(V(0, -0.1, 0)), V(hood, high - 0.24, z + Math.sign(toPole.near.z - z) * 0.03), V(hood, high - 0.16, z), V(hood, high - 0.07, z)], 30));
   // Клипсы: полукольцо вокруг гофры и ножка к стене.
   const clip = new THREE.Shape().absarc(0, 0, CONDUIT.r + 0.003, -Math.PI * 0.6, Math.PI * 0.6, false).absarc(0, 0, CONDUIT.r + 0.0005, Math.PI * 0.6, -Math.PI * 0.6, true);
   for (let y = high - 0.1; y > low + 0.12; y -= CONDUIT.clips) {
@@ -358,6 +386,9 @@ export function buildPower({ seed, poles, feeder, hand, house }) {
   put('glass', new THREE.CircleGeometry(0.0035, 8).translate(lx, ly, BOX.d + 0.0131), B);
 
   const group = new THREE.Group().add(glow);
+  group.name = 'power-utilities';
+  group.userData.fallObstacles = fallObstacles;
+  group.userData.previewRoutes = previewRoutes;
   let clock = 0;
   group.tick = (dt) => {
     clock = (clock + dt) % METER.blink;
