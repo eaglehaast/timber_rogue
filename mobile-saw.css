@@ -25,9 +25,23 @@ body[data-mode="engineering"].mobile-cut {--head:80px;--bottom:calc(min(38.97436
 .ms-angle svg {width:38px}
 #engineering-stand .ms-map {padding:0;background:#e4ebe5;overflow:hidden}
 .ms-map canvas {display:block;width:100%;height:auto}
+.ms-map-key {display:none}
+.ms-map[aria-expanded=true] .ms-map-key:has(b:not(:empty)) {display:flex;align-items:center;justify-content:center;gap:6px;flex-wrap:wrap;background:var(--paper);padding:7px;color:#294340;font:14px Arial}
+.ms-map-key b {flex-basis:100%;font:700 16px Georgia}
+.ms-map-key i {width:23px;border-top:2px solid #803621}
+.ms-map-key i+i {border-top:2px dashed #2c6579}
 .ms-map[aria-expanded=true] {position:absolute;right:10px;top:4px;width:min(88cqw,380px);z-index:5}
 .ms-open .ms-controls {bottom:0;height:var(--bottom);padding:0 0 env(safe-area-inset-bottom);grid-template-columns:min(100%,480px);grid-template-rows:100%;justify-content:center;border-top:1px solid var(--edge);background:#f6efdb}
-.ms-left output {position:absolute;bottom:calc(100% + 10px);left:118px;background:var(--paper);color:#903620;padding:5px;font-size:12px;pointer-events:none}
+.ms-left {position:absolute;bottom:calc(100% + 1.25cqw);left:30%;right:1.5%;pointer-events:none;text-align:left}
+.ms-left output,.ms-mouse {padding:1.7cqw 2.2cqw;background:#f9f1dbf5;color:#2a433d;border:1px solid #46564c;border-radius:1cqw}
+.ms-left output {display:inline-block;font:bold clamp(14px,3.8cqw,18px)/1.15 Georgia;color:#8d351f;border-left:4px solid #ad492d}
+.ms-mouse {display:none}
+@media (hover:hover) and (pointer:fine) {
+  .ms-left output:empty + .ms-mouse {display:inline-flex;align-items:center;gap:1.3cqw;font:bold clamp(11px,3.2cqw,15px)/1.2 Arial}
+  .ms-mouse i {display:block;width:1em;height:1.42em;border:1.5px solid currentColor;border-radius:.5em;background:linear-gradient(90deg,#a3472c 47%,#30433b 47% 53%,transparent 53%) top/100% 52% no-repeat}
+  .ms-mouse i+i {margin-left:1cqw;transform:scaleX(-1)}
+  .mobile-cut #scene.at-saw {cursor:crosshair}
+}
 .ms-left output:empty {display:none}
 #engineering-stand.ms-open .ms-out {display:block;position:absolute;left:0;bottom:calc(100% - .51cqw);width:28.205%;aspect-ratio:110/48;background:none;border:0;padding:0;min-height:0}
 .ms-out svg {display:block;width:100%}

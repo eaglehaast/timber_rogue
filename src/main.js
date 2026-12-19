@@ -24,6 +24,7 @@ import { blocksPlayerWood, limbPlayerWood, setPlayerWood, voxelPlayerWood } from
 import { eligibleFallenTrees as findEligibleFallenTrees, harvestFallenTreeBodies } from './fallen-wood-cleanup.js';
 import { autoHarvestDiscardBudget, occupiedAutoLogLayerRanges, partitionAutoHarvestWithBudget, planAutoLogLayerRanges } from './auto-harvest.js';
 import { enterFirstPerson } from './stand-view.js';
+import { forkWindow } from './engineering-fork.js';
 import { dressBark, dressLimbs } from './bark.js';
 import { watch, note, beat, pauseWatch, tell } from './watch.js';
 import { generator } from './random.js';
@@ -338,6 +339,7 @@ function newRound(slot, treeSeed, resource, legacyLeaves) {
   world.fix(root, {
     solids: [{ box: plain.box, get version() { return tree0.voxels.version; }, press: (p, r, reach) => tree0.voxels.press(p, r, reach) }],
   });
+  if (engineeringEnabled && shape.stems.length === 2) round.forkWindow = forkWindow(bark, shape.stems, root.position);
   standUp((1 << tree.stems.length) - 1);
   root.traverse((o) => { if (o.isMesh) o.castShadow = o.receiveShadow = true; });
   // Склейка нетронутого клёна (still-maple.js): кора остаётся на дереве, дальняя листва входит в общую сетку.
@@ -530,7 +532,7 @@ function facing(yaw) {
 // и сколько кромка прошла по древесине (depth). Кромка — середина края шины, которым она режет.
 function basis(cut) {
   const axis = (x, y, z) => new THREE.Vector3(x, y, z).applyQuaternion(cut.q);
-  return { origin: cut.edge, side: axis(1, 0, 0), along: axis(0, 1, 0), normal: axis(0, 0, 1) };
+  return { origin: cut.edge, stemMask: cut.stemMask, side: axis(1, 0, 0), along: axis(0, 1, 0), normal: axis(0, 0, 1) };
 }
 
 // Высота плоскости пропила над точкой (x, z) волокна f.
@@ -541,10 +543,10 @@ function planeY({ origin, normal }, f) {
 // Сколько пройти по линии at(t), пока не войдёшь в ствол, и сколько — пока не выйдешь из него.
 // Ствол не цилиндр, поэтому идём шагами в кубик, а где перешагнули кору — делим шаг пополам до 1 мм.
 // Не дошли до ствола за limit — null, дальше limit не смотрим.
-function throughTrunk(at, limit) {
+function throughTrunk(at, limit, stemMask) {
   const inside = (t) => {
     const p = at(t);
-    return round.voxels.under(p);
+    return round.voxels.under(p) && (!stemMask || Boolean(round.shape.inside(p.x,p.y,p.z) & stemMask));
   };
   const cross = (t, into) => {
     while (inside(t) !== into) if ((t += VOXEL) > limit + VOXEL) return Infinity;
@@ -562,11 +564,11 @@ function throughTrunk(at, limit) {
 
 // То же для всей кромки шины: она прямая, а ствол круглый и не по центру, поэтому в кору первой
 // упирается та точка кромки, что к ней ближе, и выходит из коры последней та, за которой древесины больше.
-function acrossBar(origin, along, side, limit) {
+function acrossBar(origin, along, side, limit, stemMask) {
   let enter = Infinity, exit = 0;
   for (let w = -barL() / 2; w <= barL() / 2; w += 2 * VOXEL) {
     const from = origin.clone().addScaledVector(side, w);
-    const hit = throughTrunk((t) => from.clone().addScaledVector(along, t), limit);
+    const hit = throughTrunk((t) => from.clone().addScaledVector(along, t), limit, stemMask);
     if (!hit) continue;
     enter = Math.min(enter, hit.enter);
     exit = Math.max(exit, hit.exit);
@@ -578,7 +580,7 @@ function acrossBar(origin, along, side, limit) {
 // входит в кору и где выходит; band — то же для всей кромки шины.
 const TRUNK = {
   pass: (from, dir, limit) => throughTrunk((t) => from.clone().addScaledVector(dir, t), limit),
-  band: (origin, along, side, limit) => acrossBar(origin, along, side, limit),
+  band: (origin, along, side, limit, halfBar, stemMask) => acrossBar(origin, along, side, limit, stemMask),
 };
 const woodOf = (cut) => cut.kerf ?? TRUNK;
 
@@ -587,6 +589,7 @@ const woodOf = (cut) => cut.kerf ?? TRUNK;
 // wood, — не дальше limit. Меньше нуля — корпус уже в древесине. Режет верхней кромкой (under) — силуэт
 // повёрнут вокруг шины (FLIP).
 function bodyRoom(cut, limit, wood = TRUNK) {
+  if (engineeringEnabled) return limit;
   const { origin, side, along, normal } = basis(cut), flip = cut.under ? -1 : 1;
   let room = limit;
   for (const p of sawModel.userData.rim) {
@@ -602,7 +605,7 @@ function bodyRoom(cut, limit, wood = TRUNK) {
 // Сколько древесины впереди кромки по ходу пилы — до коры на той стороне ствола или ветки.
 function ahead(cut) {
   const { origin, along, side } = basis(cut);
-  return Math.max(0, woodOf(cut).band(origin, along, side, 2 * REACH, barL() / 2)?.exit ?? 0);
+  return Math.max(0, woodOf(cut).band(origin, along, side, 2 * REACH, barL() / 2, cut.stemMask)?.exit ?? 0);
 }
 
 // Высота, на которой пила войдёт в кору, если кора по горизонтали в bark от игрока.
@@ -2374,7 +2377,21 @@ function trunkCut(tree,stemIndex,y,azimuth,tilt) {
   const along = outward.clone().negate().multiplyScalar(Math.cos(radians)).addScaledVector(UP, Math.sin(radians));
   const normal = new THREE.Vector3().crossVectors(side, along);
   const q = new THREE.Quaternion().setFromRotationMatrix(new THREE.Matrix4().makeBasis(side, along, normal));
-  return { tree, origin: edge.clone(), edge: edge.clone(), q, depth: 0, under: false };
+  // Выше развилки длинная шина может пройти через оба ствола. Выбран только один.
+  const stemMask = y >= tree.shape.fork ? 1 << stemIndex : 0;
+  return { tree, stemIndex, stemMask, origin: edge.clone(), edge: edge.clone(), q, depth: 0, under: false };
+}
+
+// Тонкая опора теряет целый ряд волокон за долю секунды. Плавно уменьшаем
+// подачу по радиусу ствола и нагрузке на недопил, не меняя момент разрушения.
+function trunkFeed(cut) {
+  if (!engineeringEnabled || cut.stemIndex === undefined || cut.kerf || !(round.standing & (1 << cut.stemIndex))) return 1;
+  const radius = round.shape.stems[cut.stemIndex].radius;
+  const slim = 1 - THREE.MathUtils.smoothstep(radius, .07, .18);
+  const stress = round.body & (1 << cut.stemIndex) ? round.lean?.load ?? 0 : 0;
+  const settled = THREE.MathUtils.smoothstep(cut.depth, VOXEL, 4 * VOXEL);
+  const load = THREE.MathUtils.smoothstep(stress, .2, .72);
+  return 1 - slim * (.52 + .39 * load - .31 * settled);
 }
 
 function update(dt) {
@@ -2415,7 +2432,7 @@ function update(dt) {
       limb.group.add(kerf.mark);
     }
     // Цепь режет кромкой: выпиливаем полосу, которую кромка прошла за кадр. Дальше, чем пускает корпус, не идёт.
-    const rate = SAW_SPEED * feed * (saw.narrow ? 0.4 : 1);
+    const rate = SAW_SPEED * feed * (saw.narrow ? 0.4 : 1) * trunkFeed(cut);
     const reach = Math.min(rate * dt, ahead(saw));
     let step = Math.max(0, Math.min(reach, bodyRoom(saw, reach, woodOf(saw))));
     // Нажим изменяет направление внутри прежней плоскости. Один проход bite
@@ -2435,7 +2452,7 @@ function update(dt) {
         }
       }
     }
-    saw.blocked = step < reach;
+    saw.blocked = !engineeringEnabled && step < reach;
     if (saw.blocked) say('body', 'Пила упёрлась корпусом в древесину. Смени сторону реза или поверни пилу');
     else unsay('body');
     const oldDepth = cut.depth;
@@ -2443,7 +2460,7 @@ function update(dt) {
     cut.depth += step;
     // Весь ряд кубиков может исчезнуть за один кадр. Распределяем выход
     // его щепок на время прохода ряда, не откладывая расчёт прочности.
-    const chipTime = engineeringControl ? (kerf?.cell ?? VOXEL) / (SAW_SPEED * engineeringControl.feed) : 0;
+    const chipTime = engineeringControl ? (kerf?.cell ?? VOXEL) / rate : 0;
     const critical = bite(-step - VOXEL, step, oldDepth, chipTime);
     engineeringControl?.move(dt, feed, orientation * (cut.pressureAngle ?? 0), step);
     if (critical?.slide) startSlide(critical.slide);

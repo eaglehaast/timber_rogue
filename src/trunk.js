@@ -230,7 +230,7 @@ export function readTrunkShape({ radius, height, leanAz, slope, bow, stems: data
     return Math.abs((x - a.x) * dir.x + (z - a.z) * dir.z - meet) < VOXEL
       && stems[0].contains(x, y, z) && stems[1].contains(x, y, z);
   };
-  return stemsShape(stems, radius, leanAz, height, seam);
+  return { ...stemsShape(stems, radius, leanAz, height, seam), fork };
 }
 
 function stemsShape(stems, radius, leanAz, height, seam) {
@@ -706,7 +706,7 @@ export class TrunkVoxels extends TrunkGrid {
 
   // Пила проходит плоскость последовательно: одновременно срабатывают только кубики,
   // центры которых лежат на одной координате вдоль хода кромки.
-  carveSweep({ origin, along, side, normal }, from, to, barLength, progress) {
+  carveSweep({ origin, along, side, normal, stemMask }, from, to, barLength, progress) {
     const halfT = 0.5 * VOXEL * (Math.abs(normal.x) + Math.abs(normal.y) + Math.abs(normal.z));
     const up = normal.y < 0 ? -1 : 1;
     const nx = normal.x * up, ny = normal.y * up, nz = normal.z * up;
@@ -725,7 +725,7 @@ export class TrunkVoxels extends TrunkGrid {
         const j1 = Math.min(this.ny - 1, Math.ceil(t + layers) - 1);
         for (let j = j0; j <= j1; j++) {
           const id = (j * m + k) * n + i;
-          if (!this.data[id]) continue;
+          if (!this.data[id] || (stemMask && !(this.owner[id] & stemMask))) continue;
           const dy = this.y(j) - origin.y;
           const s = dx * along.x + dy * along.y + dz * along.z;
           const w = dx * side.x + dy * side.y + dz * side.z;
