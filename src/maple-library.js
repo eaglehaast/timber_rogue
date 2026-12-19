@@ -87,7 +87,7 @@ const resources = new Map();
 
 export const mapleKey = (radius, seed) => radiusClass(radius) + '-' + (seed % variantsPerRadius);
 
-export function loadMaple(radius, seed, engineering = false, legacyLeaves) {
+export function loadMaple(radius, seed, engineering = false, legacyLeaves, onBytes) {
   const sample = mapleKey(radius,seed);
   const key = engineering ? sample + '-engineering' : sample;
   const resourceKey = key + ':' + legacyLeaves;
@@ -95,7 +95,19 @@ export function loadMaple(radius, seed, engineering = false, legacyLeaves) {
     const load = async () => {
       const response = await fetch(new URL('../assets/maples/' + key + '.bin.gz', import.meta.url));
       if (!response.ok) throw new Error('Не удалось загрузить клён ' + key + ' (' + response.status + ')');
-      const stream = response.body.pipeThrough(new DecompressionStream('gzip'));
+      const size = onBytes && Number(response.headers.get('content-length'));
+      let body = response.body;
+      if (size > 0) {
+        let received = 0;
+        body = body.pipeThrough(new TransformStream({
+          transform(chunk, controller) {
+            received += chunk.byteLength;
+            onBytes(Math.min(1, received / size));
+            controller.enqueue(chunk);
+          },
+        }));
+      }
+      const stream = body.pipeThrough(new DecompressionStream('gzip'));
       return decodeMaple(await new Response(stream).arrayBuffer(), legacyLeaves);
     };
     resources.set(resourceKey, load().catch(error => { resources.delete(resourceKey); throw error; }));

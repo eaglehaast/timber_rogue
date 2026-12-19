@@ -49,7 +49,7 @@ function clearingLight(scene) {
   scene.add(sun, new THREE.HemisphereLight(0xfff5dd, 0x858e78, 1.23));
 }
 
-export async function startFallStand({ engineering = false } = {}) {
+export async function startFallStand({ engineering = false, intro } = {}) {
   const canvas = $('scene'), stand = $(engineering ? 'engineering-stand' : 'fall-stand'), action = $('fell-tree'), manual = $('fall-saw'), label = $('fall-state');
   canvas.setAttribute('aria-label', engineering ? 'Клён и разметка места пропила' : 'Один клён на поляне. Перетащи мышью, чтобы облететь дерево.');
   const renderer = new THREE.WebGLRenderer({ canvas, antialias: true, powerPreference: 'high-performance' });
@@ -98,20 +98,27 @@ export async function startFallStand({ engineering = false } = {}) {
       scene.add(makeLawn(200));
     }
     if (engineering) {
+      intro?.pictures.batch(14, 19);
+      await intro?.stage(14, 'Собираем сруб');
       const [{ planHouse, buildHouse }, { makeFence, YARD }] = await Promise.all([import('./house.js'), import('./fence.js')]);
       const plan = planHouse(1, { doorWall: 'right' });
       const house = buildHouse(plan);
       house.position.set(yardScene ? -13 : 5, 0, yardScene ? 0 : -11);
       house.rotation.y = yardScene ? 0 : -0.35;
+      await intro?.stage(21, 'Ставим забор');
       scene.add(house, yardScene ? makeFence() : makeFence({ open: () => false }));
       obstacles.push({ kind: 'house', object: house, x: house.position.x, z: house.position.z, yaw: house.rotation.y, w: plan.w, d: plan.d });
       if (yardScene) {
         // Из дальнего угла двора должно быть видно всё кольцо радиусом 140 м.
         camera.far = 200;
+        intro?.pictures.batch(25, 38);
+        await intro?.stage(25, 'Рисуем облака и холмы');
         const [{ buildMainYardBuildings, blocksYardBuildings }, { buildVillage }, { yardClouds }, { buildYardUtilities }] = await Promise.all([
           import('./main-yard-buildings.js'), import('./village.js'), import('./yard-clouds.js'), import('./yard-utilities.js'),
         ]);
         const [structures, village, clouds] = await Promise.all([buildMainYardBuildings(seed), buildVillage(seed), yardClouds()]);
+        intro?.pictures.batch(0, 0);
+        await intro?.stage(39, 'Обустраиваем двор');
         buildings = structures;
         blocksBuildings = blocksYardBuildings;
         scene.add(...buildings.objects, village, clouds);
@@ -179,6 +186,7 @@ export async function startFallStand({ engineering = false } = {}) {
     };
   }
   if (yardScene) {
+    intro?.report(41, 'Готовим кроны');
     const { mixedYardCrowns } = await import('./crown-study.js');
     yardCrowns = await mixedYardCrowns('grouped', { lightweight: true });
   } else if (engineering) {
@@ -243,6 +251,7 @@ export async function startFallStand({ engineering = false } = {}) {
       manual.textContent = engineering ? 'Вернуться к обзору' : 'Вернуться к обзору · F';
     },
   };
+  intro?.report(43, 'Готовим поленницу');
   const game = await attachGame({ scene, camera, ground: floor, groundNormal: (x, z, out) => out.set(0, 1, 0),
     walkable: (x, z) => yardScene
       ? Math.abs(x) < 19.49 && Math.abs(z) < 11.99 && !(x >= houseBounds.min.x - .35 && x <= houseBounds.max.x + .35 && z >= houseBounds.min.z - .35 && z <= houseBounds.max.z + .35)
@@ -273,12 +282,12 @@ export async function startFallStand({ engineering = false } = {}) {
     camera.fov = 40;
     camera.updateProjectionMatrix();
   }
-  async function reset() {
+  async function reset(firstLoad) {
     observe();
     stage = 'ready'; samples = null; afterHit = -1; seeFall = false; broken = 0; follow = 0;
     blow(0.3, compareCrowns ? 0.1 : 0, 0.8);
     wind.time = 0;
-    await game.regrow(() => (supportFixture ? 0 : seed / 2 ** 32));
+    await game.regrow(() => (supportFixture ? 0 : seed / 2 ** 32), firstLoad?.planted, firstLoad);
     if (drawCrowns) drawCrowns(study.limbs(), wind.time, compareCrowns ? study.trunkBark() : undefined);
 
     if (supportFixture) {
@@ -307,7 +316,7 @@ export async function startFallStand({ engineering = false } = {}) {
     $('crown-cut').disabled = true;
   };
   action.addEventListener('click', start);
-  $('fall-reset').addEventListener('click', reset);
+  $('fall-reset').addEventListener('click', () => reset());
   manual.addEventListener('click', () => {
     if (game.active) { observe(); return; }
     resumePlayer(stage === 'down', game.probe().round);
@@ -374,17 +383,23 @@ export async function startFallStand({ engineering = false } = {}) {
     camera.updateProjectionMatrix();
 
   }
-  await reset();
+  await reset(intro);
   if (engineering) {
     document.title = 'Инженерное пиление · Timber Rogue';
     bench.start();
   }
   resize();
   if (!engineering) orbit(0);
+  if (intro) {
+    intro.report(90, 'Готовим управление');
+    const icons = stand.querySelectorAll('.walking img[src]');
+    await Promise.all([intro.pictures.ready(), ...Array.from(icons, img => img.decode())]);
+    await intro.stage(92, 'Разжигаем костёр');
+  }
   await renderer.compileAsync(scene, camera);
   stand.hidden = false;
   window.stand = { renderer, scene, camera, game, study, frame };
-  function frame(now) {
+  function render(now) {
     if (canvas.clientWidth !== width || canvas.clientHeight !== height) resize();
     const elapsed = last ? now - last : 16.67;
     last = now;
@@ -413,12 +428,17 @@ export async function startFallStand({ engineering = false } = {}) {
     }
     if (dome) dome.position.copy(camera.position);
     renderer.render(scene, camera);
+  }
+
+  function frame(now) {
+    render(now);
     requestAnimationFrame(frame);
   }
 
+  if (intro) await intro.firstFrame(renderer.getContext(), () => render(performance.now()));
   requestAnimationFrame(frame);
 }
 
-export function startEngineeringStand() {
-  return startFallStand({ engineering: true });
+export function startEngineeringStand(intro) {
+  return startFallStand({ engineering: true, intro });
 }

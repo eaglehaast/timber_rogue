@@ -244,7 +244,7 @@ const fallen = (tree, i) => !(tree.standing & (1 << i)) || (tree.done && Boolean
 
 // Новый набор клёнов. Зерно двора задаёт первый набор, R при игре — следующий.
 let planting = 0;
-async function regrow(rnd = Math.random, progress) {
+async function regrow(rnd = Math.random, progress, intro) {
   const request = ++planting;
   awaitingCleanupChoice = false;
   clearTimeout(resultTimer);
@@ -252,9 +252,21 @@ async function regrow(rnd = Math.random, progress) {
   const seeds = plots.map((plot,slot) => plot.seed ?? (mixedPlanting ? Math.floor(slot/mapleRadii.length)%variantsPerRadius : (rnd() * 2 ** 32) >>> 0));
   const legacyLeaves = plots.map((_, slot) => !fallStand?.artisticCrown?.(slot));
   if (legacyLeaves.some(Boolean)) await loadLeafAtlas();
-  const resources = await Promise.all(plots.map((plot, slot) => loadMaple(plot.r, seeds[slot], !legacyLeaves[slot], legacyLeaves[slot])));
-  if (yardCrowns) await Promise.all(resources.map((resource,slot) =>
-    yardCrowns.prepare(resource,mapleKey(plots[slot].r,seeds[slot]))));
+  const model = intro?.models(plots.length);
+  const resources = await Promise.all(plots.map(async (plot, slot) => {
+    const resource = await loadMaple(plot.r, seeds[slot], !legacyLeaves[slot], legacyLeaves[slot],
+      model && (part => model(slot, .9 * part)));
+    model?.(slot, 1);
+    return resource;
+  }));
+  if (yardCrowns) {
+    let ready = 0;
+    intro?.foliage(0, plots.length);
+    await Promise.all(resources.map(async (resource, slot) => {
+      await yardCrowns.prepare(resource, mapleKey(plots[slot].r, seeds[slot]));
+      intro?.foliage(++ready, plots.length);
+    }));
+  }
   if (request !== planting) return;
   fallObserver?.clear();
   fellingAttempt = null;
