@@ -68,7 +68,7 @@ export function yardLoading(sheet) {
     async illustrate() {
       const [art, times] = await Promise.all(['yard', 'wash'].map(async name => {
         const img = new Image();
-        img.src = 'assets/loading/' + name + '.webp';
+        img.src = 'assets/loading/' + name + '.webp?v=watercolor-5';
         await img.decode();
         return img;
       }));
@@ -129,6 +129,8 @@ function prepare(canvas, art, times) {
     ctx.drawImage(image, 0, 0, W, H);
     return ctx.getImageData(0, 0, W, H).data;
   }
+  // Оттенки карты задают этапы. Интерполяция на стыке травы и пламени даёт светлую кайму.
+  ctx.imageSmoothingEnabled = false;
   const clock = read(times), paint = read(art);
   const frame = ctx.createImageData(W, H), ink = frame.data;
   const size = W * H, light = new Uint8Array(size), pencil = new Uint8Array(size);
@@ -141,12 +143,13 @@ function prepare(canvas, art, times) {
   }
   // Под пламенем видна трава, пока не разгорятся дрова.
   const sparks = [];
-  for (let y = 880; y < 1032; y++) for (let x = 664; x < 800; x++) {
+  for (let y = 1040; y < 1232; y++) for (let x = 748; x < 924; x++) {
     const j = (y * W + x) * 4;
-    if (clock[j] < 242) continue;
-    const behind = j - (38 * W + 103) * 4;
-    sparks.push(j, clock[j], paint[j], paint[j+1], paint[j+2]);
-    for (let c = 0; c < 3; c++) paint[j+c] = paint[behind+c];
+    if (clock[j] < 237) continue;
+    const cover = Math.min(1, (clock[j] - 237) / 10);
+    const behind = j - (15 * W + 143) * 4;
+    sparks.push(j, Math.max(243, clock[j]), paint[j], paint[j+1], paint[j+2]);
+    for (let c = 0; c < 3; c++) paint[j+c] += (paint[behind+c] - paint[j+c]) * cover;
     clock[j] = clock[behind];
   }
   // Группируем точки один раз, чтобы на каждом шаге менять только нужные.
