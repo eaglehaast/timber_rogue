@@ -6,6 +6,7 @@ import { blow, stepWind, wind } from './wind.js';
 import { createWoodyard } from './campfire.js';
 import { enterFirstPerson, updateStandView } from './stand-view.js';
 import { engineeringYardPlots } from './engineering-yard.js';
+import { blocksUtilityPlayer } from './utility-collision.js';
 const $ = id => document.getElementById(id);
 const floor = () => 0;
 
@@ -68,6 +69,9 @@ export async function startFallStand({ engineering = false } = {}) {
   }
   let houseBounds, dome;
   let buildings, blocksBuildings;
+  let utilityPlayerObstacles = [];
+  let utilityFallObstacles = [];
+  const utilityHits = [];
   const obstacles = [], staticBoxes = [];
   if (compareCrowns) {
     const [{planHouse,buildHouse},{makeWorld,RINGS},{driftClouds}] = await Promise.all([
@@ -104,8 +108,8 @@ export async function startFallStand({ engineering = false } = {}) {
       if (yardScene) {
         // Из дальнего угла двора должно быть видно всё кольцо радиусом 140 м.
         camera.far = 200;
-        const [{ buildMainYardBuildings, blocksYardBuildings }, { buildVillage }, { yardClouds }] = await Promise.all([
-          import('./main-yard-buildings.js'), import('./village.js'), import('./yard-clouds.js'),
+        const [{ buildMainYardBuildings, blocksYardBuildings }, { buildVillage }, { yardClouds }, { buildYardUtilities }] = await Promise.all([
+          import('./main-yard-buildings.js'), import('./village.js'), import('./yard-clouds.js'), import('./yard-utilities.js'),
         ]);
         const [structures, village, clouds] = await Promise.all([buildMainYardBuildings(seed), buildVillage(seed), yardClouds()]);
         buildings = structures;
@@ -120,6 +124,15 @@ export async function startFallStand({ engineering = false } = {}) {
           box(-x-t,-z-t,x+t,-z+t), box(-x-t,z-t,x+t,z+t),
           box(-x-t,-z,-x+t,z), box(x-t,-z,x+t,z),
         ].map(box => ({ box })));
+        const utilities = buildYardUtilities({ seed, housePlan: plan, house, garage: structures.garage });
+        scene.add(...utilities.groups);
+        staticBoxes.push(...utilities.fallObstacles);
+        utilityFallObstacles = utilities.fallObstacles;
+        obstacles.push(...utilities.previewRoutes);
+        utilityPlayerObstacles = utilities.playerObstacles;
+        for (const obstacle of utilities.fallObstacles) {
+          obstacle.onHit = point => utilityHits.push({ utility: obstacle.utility, point });
+        }
         obstacles.push({ kind: 'fence', points: [[-x,-z],[x,-z],[x,z],[-x,z],[-x,-z]] });
       } else {
         obstacles.push({ kind: 'fence', points: [
@@ -182,6 +195,7 @@ export async function startFallStand({ engineering = false } = {}) {
   const study = {
     compareCrowns,
     engineering,
+    utilityHits,
     artisticCrown: yardScene ? () => true : engineering ? slot => slot === 0 : undefined,
     captureCrown: drawCrowns?.capture,
     fallLeavesTexture: engineering ? (yardCrowns ?? drawCrowns).fallLeavesTexture : undefined,
@@ -232,7 +246,7 @@ export async function startFallStand({ engineering = false } = {}) {
   const game = await attachGame({ scene, camera, ground: floor, groundNormal: (x, z, out) => out.set(0, 1, 0),
     walkable: (x, z) => yardScene
       ? Math.abs(x) < 19.49 && Math.abs(z) < 11.99 && !(x >= houseBounds.min.x - .35 && x <= houseBounds.max.x + .35 && z >= houseBounds.min.z - .35 && z <= houseBounds.max.z + .35)
-        && !blocksBuildings(buildings.boxes, x, z)
+        && !blocksBuildings(buildings.boxes, x, z) && !blocksUtilityPlayer(utilityPlayerObstacles, x, z)
       : Math.hypot(x, z) < 25 && !(houseBounds && x >= houseBounds.min.x && x <= houseBounds.max.x && z >= houseBounds.min.z && z <= houseBounds.max.z),
     createWoodyard: engineering ? createWoodyard : undefined,
     woodyardOptions: yardScene ? { origin: new THREE.Vector3(13, 0, 1), yaw: -Math.PI / 2 }
@@ -249,6 +263,7 @@ export async function startFallStand({ engineering = false } = {}) {
   }
   const bench = engineering ? (await import('./engineering-bench.js')).engineeringBench({
     game, camera, canvas, scene, reset, obstacles, resumeAtTree: tree => resumePlayer(true, tree), spawn: yardScene ? { x: 0, z: 0 } : undefined,
+    utilityObstacles: utilityFallObstacles,
     buildings: yardScene ? [houseBounds, ...buildings.objects.map(root => new THREE.Box3().setFromObject(root))] : undefined,
   }) : null;
   function observe() {

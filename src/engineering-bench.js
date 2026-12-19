@@ -4,6 +4,7 @@ import { yardMarks } from './yard-marks.js';
 import { walkingPanel } from './mobile-walk.js';
 import { mobileSaw } from './mobile-saw.js';
 import { markFallArea } from './mobile-sector.js';
+import { utilityThreats } from './utility-collision.js';
 import { ENGINEERING_RING_STEP, ringHeights, pointAzimuth, trunkSurfacePoint } from './engineering-geometry.js';
 import { pointKeys, stepAngle } from './engineering-input.js';
 import { pointAt, girth } from './maple.js';
@@ -462,7 +463,7 @@ export function makeGapArrows(camera,container) {
   };
 }
 
-export function engineeringBench({game,camera,canvas,scene,reset,obstacles,resumeAtTree,spawn,buildings}) {
+export function engineeringBench({game,camera,canvas,scene,reset,obstacles,resumeAtTree,spawn,buildings,utilityObstacles=[]}) {
   const grid=makeGrid(), sector=makeSector(), second=makeSector(true), shadow=engineeringMassShadow(scene), arrows=makeGapArrows(camera,$('gap-labels')), history=new Map(), drawing=$('drawing'), plan=$('plan');
   scene.add(grid.group,sector.group,second.group);
   const stand=document.getElementById('engineering-stand');
@@ -993,7 +994,11 @@ export function engineeringBench({game,camera,canvas,scene,reset,obstacles,resum
     hazard?.(cutting && standingCut,tree,forecast);
     const compact=cutting || (mobile && phase==='survey');
     if(compact)mobile.forkLegend(forecast);
-    paintDrawing(compact?mobile.plan:plan,g=>drawPlan(g,tree,envelope,forecast,player,obstacles,trees,compact),compact);
+    const threats=utilityThreats(forecast,tree.base,envelope.height,utilityObstacles);
+    const warning=$('utility-warning');
+    warning.hidden=!threats.size;
+    warning.textContent=threats.size?'Угроза: '+[...threats].map(name=>name==='gas'?'газопровод':'электрические провода').join(' и '):'';
+    paintDrawing(compact?mobile.plan:plan,g=>drawPlan(g,tree,envelope,forecast,player,obstacles,trees,compact,threats),compact);
     const section=phase==='work'&&saw;
     const mass=surveying ? grasp?.mass ?? focus?.mass : tree.mass;
     $('value-a').textContent=mass==null?'—':Math.round(mass)+' кг';
