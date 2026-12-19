@@ -10,7 +10,7 @@ globalThis.localStorage={getItem:k=>savedValues.get(k),setItem:(k,v)=>savedValue
 function el(key){
  if(elements.has(key))return elements.get(key);
  const e={clientWidth:400,clientHeight:540,
-   prepend(){},append(){},cloneNode(){return el(key+"-copy")},firstElementChild:{style:{}},getBoundingClientRect:()=>({left:0,top:0}),
+   prepend(){},append(){},cloneNode(){return el(key+"-copy")},firstElementChild:{style:{}},getBoundingClientRect:()=>({left:0,top:0,width:400,height:540}),
    style:{setProperty(){}},dataset:{},
    children:[0,1,2].map(()=>({getAttribute(){},setAttribute(){},classList:{toggle(){}}})),
    classList:{toggle(k,v){this[k]=v},add(){},remove(){},contains(){return false}},
@@ -32,7 +32,7 @@ const state={round:tree,trees:[tree],player:{pos:new T.Vector3(0,0,4),yaw:0},hel
 let control=null,pressed=false;
 const game={probe:()=>state,enter(){},clearEngineeringCut(){state.saw=null},
    engineeringBarEnd(){return new T.Vector3()},
-   setEngineeringPose(pos,yaw,pitch,eye){state.player.pos.copy(pos);camera.position.copy(pos).setY(eye);camera.rotation.set(pitch,yaw,0,'YXZ')},
+   setEngineeringPose(pos,yaw,pitch,eye=1.6){state.player.pos.copy(pos);camera.position.copy(pos).setY(eye);camera.rotation.set(pitch,yaw,0,'YXZ')},
    engineeringAccessRange:()=>({min:0,max:2,reach:3}),hasFallenWood:()=>false,
    setEngineeringCut(point){state.saw=point.resume??{target:point,depth:0,q:new T.Quaternion(),edge:point.world,origin:point.world}},
    engineeringStick:{side:0,ahead:0,reset(){}},engineeringCameraHeight:()=>1.6,engineeringBar:()=>({length:.46,width:.05}),
@@ -81,13 +81,30 @@ btn.pointerup({pointerId:10});
 assert.equal(speed.value,'1');
 assert.equal(savedValues.get('saw-speed'),'1');
 
+// Одна и та же выбранная скорость для кнопки, клавиатуры и работы у метки.
+const view=el('canvas'), mouse={button:0,pointerType:'mouse',pointerId:13,preventDefault(){},clientX:200,clientY:270};
+const key=code=>({code,target:{matches:()=>false},preventDefault(){}});
+bench.tick(.3);
+view.pointerdown(mouse);bench.tick(.08);view.pointerup({...mouse,type:'pointerup'});
+assert.ok(!pressed);
+view.pointerdown(mouse);bench.tick(.2);
+assert.ok(pressed);assert.equal(control.feed,.15);
+view.pointerup({...mouse,type:'pointerup'});assert.ok(!pressed);assert.equal(control.feed,0);
+view.pointerdown({...mouse,pointerType:'touch'});bench.tick(.3);
+assert.ok(!pressed);view.pointercancel(mouse);
+view.pointerdown(mouse);bench.tick(.2);assert.ok(pressed);
+view.lostpointercapture(mouse);assert.ok(!pressed);
+listeners.keydown(key('Space'));assert.ok(pressed);assert.equal(control.feed,.15);
+listeners.keyup(key('Space'));assert.ok(!pressed);
+view.contextmenu(mouse);assert.equal(control,null);
+el('eng-approach').onclick();bench.tick(1);
 // Выбранный угол не меняется при проходе через запил с другим наклоном.
 const pitch=el('.ms-pitch input');
 const angle=n=>{pitch.valueAsNumber=n;pitch.oninput()};
 const swipe=(dx,dy,event='pointerup')=>{
- const view=el('canvas'), e={button:0,pointerId:22,preventDefault(){},clientX:200,clientY:270};
+ const view=el('canvas'), e={button:0,pointerType:'mouse',pointerId:22,preventDefault(){},clientX:200,clientY:270};
  view.pointerdown(e); e.clientX+=dx;e.clientY+=dy;view.pointermove(e);
- assert.ok(control.preview);bench.tick(.04);view[event]({...e,type:event});bench.tick(.5);
+ assert.ok(control.preview);bench.tick(.24);assert.ok(!pressed);view[event]({...e,type:event});bench.tick(.5);
  assert.equal(control.preview,null);
 };
 angle(45);

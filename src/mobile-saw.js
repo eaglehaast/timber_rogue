@@ -70,7 +70,9 @@ export function mobileSaw(stand, {begin, release, withdraw, changeTilt}) {
           </g><path d="M4 36H36" stroke="#294340"/>
         </svg><strong></strong>
       </div>
-      <button class="ms-map" aria-label="Увеличить или уменьшить карту" aria-expanded="false"><canvas width="480" height="360"></canvas></button>
+      <button class="ms-map" aria-label="Увеличить или уменьшить карту" aria-expanded="false"><canvas width="480" height="360"></canvas>
+        <span class="ms-map-key"><b></b><i></i>У пилы<i></i>Второй ствол</span>
+      </button>
     </div>
     <div class="ms-controls">
       <div class="ms-adjust">
@@ -83,7 +85,9 @@ export function mobileSaw(stand, {begin, release, withdraw, changeTilt}) {
           <div class="ms-angles"><span>+45°</span><span>0°</span><span>−45°</span></div>
           <input aria-label="Наклон шины" type="range" min="-45" max="45" step="45" value="0">
         </div>
-        <div class="ms-left"><output role="status"></output></div>
+        <div class="ms-left"><output role="status"></output>
+          <div class="ms-mouse"><i></i>Зажми у реза<i></i>Отойти</div>
+        </div>
         <div class="ms-track" data-tilt="0">
           <div class="ms-bar" aria-hidden="true"><div class="ms-roll"><i></i><i></i><i></i><canvas class="ms-chain" width="804" height="136"></canvas></div></div>
           <label for="ms-bias">Нажим</label>
@@ -97,7 +101,7 @@ export function mobileSaw(stand, {begin, release, withdraw, changeTilt}) {
       </div>
     </div>`);
   const el = selector => stand.querySelector('.ms-'+selector);
-  const map=el('map'), trigger=el('trigger'), gauge=el('speed'), slider=el('track input');
+  const map=el('map'), legend=el('map-key b'), trigger=el('trigger'), gauge=el('speed'), slider=el('track input');
   const pitch=el('pitch input');
   pitch.oninput=()=>changeTilt(pitch.valueAsNumber);
   const display=sawDisplay(stand);
@@ -148,7 +152,6 @@ export function mobileSaw(stand, {begin, release, withdraw, changeTilt}) {
     startY=lastY+positions[level];
     startX=e.clientX;
     lateral=false;
-    start();
   };
   trigger.onpointermove=e=>{
     if(pointer!==e.pointerId)return;
@@ -167,6 +170,10 @@ export function mobileSaw(stand, {begin, release, withdraw, changeTilt}) {
     trigger.addEventListener(event,e=>{if(pointer===e.pointerId)release();});
   return {
     control, plan:map.querySelector('canvas'),
+    forkLegend(forecast){
+      const label=forecast.tips?'Общее основание':forecast.other?'Раздельные стволы':'';
+      if(legend.textContent!==label)legend.textContent=label;
+    },
     start,
     stop(){pointer=null;active=false;select(preferred);},
     show(open){

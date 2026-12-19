@@ -1,4 +1,5 @@
 import { Vector3 } from 'three';
+import { fallDirection } from './physics.js';
 import { VOXEL } from './trunk.js';
 
 
@@ -7,8 +8,8 @@ const v = new Vector3();
 const TAU = Math.PI * 2;
 const segment = (g, x, y, x1, y1) => { g.beginPath(); g.moveTo(x, y); g.lineTo(x1, y1); g.stroke(); };
 function text(g, label, x, y, color = ink) { g.fillStyle = color; g.fillText(label, x, y); }
-function arrow(g, x, y, dx, dy, length) {
-  g.strokeStyle = red; g.fillStyle = red; g.lineWidth = 2;
+function arrow(g, x, y, dx, dy, length, color=red) {
+  g.strokeStyle = color; g.fillStyle = color; g.lineWidth = 2;
   const ex = x + dx * length, ey = y + dy * length;
   segment(g, x, y, ex, ey);
   g.beginPath(); g.moveTo(ex, ey);
@@ -16,22 +17,61 @@ function arrow(g, x, y, dx, dy, length) {
   g.lineTo(ex - 8 * dx - 3 * dy, ey - 8 * dy + 3 * dx); g.fill();
 }
 
-// Размер поля берём из оставшейся древесины выбранного падающего тела.
+// Обход ветвей нужен только при смене дерева или состава стоящих вершин.
 export function crownEnvelope(tree) {
-  let height = 0, spread = 0;
-  tree.stems.forEach((stem, i) => {
-    if (!(tree.body & (1 << i))) return;
+  const crowns = tree.stems.map((stem, i) => {
+    if (!(tree.standing & (1 << i))) return null;
+    let tip = new Vector3(), spread = 0;
     for (const limb of [stem.crown, ...stem.lows.map(low => low.limb)]) {
       for (const part of limb.parts) {
-        const points = part.axis.points.filter(q => q.s >= part.from && q.s <= part.to);
-        for (const { p } of points) {
-          height = Math.max(height, p.y);
+        for (const { s, p } of part.axis.points) {
+          if (s < part.from || s > part.to) continue;
+          if (p.y > tip.y) tip = p;
           spread = Math.max(spread, Math.hypot(p.x, p.z));
         }
       }
     }
+    return { tip, height: tip.y, spread };
   });
-  return { height, spread };
+  const live = crowns.filter(Boolean);
+  return { crowns, height: Math.max(0,...live.map(c=>c.height)), spread: Math.max(0,...live.map(c=>c.spread)) };
+}
+
+export function fallPlan(tree, envelope, saw, y) {
+  const sector = (crown, dir, level) => {
+    const reach = Math.max(.1, crown.height - level);
+    return { dir, reach, half: Math.atan2(crown.spread, reach) };
+  };
+  const measured = tree.lean
+    ? tree.lean.balanced ? tree.lean.u.clone() : fallDirection(tree.lean)
+    : tree.com.clone().add(tree.sway).setY(0).normalize();
+  const level = tree.voxels.cutHigh >= 0 ? (tree.voxels.middle + .5) * VOXEL : y;
+  const joint = sector(envelope, measured, level);
+  if (tree.standing !== 3) return joint;
+
+  // После первого реза связность древесины известна по слою кубиков.
+  // До реза ориентируемся на высоту развилки в модели.
+  const selected = saw?.stemIndex ?? (tree.body === 2 ? 1 : 0);
+  const mask = saw?.depth || !saw ? tree.body : saw.stemMask || 3;
+  if (mask !== 3) {
+    const individual = i => {
+      const crown = envelope.crowns[i];
+      if (tree.lean && tree.body === (1 << i)) return sector(crown, measured, level);
+      const pivot = tree.shape.stems[i].center(y);
+      const dir = tree.stems[i].com.clone().add(tree.sway).sub(pivot).setY(0).normalize();
+      return sector(crown, dir, y);
+    };
+    return { ...individual(selected), other: individual(1-selected) };
+  }
+  // У общей опоры ось вращения одна. При повороте на 90° высота
+  // переходит в дальность, а поперечное смещение каждой макушки сохраняется.
+  if (measured.lengthSq()) {
+    joint.tips = [selected, 1-selected].map(i => {
+      const p = envelope.crowns[i].tip.clone().setY(0);
+      return p.addScaledVector(measured, envelope.crowns[i].height - level - p.dot(measured));
+    });
+  }
+  return joint;
 }
 
 export function paintDrawing(canvas, draw, compact=false) {
@@ -48,13 +88,12 @@ export function paintDrawing(canvas, draw, compact=false) {
 }
 
 export function drawPlan(g, tree, envelope, forecast, player, obstacles, trees, compact=false) {
-  const { dir, reach, half } = forecast, scale = 66 / Math.max(reach, envelope.spread, 1);
+  const { dir, reach, half } = forecast, scale = 66 / Math.max(reach, forecast.other?.reach ?? 0, ...(forecast.tips ?? []).map(p=>p.length()), envelope.spread, 1);
   const x = compact ? 104 : 138, y = compact ? 78 : 81;
   const houses=[];
   const at = (px, pz) => [x + (px - tree.base.x)*scale, y + (pz - tree.base.z)*scale];
   g.strokeStyle = '#526b64'; g.lineWidth = 1.4;
   for (const obstacle of obstacles) {
-    if(compact && obstacle.kind==='fence') continue;
     let points;
     if (obstacle.kind === 'house') {
       const {x: hx, z: hz, w, d, yaw} = obstacle, c = Math.cos(yaw), s = Math.sin(yaw);
@@ -62,10 +101,12 @@ export function drawPlan(g, tree, envelope, forecast, player, obstacles, trees, 
         .map(([a,b]) => [hx + a*c + b*s, hz - a*s + b*c]);
     } else if (obstacle.kind === 'fence') points = obstacle.points;
     else throw new Error(`drawPlan: неизвестное препятствие ${obstacle.kind}`);
-    if(compact) houses.push(points);
+    if(compact && obstacle.kind==='house') houses.push(points);
+    if(obstacle.kind==='fence') g.setLineDash([5,3]);
     g.beginPath();
     points.forEach(([px,pz],i) => g[i ? 'lineTo' : 'moveTo'](...at(px,pz)));
     g.stroke();
+    if(obstacle.kind==='fence') g.setLineDash([]);
   }
   for (const other of trees) {
     if (other === tree) continue;
@@ -79,9 +120,11 @@ export function drawPlan(g, tree, envelope, forecast, player, obstacles, trees, 
     g.save(); g.clip(); g.strokeStyle='#a54f3460';
     for (let i=x-160;i<x+160;i+=7) segment(g,i,y+80,i+100,y-80);
     if(compact){
-      g.strokeStyle='#713b24';g.lineWidth=1.6;g.setLineDash([9,3,2,3]);
-      segment(g,x,y,x+r*Math.cos(a),y+r*Math.sin(a));
-      g.setLineDash([]);
+      if(!forecast.tips){
+        g.strokeStyle='#713b24';g.lineWidth=1.6;g.setLineDash([9,3,2,3]);
+        segment(g,x,y,x+r*Math.cos(a),y+r*Math.sin(a));
+        g.setLineDash([]);
+      }
       g.fillStyle='#ca2921db';
       for(const house of houses){
         g.beginPath();
@@ -91,6 +134,20 @@ export function drawPlan(g, tree, envelope, forecast, player, obstacles, trees, 
     }
     g.restore();
   }
+  const other=forecast.other;
+  if(other?.dir.lengthSq()){
+    const a=Math.atan2(other.dir.z,other.dir.x), r=other.reach*scale;
+    g.save();g.beginPath();g.moveTo(x,y);g.arc(x,y,r,a-other.half,a+other.half);g.closePath();
+    g.fillStyle='#2c657924';g.fill();g.strokeStyle=blue;g.lineWidth=1.6;g.setLineDash([5,3]);g.stroke();
+    arrow(g,x,y,other.dir.x,other.dir.z,r,blue);g.restore();
+  }
+  forecast.tips?.forEach((p,i)=>{
+    const len=p.length();
+    if(!len)return;
+    if(i)g.setLineDash([5,3]);
+    arrow(g,x,y,p.x/len,p.z/len,len*scale,i?blue:'#803621');
+    g.setLineDash([]);
+  });
   g.fillStyle=ink; g.beginPath(); g.arc(x,y,Math.max(3,tree.shape.radius*scale),0,TAU); g.fill();
   if(compact){
     const a=Math.atan2(player.pos.z-tree.base.z,player.pos.x-tree.base.x);
