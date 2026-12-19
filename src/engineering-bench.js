@@ -1,4 +1,6 @@
 import * as THREE from 'three';
+import { woodAction, yardTargets } from './yard-targets.js';
+import { yardMarks } from './yard-marks.js';
 import { walkingPanel } from './mobile-walk.js';
 import { mobileSaw } from './mobile-saw.js';
 import { markFallArea } from './mobile-sector.js';
@@ -19,6 +21,7 @@ const heights = ringHeights();
 const signed = n => (n > 0 ? '+' : '') + Math.round(n) + '°';
 const decimal = n => n.toLocaleString('ru', { maximumFractionDigits: 1 });
 const V = (x=0,y=0,z=0) => new THREE.Vector3(x,y,z);
+const APPROACH_RADIUS=1.76;
 const NAVIGATION_TIE = 1e-6;
 const MIN_DETACHED_LENGTH = .5;
 const FALLEN_STEM_STEP = .5;
@@ -71,9 +74,9 @@ function hasTrunkWood(tree, stem, point, azimuth) {
   return false;
 }
 
-function spatialStations(tree, range) {
+function spatialStations(tree, range, target) {
   const stations=[];
-  tree.shape.stems.forEach((stem,stemIndex) => {
+  if (!target || target === tree) tree.shape.stems.forEach((stem,stemIndex) => {
     const stump=tree.stumps[stemIndex], standing=Boolean(tree.standing & (1<<stemIndex));
     if(!standing && stump===undefined) return;
     const rows=heights.flatMap((height,index)=>
@@ -81,7 +84,7 @@ function spatialStations(tree, range) {
         && (stump===undefined || height<=stump) ? [index] : []);
     if(rows.length) stations.push({kind:'trunk',stemIndex,rows});
   });
-  tree.stems.forEach((stem,stemIndex) => {
+  if (!target) tree.stems.forEach((stem,stemIndex) => {
     if(!(tree.standing & (1<<stemIndex)) || tree.done && (tree.body & (1<<stemIndex))) return;
     for(const limb of [stem.crown,...stem.lows.map(low=>low.limb)]) {
       limb.group.updateWorldMatrix(true,false);
@@ -105,6 +108,7 @@ function spatialStations(tree, range) {
     }
   });
   for(const body of tree.world.bodies) {
+    if(target && body!==target) continue;
     for(const limb of body.limbs ?? (body.limb ? [body.limb] : [])) {
       limb.group.updateWorldMatrix(true,false);
       for(const part of limb.parts) {
@@ -170,9 +174,9 @@ function pointKey(station,row,side,point) {
     station.axis?Math.round(point.s*1e6):row,side].join('/');
 }
 
-export function spatialNodes(tree, range) {
+export function spatialNodes(tree, range, target) {
   const nodes=[];
-  for(const station of spatialStations(tree,range)) {
+  for(const station of spatialStations(tree,range,target)) {
     for(const row of station.rows) for(let side=0;side<(station.topOnly?1:8);side++) {
       const point=contact(tree,station,row,side);
       if(!point) continue;
@@ -448,7 +452,7 @@ export function makeGapArrows(camera,container) {
   };
 }
 
-export function engineeringBench({game,camera,canvas,scene,reset,obstacles,resumeAtTree,spawn}) {
+export function engineeringBench({game,camera,canvas,scene,reset,obstacles,resumeAtTree,spawn,buildings}) {
   const grid=makeGrid(), sector=makeSector(), shadow=engineeringMassShadow(scene), arrows=makeGapArrows(camera,$('gap-labels')), history=new Map(), drawing=$('drawing'), plan=$('plan');
   scene.add(grid.group,sector.group);
   const stand=document.getElementById('engineering-stand');
@@ -467,7 +471,11 @@ export function engineeringBench({game,camera,canvas,scene,reset,obstacles,resum
   let lengthStamp='', lengths=null;
   let stickDirection='', repeatIn=0, approachIn=0, resumedAtTree=false;
   const state=()=>game.probe();
-  const walk=mobile && walkingPanel(stand,game,$,approach);
+  const yard=buildings && yardTargets((owner,object)=>spatialNodes(owner,game.engineeringAccessRange(),object),buildings,game.reachableWood);
+  const marks=yard && yardMarks(scene,stand.querySelector('.eng-view'),canvas);
+  let focus, lastTool, viewWidth, viewHeight;
+  const lastPosition=V(), lastView=new THREE.Matrix4();
+  const walk=mobile && walkingPanel(stand,game,$,()=>interact(focus));
   const keyOf=(s,r,i,p)=>`${tree.slot}/${pointKey(s,r,i,p)}`;
   const key=()=>keyOf(station,row,side,point);
   const nodes=()=>spatialNodes(tree,game.engineeringAccessRange());
@@ -489,6 +497,7 @@ export function engineeringBench({game,camera,canvas,scene,reset,obstacles,resum
   }
   function sync() {
     const working=phase==='work', saw=state().saw;
+    if(phase!=='survey' || !$('cleanup-choice').hidden || state().grasp) clearTargets();
     stand.dataset.phase=phase;
     walk?.show(phase==='survey');
     if(mobile && cutting!==working){
@@ -504,7 +513,8 @@ export function engineeringBench({game,camera,canvas,scene,reset,obstacles,resum
     $('survey').hidden=phase!=='survey';
     $('manual-controls').hidden=phase==='done'||phase==='reset';
     $('manual-action').disabled=state().held!==2;
-    $('hands').textContent=state().held===2?'Свободные руки ✓':'Выбрать свободные руки';
+    $('hands').textContent=state().held===2?'Взять пилу':'Выбрать свободные руки';
+    $('hands').disabled=Boolean(state().grasp);
     if(!working) return;
     $('station').textContent=decimal(point.y*100)+' см'+(station.topOnly?' · сверху':' · '+(side+1)+'/8');
     $('angle').textContent=signed(tilt);
@@ -527,40 +537,97 @@ export function engineeringBench({game,camera,canvas,scene,reset,obstacles,resum
     station=s; row=r; side=index; point=contact(tree,s,r,index);
     const saved=useSaved && history.get(key())?.at(-1);
     tilt=saved?.tilt??(mobile?preferredTilt:tilt);
-    game.setEngineeringCut({...point,tilt,resume:saved?.saw});
+    game.setEngineeringCut({...point,tilt,resume:saved?.saw},tree);
     phase='work';
     if(mobile)available=nodes().map(n=>({...n,id:keyOf(n.station,n.row,n.side,n.point)}));
     else grid.draw(tree,s,r,index);
     $('message').textContent=''; startOrbit(); sync(); previousDrawing=''; read(true);
   }
-  function approach() {
+  function clearTargets() {
+    focus=lastTool=null;
+    marks?.clear();
+    yard?.reset();
+    if(yard)walk?.target(null);
+  }
+  function survey() {
+    camera.updateMatrixWorld();
+    const current=state(), w=canvas.clientWidth, h=canvas.clientHeight;
+    // У неподвижной камеры не перебираем геометрию лежащих ветвей каждый кадр.
+    const still=!current.grasp && current.trees.every(t=>t.world.bodies.every(b=>b.asleep));
+    if(still && current.held===lastTool && w===viewWidth && h===viewHeight && lastView.equals(camera.matrixWorld))return;
+    lastTool=still ? current.held : null;
+    viewWidth=w;viewHeight=h;lastView.copy(camera.matrixWorld);
+    const targets=yard.scan(current,camera,w,h);
+    focus=targets[0];
+    marks.paint(targets);
+    walk?.target(focus);
+    if(!mobile){
+      $('approach').disabled=focus?.type!=='saw';
+      const {held,grasp}=current;
+      $('manual-action').disabled=held!==2 || (!focus && !grasp);
+      const label=grasp?'Отпустить':held===2 && focus?woodAction(focus.body.wood):'Взять';
+      if($('manual-action').textContent!==label)$('manual-action').textContent=label;
+    }
+  }
+  function interact(target) {
     if(phase!=='survey') return;
-    resumedAtTree=false;
-    const {pos}=state().player, all=nodes();
-    if(tree.done || all.some(node=>node.station.body
-      && Math.hypot(node.point.world.x-pos.x,node.point.world.z-pos.z)<1.76)) {
-      const available=all.filter(node=>Math.hypot(node.point.world.x-pos.x,node.point.world.z-pos.z)<1.76);
-      if(!available.length) { $('message').textContent='Подойди к древесине.'; return; }
+    const {held,grasp,trees}=state();
+    if(!yard) return held===2 ? manual() : approach(nodes());
+    if(!$('cleanup-choice').hidden)return;
+    if(grasp) return manual();
+    if(!target || !trees.includes(target.tree) || (target.body && !target.tree.world.bodies.includes(target.body))) return;
+    if(held===2 && target.type!=='saw') return manual(target);
+    if(held===2 || target.type!=='saw') return;
+    if(tree!==target.tree) {tree=target.tree;bodyMask=null;}
+    beginAt(target.node);
+  }
+  function beginAt(node) {
+    resumedAtTree=false;leftAt=leftKey=null;tilt=0;
+    seat(node.station,node.row,node.side);
+    stickDirection='enter';
+    status(node.station.body?'У древесины':'У ствола','WASD — точка · Q / E — наклон · пробел — пилить');
+  }
+  function distanceTo(pos,node) {
+    const p=node.point.world;
+    return Math.hypot(p.x-pos.x,p.z-pos.z);
+  }
+  function approach(all) {
+    const {pos}=state().player;
+    const near=all.filter(n=>distanceTo(pos,n)<APPROACH_RADIUS);
+    if(tree.done || near.some(n=>n.station.body)) {
+      if(!near.length) { $('message').textContent='Подойди к древесине.'; return; }
       const previous=leftAt && leftAt.distanceTo(pos)<.2
-        && available.find(node=>keyOf(node.station,node.row,node.side,node.point)===leftKey);
-      const start=previous || available.reduce((best,node)=>
-        node.point.world.distanceToSquared(pos)<best.point.world.distanceToSquared(pos)?node:best);
-      tilt=0;leftAt=null;seat(start.station,start.row,start.side);stickDirection='enter';
-      status('У древесины','WASD — точка · Q / E — поворот · пробел — пилить');
+        && near.find(n=>keyOf(n.station,n.row,n.side,n.point)===leftKey);
+      return beginAt(previous || near.reduce((a,b)=>a.point.world.distanceToSquared(pos)<b.point.world.distanceToSquared(pos)?a:b));
+    }
+    const trunks=all.filter(n=>n.station.kind==='trunk');
+    if(!trunks.length)return;
+    const height=Math.min(...trunks.map(n=>Math.abs(n.point.y-1.1)));
+    const starts=trunks.filter(n=>Math.abs(n.point.y-1.1)===height);
+    beginAt(starts.reduce((a,b)=>distanceTo(pos,a)<distanceTo(pos,b)?a:b));
+  }
+  function walkUp(pos,dt) {
+    // Поворот камеры и смена инструмента сами по себе не начинают пиление.
+    approachIn-=dt;
+    if(approachIn>0)return;
+    approachIn=.12;
+    const before=lastPosition.clone();
+    lastPosition.copy(pos);
+    if(leftAt && pos.distanceTo(leftAt)>1.8)leftAt=null;
+    if(state().held===2 || (yard && !focus) || pos.equals(before))return;
+    const choices=yard ? focus.points ?? [focus.node] : nodes();
+    if(!choices.length)return;
+    const nearest=choices.reduce((a,b)=>distanceTo(pos,a)<distanceTo(pos,b)?a:b);
+    const d=distanceTo(pos,nearest);
+    if(d>=APPROACH_RADIUS) {
+      leftAt=null;
       return;
     }
-    const available=all.filter(node=>node.station.kind==='trunk');
-    if(!available.length) throw new Error('engineeringBench.approach: нет доступной точки на стоящем стволе');
-    const nearestHeight=available.reduce((best,node)=>
-      Math.abs(node.point.y-1.10)<Math.abs(best.point.y-1.10) ? node : best);
-    const starts=available.filter(node=>Math.abs(node.point.y-nearestHeight.point.y)<1e-6);
-    const start=starts.reduce((best,node)=>
-      Math.hypot(node.point.world.x-pos.x,node.point.world.z-pos.z)
-        < Math.hypot(best.point.world.x-pos.x,best.point.world.z-pos.z) ? node : best);
-    tilt=0;
-    seat(start.station,start.row,start.side);
-    stickDirection='enter';
-    status('У ствола',document.body.classList.contains('touch')?'Круг — выбрать точку · удерживай кору, чтобы пилить':'WASD — точка · Q / E — наклон · пробел — пилить');
+    if(d>=distanceTo(before,nearest))return;
+    // После «Отойти» требуется выйти из зоны. После пропила достаточно приблизиться.
+    if(leftAt && (leftKey || pos.distanceTo(leftAt)<.2 || d+.05>=distanceTo(leftAt,nearest)))return;
+    if(yard)beginAt(nearest);
+    else approach(choices);
   }
   function leave(message='') {
     if(phase!=='work') return;
@@ -568,8 +635,9 @@ export function engineeringBench({game,camera,canvas,scene,reset,obstacles,resum
     const p=state().player, a=Math.atan2(p.pos.z-tree.base.z,p.pos.x-tree.base.x);
     if(station.body) {leftAt=p.pos.clone();leftKey=key();}
     else game.setEngineeringPose(V(tree.base.x+2.7*Math.cos(a),0,tree.base.z+2.7*Math.sin(a)), Math.PI/2-a,0);
+    lastPosition.copy(p.pos);
     phase='survey';orbit=point=null;
-    status('Осмотр дерева','Подойди к дереву или нажми «Подойти к стволу»');
+    status('Осмотр дерева','Коснись ствола или подойди к нему');
     $('message').textContent=message;sync();read(true);
   }
   function step(direction) {
@@ -714,35 +782,61 @@ export function engineeringBench({game,camera,canvas,scene,reset,obstacles,resum
   }else {bindSaw(canvas);bindSaw($('saw'));}
   canvas.addEventListener('pointerdown',e=>{
     if(phase!=='survey'||e.button!==0 || look) return;
-    look={id:e.pointerId,x:e.clientX,y:e.clientY};canvas.setPointerCapture(e.pointerId);
+    look={id:e.pointerId,x:e.clientX,y:e.clientY,startX:e.clientX,startY:e.clientY,moved:false};canvas.setPointerCapture(e.pointerId);
   });
   canvas.addEventListener('pointermove',e=>{
     if(phase==='survey'&&look?.id===e.pointerId) {
+      if(!look.moved && Math.hypot(e.clientX-look.startX,e.clientY-look.startY)<8)return;
+      look.moved=true;
       game.look((e.clientX-look.x)*.005,(e.clientY-look.y)*.004);look.x=e.clientX;look.y=e.clientY;
     }
   });
-  canvas.addEventListener('lostpointercapture',()=>{look=null;});
+  function finishLook(e) {
+    if(look?.id!==e.pointerId)return;
+    const tap=!look.moved && Math.hypot(e.clientX-look.startX,e.clientY-look.startY)<8;
+    look=null;
+    if(!marks || !tap || phase!=='survey' || e.type!=='pointerup' || state().grasp)return;
+    const box=canvas.getBoundingClientRect();
+    const target=marks.pick(e.clientX-box.left,e.clientY-box.top,camera);
+    if(target)interact(target);
+  }
+  for(const type of ['pointerup','pointercancel','lostpointercapture'])canvas.addEventListener(type,finishLook);
   for(const button of stand.querySelectorAll('[data-step]')) button.onclick=()=>step(button.dataset.step);
   $('minus').onclick=()=>angle(-1);$('plus').onclick=()=>angle(1);
-  $('back').onclick=()=>leave();$('approach').onclick=approach;
+  $('back').onclick=()=>leave();$('approach').onclick=()=>interact(focus);
   $('hands').onclick=()=>{
+    if(state().held===2) {
+      if(!mobile && !state().grasp) {
+        clearTargets();
+        game.selectEngineeringSaw();
+        $('message').textContent='Выбери подсвеченный ствол.';
+        sync();
+      }
+      return;
+    }
     if(phase==='work') storeCut();
+    clearTargets();
     game.selectEngineeringHands();
     if(phase==='work') leave('Выбраны свободные руки.');
-    $('message').textContent='Подойди к древесине и нажми «Взять / отпустить».';
+    $('message').textContent='Коснись древесины или нажми F.';
     sync();
   };
-  $('manual-action').onclick=()=>{
+  $('manual-action').onclick=()=>interact(focus);
+  function manual(target) {
     if(state().held!==2) return;
     const wasHolding=Boolean(state().grasp);
-    game.press();game.release();
-    $('message').textContent=state().grasp
-      ? 'Древесина в руках. Перенеси её к поленнице или костру и отпусти.'
-      : wasHolding?'Древесина отпущена.':'Рядом нет доступной древесины.';
+    if(yard) game.handleEngineeringWood(target);
+    else {game.press();game.release();}
+    const reason=target?.body.wood;
+    const message=state().grasp ? 'Древесина в руках. Перенеси её к поленнице или костру и отпусти.'
+      : wasHolding?'Древесина отпущена.':reason?.tooHeavy?reason.verdict:'Подойди ближе к древесине.';
+    $('message').textContent=message;
+    if(!state().grasp && !wasHolding)walk?.notify(message);
     sync();
-  };
+  }
   function cleanFallen() {
     resumedAtTree=false;
+    clearTargets();
     game.cleanFallenWood();
     $('cleanup-choice').hidden=true;
     status('У костра и поленницы','Можно вернуться к пню и продолжить разделку.');
@@ -768,6 +862,11 @@ export function engineeringBench({game,camera,canvas,scene,reset,obstacles,resum
     try {await reset();start();} finally {$('reset').disabled=false;}
   };
   addEventListener('keydown',e=>{
+    if(yard && phase==='survey' && e.code==='KeyF' && !e.altKey && !e.ctrlKey && !e.metaKey && !e.target.matches('select,input,textarea')) {
+      if(!e.repeat)interact(focus);
+      e.preventDefault();
+      return;
+    }
     if(drag||phase!=='work'||e.altKey||e.ctrlKey||e.metaKey||e.target.matches('select,input,textarea'))return;
     if(pointKeys[e.code]) step(pointKeys[e.code]);
     else if(e.code==='KeyQ'||e.code==='KeyE') angle(e.code==='KeyQ'?-1:1);
@@ -778,6 +877,7 @@ export function engineeringBench({game,camera,canvas,scene,reset,obstacles,resum
   });
   addEventListener('keyup',e=>{if(owner===e.code){stop();sync();}});
   function cancelInput(){
+    look=null;
     if(!cutting){stop();return;}
     if(drag)endDrag({pointerId:drag.id});
     stop();sync();
@@ -785,13 +885,15 @@ export function engineeringBench({game,camera,canvas,scene,reset,obstacles,resum
   addEventListener('blur',cancelInput);
   document.addEventListener('visibilitychange',()=>{if(document.hidden)cancelInput();});
   function start() {
+    clearTargets();
     arrows.hide();tree=state().round; landedTree=null; phase='survey'; history.clear(); point=orbit=null; bodyMask=null;leftAt=null;resumedAtTree=false;
     $('cleanup-choice').hidden=true;
     shadow.update(tree);
     game.enter(spawn ?? {x:tree.base.x,z:tree.base.z+4.4},0,document.body.classList.contains('touch'),false);
     tree=state().round;
     game.setEngineeringPose(state().player.pos,0,.12);
-    status('Осмотр дерева','Подойди к дереву или нажми «Подойти к стволу»');
+    lastPosition.copy(state().player.pos);
+    status('Осмотр дерева','Коснись ствола или подойди к нему');
     $('message').textContent=''; sector.group.visible=true;sync();read(true);
   }
   function finish(title) {
@@ -813,7 +915,9 @@ export function engineeringBench({game,camera,canvas,scene,reset,obstacles,resum
     $('message').textContent=''; sync(); read(true);
   }
   function read(force=false) {
-    const {saw,player,trees}=state();
+    const {saw,player,trees,grasp}=state();
+    const surveying=yard && phase==='survey';
+    const hasStandingTarget=!surveying || (focus && !focus.body && !tree.done);
     const fallen=phase==='work' && Boolean(station.body);
     const lengthTarget=fallen && (station.kind==='log' || station.kind==='branch' && station.axis.stem!==undefined);
     const stamp=lengthTarget ? [key(),station.log?.version,station.part?.from,station.part?.to,
@@ -839,7 +943,10 @@ export function engineeringBench({game,camera,canvas,scene,reset,obstacles,resum
     const reach=Math.max(.1,envelope.height-(tree.voxels.cutHigh>=0 ? (tree.voxels.middle+.5)*.01 : station?.kind==='branch'?0:point?.y??0));
     forecast={dir:direction,reach,half:Math.atan2(envelope.spread,reach)};
     if(phase!=='done')sector.update(tree,forecast);
-    if(fallen) sector.group.visible=false;
+    if(fallen || !hasStandingTarget) {
+      sector.group.visible=false;
+      forecast.dir=V();
+    }
     const standingCut=cutting && station.kind==='trunk' && Boolean(tree.standing & (1<<station.stemIndex));
     if(cutting && !standingCut){
       sector.group.visible=false;
@@ -849,9 +956,10 @@ export function engineeringBench({game,camera,canvas,scene,reset,obstacles,resum
     const compact=cutting || (mobile && phase==='survey');
     paintDrawing(compact?mobile.plan:plan,g=>drawPlan(g,tree,envelope,forecast,player,obstacles,trees,compact),compact);
     const section=phase==='work'&&saw;
-    $('value-a').textContent=Math.round(tree.mass)+' кг';
+    const mass=surveying ? grasp?.mass ?? focus?.mass : tree.mass;
+    $('value-a').textContent=mass==null?'—':Math.round(mass)+' кг';
     if(phase==='survey')walk?.refresh();
-    const strength=fallen ? null : remainingStrength(tree), strengthValue=$('strength');
+    const strength=fallen || !hasStandingTarget ? null : remainingStrength(tree), strengthValue=$('strength');
     strengthValue.hidden=strength===null || phase==='done';
     if(!strengthValue.hidden) {
       $('value-b').textContent=decimal(strength.percent)+'%';
@@ -872,47 +980,22 @@ export function engineeringBench({game,camera,canvas,scene,reset,obstacles,resum
     }
   }
   function tick(dt) {
-    if(phase==='survey' && state().round!==tree) {
-      tree=state().round; bodyMask=null; leftAt=null; leftKey=null;
+    if(phase==='survey') walk?.tick(dt);
+    if(yard && phase==='survey' && $('cleanup-choice').hidden) survey();
+    const selected=focus?.tree ?? state().round;
+    if(phase==='survey' && selected!==tree) {
+      tree=selected; bodyMask=null;
       shadow.update(tree); read(true);
     }
-    if(phase==='work' && station.body) shadow.hide(); else shadow.update(tree);
+    if(phase==='work' ? station.body : yard && (!focus || focus.body || tree.done)) shadow.hide(); else shadow.update(tree);
     const {player}=state();
     if(resumedAtTree) {leftAt=player.pos.clone();leftKey=null;resumedAtTree=false;}
-    if(phase==='survey') walk?.tick(dt);
-    if(phase==='survey' && state().held!==2 && !tree.done && !leftAt && Math.hypot(player.pos.x-tree.base.x,player.pos.z-tree.base.z)<1.76) approach();
-    if(phase==='survey' && state().held!==2 && $('cleanup-choice').hidden) {
-      if(leftAt && !tree.done && player.pos.distanceTo(leftAt)>1.8) leftAt=null;
-      approachIn-=dt;
-      if(approachIn<=0) {
-        approachIn=.25;
-        const nearStump=Math.hypot(player.pos.x-tree.base.x,player.pos.z-tree.base.z)<1.76;
-        const nearBody=tree.world.bodies.some(body=>(body.playerWood??[]).some(c=>{
-          const world=p=>tree.root.localToWorld(p.clone().applyQuaternion(body.quaternion).add(body.position));
-          const a=world(c.a), b=world(c.b), dx=b.x-a.x, dz=b.z-a.z;
-          const length=dx*dx+dz*dz;
-          const t=length ? THREE.MathUtils.clamp(((player.pos.x-a.x)*dx+(player.pos.z-a.z)*dz)/length,0,1) : 0;
-          return Math.hypot(player.pos.x-a.x-t*dx,player.pos.z-a.z-t*dz)<1.76+c.r
-            && Math.max(a.y,b.y)+c.r>=player.pos.y && Math.min(a.y,b.y)-c.r<=player.pos.y+player.eye;
-        }));
-        if(tree.done && leftAt) {
-          if(!nearStump && !nearBody) leftAt=null;
-          // После возврата или пропила подход разрешён при движении к древесине; после «Отойти» нужен выход из её области.
-          else if(!leftKey && player.pos.distanceTo(leftAt)>.2) {
-            const available=nodes();
-            const distance=pos=>available.reduce((best,node)=>
-              Math.min(best,Math.hypot(node.point.world.x-pos.x,node.point.world.z-pos.z)),Infinity);
-            if(distance(player.pos)<1.76 && distance(player.pos)+.05<distance(leftAt)) leftAt=null;
-          }
-        }
-        if(!leftAt && (nearStump || nearBody)) approach();
-      }
-    }
+    if(phase==='survey' && $('cleanup-choice').hidden)walkUp(player.pos,dt);
     if(phase==='work'&&!state().saw) {
       arrows.hide();stop();
       leftAt=player.pos.clone();leftKey=null;
       phase='survey';orbit=point=null;bodyMask=null;
-      status('Осмотр дерева','Подойди к дереву или нажми «Подойти к стволу»');
+      status('Осмотр дерева','Коснись ствола или подойди к нему');
       $('message').textContent='Участок отделился.';sync();read(true);return;
     }
     if(phase==='work') {
