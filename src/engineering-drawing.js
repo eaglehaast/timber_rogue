@@ -1,6 +1,7 @@
 import { Vector3 } from 'three';
 import { fallDirection } from './physics.js';
 import { VOXEL } from './trunk.js';
+import { utilitySectionThreatened } from './utility-collision.js';
 
 
 const ink = '#253b42', blue = '#2c6579', red = '#af422c', paper = '#f5efdf';
@@ -104,9 +105,16 @@ export function drawPlan(g, tree, envelope, forecast, player, obstacles, trees, 
     if(compact && obstacle.kind==='house') houses.push(points);
     if(obstacle.kind==='fence') g.setLineDash([5,3]);
     if(obstacle.kind==='utility') {
-      g.strokeStyle=threats.has(obstacle.utility)?'#b72e22':'#73796d';
-      g.lineWidth=threats.has(obstacle.utility)?2:1;
-      if(obstacle.utility==='power') g.setLineDash([2,2]);
+      if(obstacle.utility==='power')g.setLineDash([2,2]);
+      for(let i=1;i<points.length;i++){
+        const threatened=utilitySectionThreatened(threats,obstacle.utility,points[i-1],points[i]);
+        g.strokeStyle=threatened?'#b72e22':'#73796d';
+        g.lineWidth=threatened?2:1;
+        g.beginPath();g.moveTo(...at(...points[i-1]));g.lineTo(...at(...points[i]));g.stroke();
+      }
+      g.setLineDash([]);
+      g.strokeStyle='#526b64';g.lineWidth=1.4;
+      continue;
     }
     g.beginPath();
     points.forEach(([px,pz],i) => g[i ? 'lineTo' : 'moveTo'](...at(px,pz)));

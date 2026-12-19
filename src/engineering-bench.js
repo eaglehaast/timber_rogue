@@ -996,8 +996,13 @@ export function engineeringBench({game,camera,canvas,scene,reset,obstacles,resum
     if(compact)mobile.forkLegend(forecast);
     const threats=utilityThreats(forecast,tree.base,envelope.height,utilityObstacles);
     const warning=$('utility-warning');
-    warning.hidden=!threats.size;
-    warning.textContent=threats.size?'Угроза: '+[...threats].map(name=>name==='gas'?'газопровод':'электрические провода').join(' и '):'';
+    const threatenedUtilities=new Set([...threats].map(({utility})=>utility));
+    const warningText=['gas','power'].filter(name=>threatenedUtilities.has(name))
+      .map(name=>name==='gas'?'Угроза газопроводу':'Угроза проводам').join(' · ');
+    const warningVisible=Boolean(warningText);
+    if(warning.textContent!==warningText)warning.textContent=warningText;
+    warning.classList.toggle('is-visible',warningVisible);
+    warning.setAttribute('aria-hidden',String(!warningVisible));
     paintDrawing(compact?mobile.plan:plan,g=>drawPlan(g,tree,envelope,forecast,player,obstacles,trees,compact,threats),compact);
     const section=phase==='work'&&saw;
     const mass=surveying ? grasp?.mass ?? focus?.mass : tree.mass;
