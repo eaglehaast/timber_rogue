@@ -227,3 +227,27 @@ body[data-mode="river"] #scene:focus-visible { outline-offset: -3px; }
   #river-controls { inset: 8px; }
   #river-controls > a, .river-options button { padding-inline: 7px; }
 }
+
+/* Акварельная обложка основного двора. Размер поля не зависит от появления управления. */
+#yard-loading {
+  position: fixed; inset: 0; z-index: 100; display: grid; place-items: center;
+  padding: env(safe-area-inset-top) env(safe-area-inset-right) env(safe-area-inset-bottom) env(safe-area-inset-left);
+  background: radial-gradient(ellipse at center, #34453a, #16221f 87%); color: #233e37;
+  container-type: size; touch-action: none;
+}
+.wash-sheet {
+  width: min(100cqw, 56.25cqh); height: 100cqh; background: #fcf2df; isolation: isolate;
+  display: flex; flex-direction: column; align-items: center; justify-content: space-evenly;
+  box-shadow: 0 1em 6em #0c181880; container-type: size;
+}
+.wash-title { width: 91%; height: min(20.7cqw, 11.4cqh); background: url(assets/loading/atlas.svg) center/contain no-repeat; }
+.wash-sheet canvas { width: min(98cqw, 54cqh); aspect-ratio: 3/4; mix-blend-mode: multiply; }
+.wash-caption { width: 87%; font: bold 5.4cqw/1.1 Georgia, serif; letter-spacing: -.025em; overflow-wrap: anywhere; }
+.wash-caption div { display: flex; gap: 2cqw; align-items: center; justify-content: space-between; }
+.wash-caption output { font-size: 6cqw; color: #a3472b; font-variant-numeric: lining-nums tabular-nums; }
+.wash-caption svg { display: block; width: 100%; margin: 3cqw 0 2cqw; overflow: visible; }
+.wash-caption a { display: block; margin-top: 2cqw; color: #a3472b; }
+@media (prefers-reduced-motion: no-preference) {
+  #wash-pointer { animation: loading-pulse .85s ease-in-out infinite alternate; }
+  @keyframes loading-pulse { to { opacity: .42; } }
+}

@@ -1,3 +1,4 @@
+import { yardLoading } from './yard-loading.js';
 import { mode, PHONE } from './device.js';
 import { addBenchArt } from './hud-bench-art.js';
 import { performanceMonitor as perf, showPerformancePanel } from './performance.js';
@@ -17,11 +18,18 @@ if (PHONE && mode !== 'game' && mode !== 'engineering') {
     await loadingProgress('Готовим игру…', 0);
   }
   const performancePanel = mode === 'game' || mode === 'fly' ? showPerformancePanel() : null;
+  const sheet = document.querySelector('#yard-loading');
+  const intro = sheet.hidden ? null : yardLoading(sheet);
   try {
-    const hud = await perf.measureAsync('hud', async () => {
-      const { setupHud } = await import('./hud-layout.js');
-      return setupHud();
-    });
+    intro?.report(1, 'Готовим инструмент');
+    const [hud, three] = await Promise.all([
+      perf.measureAsync('hud', async () => {
+        const { setupHud } = await import('./hud-layout.js');
+        return setupHud();
+      }),
+      intro && import('three'),
+      intro?.illustrate(),
+    ]);
     addBenchArt(hud.base);
     if (mode === 'game') await loadingProgress('Собираем двор…', 1);
     if (mode === 'hud') {
@@ -38,8 +46,12 @@ if (PHONE && mode !== 'game' && mode !== 'engineering') {
       document.title = 'Инженерное пиление · Timber Rogue';
       loading.firstElementChild.textContent = 'Готовим стенд…';
       for (const id of Object.keys(hud.base.elements)) hud.apply(hud.base, id);
+      if (intro) {
+        intro.report(5);
+        intro.track(three.DefaultLoadingManager);
+      }
       const { startEngineeringStand } = await import('./fall-stand.js');
-      await startEngineeringStand();
+      await startEngineeringStand(intro);
     } else if (mode === 'wood') {
       document.title = 'Костёр и поленница · Timber Rogue';
       for (const id of ['back', 'help', 'stick', 'touch-saw']) hud.apply(hud.base, id);
@@ -81,8 +93,11 @@ if (PHONE && mode !== 'game' && mode !== 'engineering') {
       }
     }
     loading.hidden = true;
+    intro?.finish();
   } catch (error) {
     loading.firstElementChild.textContent = 'Не удалось открыть сцену. ' + error.message;
     throw error;
+  } finally {
+    intro?.stop();
   }
 }
