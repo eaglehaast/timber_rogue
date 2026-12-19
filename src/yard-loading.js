@@ -68,7 +68,7 @@ export function yardLoading(sheet) {
     async illustrate() {
       const [art, times] = await Promise.all(['yard', 'wash'].map(async name => {
         const img = new Image();
-        img.src = 'assets/loading/' + name + '.webp?v=watercolor-5';
+        img.src = 'assets/loading/' + name + '.webp?v=watercolor-6';
         await img.decode();
         return img;
       }));
