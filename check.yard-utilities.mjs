@@ -15,9 +15,9 @@ globalThis.document = {
 };
 globalThis.fetch = async file => ({ json: async () => JSON.parse(await readFile(file, 'utf8')) });
 
-const [{ buildMainYardBuildings }, { planHouse, buildHouse }, { buildYardUtilities }, { blocksUtilityPlayer, utilityThreats }, { planFall }] = await Promise.all([
+const [{ buildMainYardBuildings }, { planHouse, buildHouse }, { buildYardUtilities }, { blocksUtilityPlayer, utilityThreats, utilitySectionThreatened }, { planFall }, { BODY_RADIUS }] = await Promise.all([
   import('./src/main-yard-buildings.js'), import('./src/house.js'), import('./src/yard-utilities.js'),
-  import('./src/utility-collision.js'), import('./src/art-fall.js'),
+  import('./src/utility-collision.js'), import('./src/art-fall.js'), import('./src/campfire.js'),
 ]);
 
 async function mapleSegments(plot) {
@@ -67,11 +67,11 @@ for (const [seed, kind] of variants) {
   const gasPost = layout.playerObstacles.find(obstacle => obstacle.utility === 'gas' && obstacle.box.min.y < 1.8
     && obstacle.box.max.y > 0);
   assert.ok(gasPost, `${kind}: низкая газовая стойка блокирует ходьбу`);
-  assert.ok(blocksUtilityPlayer(layout.playerObstacles, gasPost.center.x, gasPost.center.z));
+  assert.ok(blocksUtilityPlayer(layout.playerObstacles, gasPost.center.x, gasPost.center.z, BODY_RADIUS));
   const highWire = layout.fallObstacles.find(obstacle => obstacle.utility === 'power' && !obstacle.blocksPlayer
     && obstacle.box.min.y > 1.8);
   assert.ok(highWire, `${kind}: найдена высоко расположенная электролиния`);
-  assert.equal(blocksUtilityPlayer(layout.playerObstacles, highWire.center.x, highWire.center.z), false,
+  assert.equal(blocksUtilityPlayer([highWire], highWire.center.x, highWire.center.z, BODY_RADIUS), false,
     `${kind}: высокие провода не блокируют игрока`);
 
   if (layout.plans.garagePower) {
@@ -102,7 +102,7 @@ for (const [seed, kind] of variants) {
   assert.ok(gasLine, `${kind}: газопровод учтён на фактической высоте`);
   const origin = gasLine.center.clone().add(new THREE.Vector3(3, 0, 0));
   const forecast = { dir: new THREE.Vector3(-1, 0, 0), reach: 5, half: 0.2 };
-  assert.ok(utilityThreats(forecast, origin, 10, [gasLine]).has('gas'));
+  assert.ok([...utilityThreats(forecast, origin, 10, [gasLine])].some(obstacle => obstacle.utility === 'gas'));
   const elevated = { ...gasLine, box: gasLine.box.clone().translate(new THREE.Vector3(0, 12, 0)),
     center: gasLine.center.clone().add(new THREE.Vector3(0, 12, 0)) };
   assert.equal(utilityThreats(forecast, origin, 10, [elevated]).size, 0,
@@ -114,6 +114,50 @@ for (const [seed, kind] of variants) {
 }
 
 const v = (x, y, z) => new THREE.Vector3(x, y, z);
+const post = { kind: 'utility', utility: 'gas', blocksPlayer: true,
+  box: new THREE.Box3(v(-0.035, 0, -0.035), v(0.035, 1.8, 0.035)) };
+assert.equal(blocksUtilityPlayer([post], 0, 0, BODY_RADIUS), true, 'стойка блокирует центр игрока');
+assert.equal(blocksUtilityPlayer([post], BODY_RADIUS + 0.03, 0, BODY_RADIUS), true, 'радиус тела учитывается рядом со стойкой');
+assert.equal(blocksUtilityPlayer([post], BODY_RADIUS + 0.04, 0, BODY_RADIUS), false, 'можно пройти рядом с границей радиуса');
+assert.equal(blocksUtilityPlayer([post], 0, 0, 0.1, 1.8), true, 'можно задать другой радиус тела');
+let blockedDuringLongStep = false;
+for (let x = -1; x <= 1; x += 0.2) blockedDuringLongStep ||= blocksUtilityPlayer([post], x, 0, BODY_RADIUS);
+assert.equal(blockedDuringLongStep, true, 'длинное перемещение с шагом не более 20 см встречает стойку');
+for (let z = -1; z <= 1; z += 0.2)
+  assert.equal(blocksUtilityPlayer([post], BODY_RADIUS + 0.04, z, BODY_RADIUS), false, 'можно скользить вдоль стойки');
+
+const gasSection = { kind: 'utility', utility: 'gas',
+  box: new THREE.Box3(v(1, 0, -0.08), v(1.5, 3, 0.08)), center: v(1.25, 1.5, 0), radiusXZ: 0.27 };
+const powerSection = { kind: 'utility', utility: 'power',
+  box: new THREE.Box3(v(-0.08, 0, 1), v(0.08, 3, 1.5)), center: v(0, 1.5, 1.25), radiusXZ: 0.27 };
+const tipSection = { kind: 'utility', utility: 'power',
+  box: new THREE.Box3(v(-1.1, 0, -0.08), v(-0.8, 3, 0.08)), center: v(-0.95, 1.5, 0), radiusXZ: 0.22 };
+const safeSection = { kind: 'utility', utility: 'gas',
+  box: new THREE.Box3(v(1.55, 0, -0.08), v(2.05, 3, 0.08)), center: v(1.8, 1.5, 0), radiusXZ: 0.27 };
+const multiSectorThreats = utilityThreats({
+  dir: v(1, 0, 0), reach: 1.3, half: 0.05, other: { dir: v(0, 0, 1), reach: 1.3, half: 0.05 },
+  tips: [v(-1.3, 0, 0)],
+}, v(0, 0, 0), 3, [gasSection, powerSection, tipSection, safeSection]);
+assert.equal(multiSectorThreats.has(gasSection), true, 'первый сектор выделяет только свой участок газа');
+assert.equal(multiSectorThreats.has(powerSection), true, 'второй сектор выделяет свой участок проводов');
+assert.equal(multiSectorThreats.has(tipSection), true, 'отдельная верхушка двойного ствола учитывается как сектор');
+assert.equal(multiSectorThreats.has(safeSection), false, 'соседний участок вне секторов остаётся нейтральным');
+assert.equal(utilitySectionThreatened(multiSectorThreats, 'gas', [1.1, 0], [1.4, 0]), true);
+assert.equal(utilitySectionThreatened(multiSectorThreats, 'gas', [1.65, 0], [1.95, 0]), false);
+assert.equal(utilitySectionThreatened(multiSectorThreats, 'power', [0, 1.1], [0, 1.4]), true);
+assert.equal(utilitySectionThreatened(multiSectorThreats, 'power', [1.1, 0], [1.4, 0]), false,
+  'газопровод и провода сохраняют разные типы');
+
+const gameHtml = await readFile('game.html', 'utf8');
+const engineeringCss = await readFile('engineering.css', 'utf8');
+const engineeringBench = await readFile('src/engineering-bench.js', 'utf8');
+const warningIndex = gameHtml.indexOf('id="eng-utility-warning"');
+assert.ok(gameHtml.indexOf('class="eng-view"') < warningIndex
+  && warningIndex < gameHtml.indexOf('class="eng-sheet"'), 'предупреждение находится в видимой области игрового поля');
+assert.match(gameHtml.slice(warningIndex, warningIndex + 180), /aria-live="polite"/);
+assert.match(engineeringCss, /\.eng-utility-warning\s*\{[^}]*position:\s*absolute;[^}]*pointer-events:\s*none;[^}]*transition:/s);
+assert.match(engineeringCss, /\.eng-utility-warning\.is-visible\s*\{[^}]*opacity:\s*1;[^}]*visibility:\s*visible;/s);
+assert.ok(engineeringBench.includes('Угроза газопроводу') && engineeringBench.includes('Угроза проводам'));
 const target = { kind: 'utility', utility: 'power', box: new THREE.Box3(v(0.9, 2.1, -0.1), v(1.1, 2.5, 0.1)) };
 const chain = [[{ p: v(0, 1.3, 0), r: 0.1 }, { p: v(0, 9, 0), r: 0.1 }]];
 const fall = planFall(v(0, 0, 0), v(1, 0, 0), 0.1, chain, () => 0, () => [target]);

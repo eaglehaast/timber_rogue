@@ -3,7 +3,7 @@ import { mapleKey, mapleRadii, variantsPerRadius } from './maple-library.js';
 import { attachGame } from './main.js';
 import { makeLawn } from './surface.js';
 import { blow, stepWind, wind } from './wind.js';
-import { createWoodyard } from './campfire.js';
+import { BODY_RADIUS, createWoodyard } from './campfire.js';
 import { enterFirstPerson, updateStandView } from './stand-view.js';
 import { engineeringYardPlots } from './engineering-yard.js';
 import { blocksUtilityPlayer } from './utility-collision.js';
@@ -246,7 +246,7 @@ export async function startFallStand({ engineering = false } = {}) {
   const game = await attachGame({ scene, camera, ground: floor, groundNormal: (x, z, out) => out.set(0, 1, 0),
     walkable: (x, z) => yardScene
       ? Math.abs(x) < 19.49 && Math.abs(z) < 11.99 && !(x >= houseBounds.min.x - .35 && x <= houseBounds.max.x + .35 && z >= houseBounds.min.z - .35 && z <= houseBounds.max.z + .35)
-        && !blocksBuildings(buildings.boxes, x, z) && !blocksUtilityPlayer(utilityPlayerObstacles, x, z)
+        && !blocksBuildings(buildings.boxes, x, z) && !blocksUtilityPlayer(utilityPlayerObstacles, x, z, BODY_RADIUS)
       : Math.hypot(x, z) < 25 && !(houseBounds && x >= houseBounds.min.x && x <= houseBounds.max.x && z >= houseBounds.min.z && z <= houseBounds.max.z),
     createWoodyard: engineering ? createWoodyard : undefined,
     woodyardOptions: yardScene ? { origin: new THREE.Vector3(13, 0, 1), yaw: -Math.PI / 2 }

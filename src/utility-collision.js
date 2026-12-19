@@ -22,9 +22,21 @@ export function boxesAlongPath(path, radius, utility, { blocksPlayer = false, st
   return obstacles;
 }
 
-export function blocksUtilityPlayer(obstacles, x, z, playerHeight = 1.8) {
-  return obstacles.some(({ blocksPlayer, box }) => blocksPlayer && box.min.y < playerHeight
-    && box.max.y > 0 && x >= box.min.x && x <= box.max.x && z >= box.min.z && z <= box.max.z);
+export function blocksUtilityPlayer(obstacles, x, z, radius, playerHeight = 1.8) {
+  return obstacles.some(({ blocksPlayer, box }) => {
+    if (!blocksPlayer || box.min.y >= playerHeight || box.max.y <= 0) return false;
+    const nearestX = THREE.MathUtils.clamp(x, box.min.x, box.max.x);
+    const nearestZ = THREE.MathUtils.clamp(z, box.min.z, box.max.z);
+    return (x - nearestX) ** 2 + (z - nearestZ) ** 2 <= radius ** 2;
+  });
+}
+
+export function utilitySectionThreatened(threats, utility, a, b) {
+  const x = (a[0] + b[0]) / 2, z = (a[1] + b[1]) / 2;
+  for (const { utility: threatenedUtility, box } of threats) {
+    if (threatenedUtility === utility && x >= box.min.x && x <= box.max.x && z >= box.min.z && z <= box.max.z) return true;
+  }
+  return false;
 }
 
 export function utilityThreats(forecast, origin, height, obstacles) {
@@ -45,7 +57,7 @@ export function utilityThreats(forecast, origin, height, obstacles) {
       const along = dx * dir.x + dz * dir.z, across = Math.abs(dx * dir.z - dz * dir.x);
       const angle = Math.abs(Math.atan2(across, along));
       return angle <= half + Math.atan2(radius, Math.max(distance, radius));
-    })) threatened.add(obstacle.utility);
+    })) threatened.add(obstacle);
   }
   return threatened;
 }
