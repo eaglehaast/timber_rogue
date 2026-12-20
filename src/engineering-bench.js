@@ -613,7 +613,7 @@ export function engineeringBench({game,camera,canvas,scene,reset,obstacles,resum
     beginAt(target.node);
   }
   function beginAt(node) {
-    resumedAtTree=false;leftAt=leftKey=null;tilt=0;
+    resumedAtTree=false;leftAt=leftKey=null;
     seat(node.station,node.row,node.side);
     stickDirection='enter';
     status(node.station.body?'У древесины':'У ствола','WASD — точка · Q / E — наклон · пробел — пилить');
@@ -959,6 +959,7 @@ export function engineeringBench({game,camera,canvas,scene,reset,obstacles,resum
   document.addEventListener('visibilitychange',()=>{if(document.hidden)cancelInput();});
   function start() {
     clearTargets();
+    if(!mobile) preferredTilt=0;
     arrows.hide();tree=state().round; landedTree=null; phase='survey'; history.clear(); point=orbit=null; standingMask=null;leftAt=null;resumedAtTree=false;
     $('cleanup-choice').hidden=true;
     shadow.update(tree);
