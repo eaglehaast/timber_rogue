@@ -209,6 +209,10 @@ function sameStation(from,to) {
     && (a.kind==='trunk' || a.limb===b.limb && a.axis===b.axis && a.part===b.part);
 }
 
+function isFallenSideBranch(station) {
+  return station.kind==='branch' && Boolean(station.body) && station.axis.stem===undefined;
+}
+
 export function fallenBranchCutSide(limb, axis, s) {
   const {t,n}=pointAt(axis,s);
   const radial=V(0,1,0).transformDirection(limb.group.matrixWorld.clone().invert());
@@ -514,6 +518,7 @@ export function engineeringBench({game,camera,canvas,scene,reset,obstacles,resum
   }
   function sync() {
     const working=phase==='work', saw=state().saw;
+    const fallenSideBranch=working && isFallenSideBranch(station);
     if(phase!=='survey' || !$('cleanup-choice').hidden || state().grasp) clearTargets();
     tree?.forkWindow?.(working && station.kind==='trunk' && tree.standing===3 ? point : null);
     stand.dataset.phase=phase;
@@ -528,7 +533,10 @@ export function engineeringBench({game,camera,canvas,scene,reset,obstacles,resum
       game.setEngineeringControl(working?mobile.control:null);
       if(!working){canvas.classList.remove('at-saw');drag=mobile.control.preview=null;available=[];spots=[];dots.hidden=true;}
     }
-    if(cutting)mobile.tilt(tilt,Boolean(saw?.depth || owner!==null || drag));
+    if(mobile) {
+      mobile.fallenBranchCut(fallenSideBranch);
+      if(cutting)mobile.tilt(tilt,fallenSideBranch || Boolean(saw?.depth || owner!==null || drag));
+    }
     grid.group.visible=working&&!cutting;
     updateCleanupVisibility($('cleanup-all'), game.hasFallenWood);
     $('back').hidden=$('work').hidden=$('adjust').hidden=$('section').hidden=!working;
@@ -541,7 +549,8 @@ export function engineeringBench({game,camera,canvas,scene,reset,obstacles,resum
     $('station').textContent=decimal(point.y*100)+' см'+(station.topOnly?' · сверху':' · '+(side+1)+'/8');
     $('angle').textContent=signed(tilt);
     $('angle-label').textContent=station.kind!=='trunk'?'Поворот в сечении':'Наклон шины';
-    $('minus').disabled=tilt<=-44.99; $('plus').disabled=tilt>=44.99;
+    $('minus').disabled=fallenSideBranch || tilt<=-44.99;
+    $('plus').disabled=fallenSideBranch || tilt>=44.99;
     $('new').disabled=!saw?.depth;
     $('previous').hidden=!(history.get(key())??[]).some(c=>c.saw!==saw);
   }
@@ -558,7 +567,7 @@ export function engineeringBench({game,camera,canvas,scene,reset,obstacles,resum
     if(s.kind==='branch') s.limb.group.updateWorldMatrix(true,false);
     station=s; row=r; side=index; point=contact(tree,s,r,index);
     const saved=useSaved && history.get(key())?.at(-1);
-    tilt=saved?.tilt??(mobile?preferredTilt:tilt);
+    tilt=saved?.saw ? saved.tilt : isFallenSideBranch(s) ? 0 : preferredTilt;
     game.setEngineeringCut({...point,tilt,resume:saved?.saw},tree);
     phase='work';
     if(mobile)available=nodes().map(n=>({...n,id:keyOf(n.station,n.row,n.side,n.point)}));
@@ -674,17 +683,18 @@ export function engineeringBench({game,camera,canvas,scene,reset,obstacles,resum
     if(next) seat(next.station,next.row,next.side);
   }
   function changeTilt(value){
-    if(!cutting || drag || owner!==null || state().saw?.depth)return;
+    if(!cutting || isFallenSideBranch(station) || drag || owner!==null || state().saw?.depth)return;
     preferredTilt=tilt=value;
     game.setEngineeringCut({...point,tilt});
     sync();
   }
   function angle(direction) {
-    if(drag||phase!=='work'||owner!==null)return;
+    if(drag||phase!=='work'||owner!==null||isFallenSideBranch(station))return;
     if(cutting)return changeTilt(THREE.MathUtils.clamp(tilt+45*direction,-45,45));
     const desired=stepAngle(tilt,direction);
     const sign=station.kind==='trunk'?-1:1;
     tilt+=sign*game.tiltEngineeringCut(sign*(desired-tilt));
+    preferredTilt=tilt;
     $('message').textContent=Math.abs(desired-tilt)>.05?'Шину держат стенки пропила. Для другой плоскости начни новый пропил.':'';
     sync(); previousDrawing='';
   }
