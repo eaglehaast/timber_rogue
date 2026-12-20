@@ -950,8 +950,14 @@ export function engineeringBench({game,camera,canvas,scene,reset,obstacles,resum
   function landed() {
     tree=landedTree=state().round; phase='survey'; look=point=orbit=null; standingMask=null;leftAt=null;resumedAtTree=false;
     sector.group.visible=true; shadow.update(tree); arrows.hide();
-    $('cleanup-choice').hidden=!game.hasFallenWood();
-    status('Дерево на земле','Выбери уборку или продолжай самостоятельную разделку.');
+    if(yard) {
+      // В основном дворе панель обязательного выбора не показываем: игрок сразу работает с древесиной.
+      $('cleanup-choice').hidden=true;
+      status('Дерево на земле','');
+    } else {
+      $('cleanup-choice').hidden=!game.hasFallenWood();
+      status('Дерево на земле','Выбери уборку или продолжай самостоятельную разделку.');
+    }
     $('message').textContent=''; sync(); read(true);
   }
   function read(force=false) {
