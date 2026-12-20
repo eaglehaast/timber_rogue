@@ -507,11 +507,13 @@ export function engineeringBench({game,camera,canvas,scene,reset,obstacles,resum
     saved.push({saw,tilt}); history.set(key(),saved);
   }
   function sync() {
-    const working=phase==='work', saw=state().saw;
+    const working=phase==='work', saw=state().saw, falling=yard && phase==='done';
     if(phase!=='survey' || !$('cleanup-choice').hidden || state().grasp) clearTargets();
     tree?.forkWindow?.(working && station.kind==='trunk' && tree.standing===3 ? point : null);
     stand.dataset.phase=phase;
-    walk?.show(phase==='survey');
+    // Во время падения основного двора старый инженерный интерфейс не показываем ни на кадр.
+    view.hidden=falling;
+    walk?.show(phase==='survey' && !falling);
     if(mobile && cutting!==working){
       cutting=working;
       mobile.show(working);
@@ -523,7 +525,7 @@ export function engineeringBench({game,camera,canvas,scene,reset,obstacles,resum
     updateCleanupVisibility($('cleanup-all'), game.hasFallenWood);
     $('back').hidden=$('work').hidden=$('adjust').hidden=$('section').hidden=!working;
     $('survey').hidden=phase!=='survey';
-    $('manual-controls').hidden=phase==='done'||phase==='reset';
+    $('manual-controls').hidden=falling||phase==='done'||phase==='reset';
     $('manual-action').disabled=state().held!==2;
     $('hands').textContent=state().held===2?'Взять пилу':'Выбрать свободные руки';
     $('hands').disabled=Boolean(state().grasp);
