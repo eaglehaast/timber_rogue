@@ -56,6 +56,7 @@ body[data-mode="engineering"].mobile-cut {--head:80px;--bottom:calc(min(38.97436
 .ms-pitch {position:absolute;inset:0;pointer-events:none}
 .ms-pitch input {pointer-events:auto}
 .ms-pitch:has(:disabled) {opacity:.54}
+.ms-track:has(input:disabled) {opacity:.54}
 .ms-angles,.ms-stops {position:absolute;display:flex;font:3.08cqw Arial;pointer-events:none}
 .ms-angles {top:24%;height:68%;width:21.5%;flex-direction:column}
 .ms-stops {left:20.51%;width:48%;top:65.35%;height:32%}

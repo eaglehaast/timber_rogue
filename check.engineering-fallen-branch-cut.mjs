@@ -5,10 +5,12 @@ import * as THREE from 'three';
 class Element extends EventTarget {
   constructor() {
     super();
-    this.style = {}; this.dataset = {}; this.children = []; this.textContent = '';
+    this.style = { setProperty() {} }; this.dataset = {}; this.children = []; this.textContent = '';
     this.classList = { add() {}, remove() {}, toggle() {}, contains: () => false };
     this.clientWidth = 1280; this.clientHeight = 800;
   }
+  get valueAsNumber() { return Number(this.value); }
+  set valueAsNumber(value) { this.value = String(value); }
   get firstElementChild() { return this.children[0] ??= new Element(); }
   append(...children) { this.children.push(...children); }
   replaceChildren(...children) { this.children = children; }
@@ -16,6 +18,8 @@ class Element extends EventTarget {
   setAttribute(key, value) { this[key] = value; }
   removeAttribute(key) { delete this[key]; }
   remove() {}
+  insertAdjacentHTML() {}
+  setPointerCapture() {}
   decode() { return Promise.resolve(); }
   matches() { return false; }
   querySelector() { return this.selected ??= new Element(); }
@@ -65,6 +69,7 @@ globalThis.fetch = async path => new Response(await readFile(new URL(path, impor
 
 const { attachGame } = await import('./src/main.js');
 const { engineeringBench, fallenBranchCutSide, spatialNodes } = await import('./src/engineering-bench.js');
+const { mobileSaw } = await import('./src/mobile-saw.js');
 const { makeAxis } = await import('./src/axis.js');
 const { pointAt } = await import('./src/maple.js');
 
@@ -121,14 +126,53 @@ assert.equal(branch.station.topOnly, true);
 const savedSide = fallenBranchCutSide(branch.station.limb, branch.station.axis, branch.point.s);
 assert.ok(savedSide.distanceTo(branch.point.radial) < 1e-8, 'точка использует автоматически выбранную сторону');
 
+const stemContinuation = spatialNodes(tree, game.engineeringAccessRange()).find(node =>
+  node.station.body === body && node.station.kind === 'branch'
+  && node.station.axis.stem !== undefined);
+assert.ok(stemContinuation, 'внутри лежащего дерева доступно продолжение оси ствола в кроне');
+const control = {
+  feed: 1, bias: 1, pressureTurns: 0,
+  advance: () => 1,
+  pressureTurn(...args) { this.pressureTurns++; return 0.01; },
+  move() {},
+};
+game.setEngineeringControl(control);
+game.setEngineeringCut({ ...stemContinuation.point, tilt: 0 }, tree);
+assert.equal(game.probe().saw.fallenBranchCut, false, 'продолжение ствола внутри кроны не считается боковой ветвью');
+const stemLevelQ = game.probe().saw.q.clone();
+game.clearEngineeringCut();
+game.setEngineeringCut({ ...stemContinuation.point, tilt: 45 }, tree);
+assert.notDeepEqual(game.probe().saw.q, stemLevelQ, 'продолжение ствола сохраняет ручной наклон');
+game.press();
+for (let i = 0; i < 8; i++) game.tick(now += 20, 0.02);
+game.release();
+assert.ok(control.pressureTurns > 0, 'продолжение ствола сохраняет ручной боковой нажим');
+game.clearEngineeringCut();
+
+const pressureBeforeBranch = control.pressureTurns;
 game.setEngineeringCut({ ...branch.point, tilt: 0 }, tree);
+const levelBranchQ = game.probe().saw.q.clone();
+game.clearEngineeringCut();
+for (const tilt of [-45, 45]) {
+  game.setEngineeringCut({ ...branch.point, tilt }, tree);
+  assert.deepEqual(game.probe().saw.q, levelBranchQ, `наклон ${tilt}° не наследуется боковой ветвью`);
+  assert.equal(game.probe().saw.fallenBranchCut, true);
+  game.clearEngineeringCut();
+}
+game.setEngineeringCut({ ...branch.point, tilt: 45 }, tree);
 const saw = game.probe().saw;
 assert.equal(saw.fallenBranchCut, true, 'операция отмечена как разделка ветви лежащего дерева');
+const branchRotation = saw.q.clone();
+const cutNormal = v(0, 0, 1).applyQuaternion(saw.q);
+const branchTangent = pointAt(branch.station.axis, branch.point.s).t;
+assert.ok(Math.abs(cutNormal.dot(branchTangent)) > 0.999, 'ветвь режется поперёк оси');
 game.press();
 for (let i = 0; i < 12; i++) game.tick(now += 20, 0.02);
 game.release();
 const depth = saw.depth, rotation = saw.q.clone();
 assert.ok(depth > 0, 'обычное удержание кнопки начинает пропил');
+assert.equal(control.pressureTurns, pressureBeforeBranch, 'ручной боковой нажим не меняет направление пропила ветви');
+assert.deepEqual(saw.q, branchRotation, 'боковой нажим не поворачивает шину ветви');
 assert.equal(saw.pinched, undefined);
 assert.equal(saw.branchStopped, undefined);
 assert.equal(saw.narrow, undefined);
@@ -148,4 +192,58 @@ for (let i = 0; i < 600 && game.probe().saw; i++) {
 game.release();
 assert.equal(game.probe().saw, null, 'обычное удержание полностью отделяет ветвь');
 assert.equal(falls, 1, 'разделка не запускает повторную валку');
-console.log('Четыре положения ветви, автоматическая сторона, продолжение и полный пропил без зажатия проверены.');
+
+const controls = new Map();
+const node = selector => {
+  if (!controls.has(selector)) controls.set(selector, new Element());
+  return controls.get(selector);
+};
+const mobileStand = new Element();
+mobileStand.querySelector = selector => node(selector);
+const stops = node('.ms-stops'), angles = node('.ms-angles');
+stops.children = angles.children = Array.from({ length: 3 }, () => new Element());
+node('.ms-track input').value = '0';
+node('.ms-pitch input').value = '0';
+node('.ms-speed').value = '2';
+node('.ms-map').querySelector = () => node('.ms-map canvas');
+node('.ms-chain').getContext = () => new Proxy({
+  roundRect() {}, scale() {},
+}, { get: (target, key) => target[key] ?? (() => {}) });
+let tiltChanges = 0;
+const mobile = mobileSaw(mobileStand, {
+  begin: () => true, release() {}, withdraw() {}, changeTilt() { tiltChanges++; },
+});
+const bias = node('.ms-track input'), pitch = node('.ms-pitch input'), speed = node('.ms-speed');
+bias.valueAsNumber = 1;
+bias.oninput();
+mobile.start();
+speed.valueAsNumber = 3;
+speed.oninput();
+mobile.fallenBranchCut(true);
+assert.equal(bias.disabled, true, 'регулятор нажима заблокирован для боковой ветви');
+assert.equal(pitch.disabled, true, 'регулятор наклона заблокирован для боковой ветви');
+assert.notEqual(speed.disabled, true, 'скорость пиления остаётся доступной');
+assert.equal(node('.ms-track').getAttribute('aria-disabled'), 'true');
+assert.equal(node('.ms-pitch').getAttribute('aria-disabled'), 'true');
+assert.equal(mobile.control.bias, 0, 'для ветви задан равномерный нажим');
+assert.equal(mobile.control.feed, 0.8, 'выбранная скорость сохраняется при разделке ветви');
+bias.valueAsNumber = -1;
+bias.oninput();
+pitch.valueAsNumber = -45;
+pitch.oninput();
+assert.equal(mobile.control.bias, 0, 'попытка изменить нажим не действует');
+assert.equal(tiltChanges, 0, 'попытка изменить наклон не действует');
+const trigger = node('.ms-trigger');
+trigger.onpointerdown({
+  button: 0, pointerId: 7, clientX: 10, clientY: 10,
+  preventDefault() {},
+});
+trigger.onpointermove({ pointerId: 7, clientX: 40, clientY: 10 });
+assert.equal(mobile.control.bias, 0, 'боковой жест не меняет нажим ветви');
+mobile.fallenBranchCut(false);
+assert.equal(mobile.control.bias, 1, 'после ветви восстанавливается сохранённый нажим');
+assert.equal(bias.valueAsNumber, 1);
+mobile.stop();
+
+game.setEngineeringControl(null);
+console.log('Наклон и нажим боковой ветви, продолжение ствола, настройки и полный пропил проверены.');
