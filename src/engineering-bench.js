@@ -1053,7 +1053,7 @@ export function engineeringBench({game,camera,canvas,scene,reset,obstacles,resum
     }
     if(cutting) {
       mobile.read(strength,formatTreeTilt(tree.lean?.tilt??0),saw?.pinched?'Шина зажата':
-        saw?.narrow || saw?.branchStopped || (!saw?.kerf && tree.squeeze)?'Щель сжимается':'',lengths,fallen);
+        saw?.narrow || saw?.branchStopped || (!saw?.kerf && tree.squeeze)?'Щель сжимается':'',lengths,fallen,tree);
       return;
     }
     const drawingStamp=section?[key(),tree.voxels.version,saw.kerf?.left,saw.depth,tilt].join('|'):'';
