@@ -142,7 +142,7 @@ const winchControl = document.getElementById('winch-control');
 let scene, camera, ground, groundNormal, walkable, winch;
 let fallObserver = null, fallView = null, restoreFallCamera = false, fallCameraLayers = 0;
 let playing = false, touch = false;
-let resultTimer, awaitingCleanupChoice = false, cleanupSyncAt = 0;
+let resultTimer, cleanupSyncAt = 0;
 let sawPointer = null;
 // Угол обзора по вертикали. Широкий угол у ствола растягивает картинку и укачивает,
 // поэтому по умолчанию он умеренный, а клавиши − и = его меняют.
@@ -257,7 +257,6 @@ const fallen = (tree, i) => !(tree.standing & (1 << i)) || (tree.done && Boolean
 let planting = 0;
 async function regrow(rnd = Math.random, progress, intro) {
   const request = ++planting;
-  awaitingCleanupChoice = false;
   clearTimeout(resultTimer);
   resultEl.hidden = cleanupButton.hidden = true;
   const seeds = plots.map((plot,slot) => plot.seed ?? (mixedPlanting ? Math.floor(slot/mapleRadii.length)%variantsPerRadius : (rnd() * 2 ** 32) >>> 0));
@@ -2061,7 +2060,6 @@ function cleanAllFallenTrees() {
 
 function cleanFallenTree(tree) {
   if (!eligibleFallenTrees().includes(tree)) {
-    awaitingCleanupChoice = false;
     clearTimeout(resultTimer);
     resultEl.hidden = true;
     syncCleanupButton();
@@ -2219,35 +2217,11 @@ function autoCleanFallenTrees(targets) {
   player.pitch = 0;
   enterFirstPerson(enter, look, { x: position.x, z: position.z }, player.yaw, touch, !engineeringEnabled && !touch, false);
   fallStand?.onPlayerResume?.();
-  awaitingCleanupChoice = false;
   resultEl.hidden = true;
   clearTimeout(resultTimer);
   frame(0);
   syncCleanupButton();
   notice(`Убрано поваленных деревьев: ${candidates.length}`);
-}
-
-function offerCleanupChoice(tree) {
-  if (engineeringEnabled || !playing || !eligibleFallenTrees().includes(tree)) return;
-  const choice = document.createElement('div');
-  choice.className = 'cleanup-choice';
-  const label = document.createElement('small');
-  label.textContent = 'Что делать с деревом?';
-  const clean = document.createElement('button');
-  clean.type = 'button';
-  clean.textContent = 'Убрать дерево';
-  clean.addEventListener('click', () => cleanFallenTree(tree));
-  const manual = document.createElement('button');
-  manual.type = 'button';
-  manual.textContent = 'Разделать самостоятельно';
-  manual.addEventListener('click', () => {
-    awaitingCleanupChoice = false;
-    clearTimeout(resultTimer);
-    resultEl.hidden = true;
-  });
-  choice.append(label, clean, manual);
-  resultEl.append(choice);
-  awaitingCleanupChoice = true;
 }
 
 // Нагрузки на ветку limb от касаний тела body — в осях ветки: { axis, s, f, p } — сила f, точка p на её линии
@@ -2361,7 +2335,7 @@ function land(simple = false) {
   if (rest) {
     round.voxels.restand();
     standUp(rest);
-  } else offerCleanupChoice(round);
+  }
   syncCleanupButton();
 }
 
@@ -2371,12 +2345,11 @@ const canSaw = () => !round.top || round.done;
 function showResult(title, notes) {
   say('result', `${title} ${notes.join('. ')}`);
   if (!playing) return;
-  awaitingCleanupChoice = false;
   clearTimeout(resultTimer);
   resultEl.innerHTML = `${title}${notes.map((n) => `<small>${n}</small>`).join('')}<small>R — новые клёны</small>`;
   resultEl.hidden = false;
   // Итог висит недолго и остаётся в журнале: дальше можно кромсать пень, пока не нажмёшь R.
-  resultTimer = setTimeout(() => { if (!awaitingCleanupChoice) resultEl.hidden = true; }, RESULT_SHOWN);
+  resultTimer = setTimeout(() => { resultEl.hidden = true; }, RESULT_SHOWN);
 }
 
 // Ближайшее к игроку дерево по горизонтали.
