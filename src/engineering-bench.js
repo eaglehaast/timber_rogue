@@ -480,7 +480,7 @@ export function engineeringBench({game,camera,canvas,scene,reset,obstacles,resum
   let tree, landedTree, envelope, standingMask, station, row, side, point, tilt=0;
   let phase='survey', orbit=null, owner=null, look=null, clock=0, previousDrawing='', forecast, leftAt=null, leftKey=null;
   let lengthStamp='', lengths=null;
-  let stickDirection='', repeatIn=0, approachIn=0, resumedAtTree=false;
+  let stickDirection='', repeatIn=0, resumedAtTree=false;
   const state=()=>game.probe();
   const yard=buildings && yardTargets((owner,object)=>spatialNodes(owner,game.engineeringAccessRange(),object),buildings,game.reachableWood);
   const marks=yard && yardMarks(scene,stand.querySelector('.eng-view'),canvas);
@@ -618,28 +618,10 @@ export function engineeringBench({game,camera,canvas,scene,reset,obstacles,resum
     const starts=trunks.filter(n=>Math.abs(n.point.y-1.1)===height);
     beginAt(starts.reduce((a,b)=>distanceTo(pos,a)<distanceTo(pos,b)?a:b));
   }
-  function walkUp(pos,dt) {
-    // Поворот камеры и смена инструмента сами по себе не начинают пиление.
-    approachIn-=dt;
-    if(approachIn>0)return;
-    approachIn=.12;
-    const before=lastPosition.clone();
+  function walkUp(pos) {
+    // Пиление начинается только по осознанному действию: нажатию на объект или кнопке.
     lastPosition.copy(pos);
     if(leftAt && pos.distanceTo(leftAt)>1.8)leftAt=null;
-    if(state().held===2 || (yard && !focus) || pos.equals(before))return;
-    const choices=yard ? focus.points ?? [focus.node] : nodes();
-    if(!choices.length)return;
-    const nearest=choices.reduce((a,b)=>distanceTo(pos,a)<distanceTo(pos,b)?a:b);
-    const d=distanceTo(pos,nearest);
-    if(d>=APPROACH_RADIUS) {
-      leftAt=null;
-      return;
-    }
-    if(d>=distanceTo(before,nearest))return;
-    // После «Отойти» требуется выйти из зоны. После пропила достаточно приблизиться.
-    if(leftAt && (leftKey || pos.distanceTo(leftAt)<.2 || d+.05>=distanceTo(leftAt,nearest)))return;
-    if(yard)beginAt(nearest);
-    else approach(choices);
   }
   function leave(message='') {
     if(phase!=='work') return;
@@ -1039,7 +1021,7 @@ export function engineeringBench({game,camera,canvas,scene,reset,obstacles,resum
     if(phase==='work' ? station.body : yard && (!focus || focus.body || tree.done)) shadow.hide(); else shadow.update(tree);
     const {player}=state();
     if(resumedAtTree) {leftAt=player.pos.clone();leftKey=null;resumedAtTree=false;}
-    if(phase==='survey' && $('cleanup-choice').hidden)walkUp(player.pos,dt);
+    if(phase==='survey' && $('cleanup-choice').hidden)walkUp(player.pos);
     if(phase==='work'&&!state().saw) {
       arrows.hide();stop();
       leftAt=player.pos.clone();leftKey=null;
