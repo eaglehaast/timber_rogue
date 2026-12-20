@@ -103,11 +103,12 @@ export function mobileSaw(stand, {begin, release, withdraw, changeTilt}) {
   const el = selector => stand.querySelector('.ms-'+selector);
   const map=el('map'), legend=el('map-key b'), trigger=el('trigger'), gauge=el('speed'), slider=el('track input');
   const pitch=el('pitch input');
-  pitch.oninput=()=>changeTilt(pitch.valueAsNumber);
   const display=sawDisplay(stand);
   let pointer=null, startY, startX, lastY, lateral=false, level, active=false;
   let preferred=recall('saw-speed',[2,1,3]);
+  let preferredBias=0, restrictedCut=false, tiltLocked=false;
   const control={feed:0,speed:0,bias:0,pressureTurn,advance:dt=>advanceFeed(control,dt),move:display.move};
+  pitch.oninput=()=>{if(!restrictedCut)changeTilt(pitch.valueAsNumber);};
   function select(value){
     // Ноль приостанавливает текущий рез, сохраняя рабочую ступень.
     if(value && value!==preferred){
@@ -130,12 +131,27 @@ export function mobileSaw(stand, {begin, release, withdraw, changeTilt}) {
     if(pointer!==null)startY=lastY+positions[level];
   };
   select(preferred);
-  function bias() {
-    control.bias=slider.valueAsNumber;
+  function drawBias() {
     el('track').style.setProperty('--side-input',control.bias);
     const labels=el('stops').children;
     for(let i=0;i<3;i++) labels[i].classList.toggle('selected',i===control.bias+1);
     slider.setAttribute('aria-valuetext',labels[control.bias+1].textContent);
+  }
+  function bias() {
+    if(restrictedCut)return;
+    control.bias=slider.valueAsNumber;
+    preferredBias=control.bias;
+    drawBias();
+  }
+  function fallenBranchCut(active) {
+    restrictedCut=active;
+    slider.disabled=active;
+    pitch.disabled=active || tiltLocked;
+    el('track').setAttribute('aria-disabled',String(active));
+    el('pitch').setAttribute('aria-disabled',String(active));
+    control.bias=active ? 0 : preferredBias;
+    slider.valueAsNumber=control.bias;
+    drawBias();
   }
   slider.oninput=bias;
   bias();
@@ -158,7 +174,7 @@ export function mobileSaw(stand, {begin, release, withdraw, changeTilt}) {
     lastY=e.clientY;
     const dx=e.clientX-startX,dy=startY-lastY;
     if(Math.abs(dx)>=20)lateral=true;
-    if(lateral){
+    if(lateral && !restrictedCut){
       const side=Math.abs(dx)<10?0:Math.abs(dx)>=20?Math.sign(dx):control.bias;
       if(side!==control.bias){slider.valueAsNumber=side;bias()}
       if(!side)lateral=false;
@@ -180,16 +196,18 @@ export function mobileSaw(stand, {begin, release, withdraw, changeTilt}) {
       stand.classList.toggle('ms-open',open);
       document.body.classList.toggle('mobile-cut',open);
       map.setAttribute('aria-expanded','false');
-      if(!open){slider.value='0';bias();select(preferred);}
+      if(!open){fallenBranchCut(false);select(preferred);}
     },
     tilt(value,locked){
+      tiltLocked=locked;
       pitch.value=String(value);
-      pitch.disabled=locked;
+      pitch.disabled=locked || restrictedCut;
       pitch.setAttribute('aria-valuetext',value===0?'Горизонтально':value>0?'Сверху вниз':'Снизу вверх');
       const angles=el('angles').children;
       for(let i=0;i<3;i++) angles[i].classList.toggle('selected',value===45-45*i);
       el('track').dataset.tilt=value;
     },
+    fallenBranchCut,
     read(strength,angle,warning,lengths,fallen){
       el('strength').hidden=fallen;
       el('map').hidden=fallen;

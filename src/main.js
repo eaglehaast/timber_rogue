@@ -2507,7 +2507,7 @@ function update(dt) {
     // Нажим изменяет направление внутри прежней плоскости. Один проход bite
     // обрабатывает и поворот, и подачу, включая первое критическое сечение.
     const orientation = engineeringControl ? Math.sign(inWorld(cut).side.dot(right)) : 0;
-    if (engineeringControl && step && (engineeringControl.bias || cut.pressureAngle)) {
+    if (!cut.fallenBranchCut && engineeringControl && step && (engineeringControl.bias || cut.pressureAngle)) {
       const current = cut.pressureAngle ?? 0;
       const side = engineeringControl.bias * orientation;
       const delta = engineeringControl.pressureTurn(current, side, step, barL(), VOXEL);
@@ -2531,7 +2531,7 @@ function update(dt) {
     // его щепок на время прохода ряда, не откладывая расчёт прочности.
     const chipTime = engineeringControl ? (kerf?.cell ?? VOXEL) / rate : 0;
     const critical = bite(-step - VOXEL, step, oldDepth, chipTime);
-    engineeringControl?.move(dt, feed, orientation * (cut.pressureAngle ?? 0), step);
+    engineeringControl?.move(dt, feed, cut.fallenBranchCut ? 0 : orientation * (cut.pressureAngle ?? 0), step);
     if (critical?.slide) startSlide(critical.slide);
     else if (critical) startFall(critical.lean, critical.hinge);
     else if (cut.log) {
@@ -3343,8 +3343,9 @@ export async function attachGame({ scene: yard, camera: eyes, ground: floor, gro
       const along = target.radial.clone().negate();
       const side = along.clone().cross(kerf.normal);
       const q = new THREE.Quaternion().setFromRotationMatrix(new THREE.Matrix4().makeBasis(side, along, kerf.normal));
-      q.multiply(new THREE.Quaternion().setFromAxisAngle(TURN, THREE.MathUtils.degToRad(tilt)));
-      const fallenBranchCut = tree.world.bodies.some(body => body.limb === limb || body.limbs?.includes(limb));
+      const fallenBranchCut = axis.stem === undefined
+        && tree.world.bodies.some(body => body.limb === limb || body.limbs?.includes(limb));
+      if (!fallenBranchCut) q.multiply(new THREE.Quaternion().setFromAxisAngle(TURN, THREE.MathUtils.degToRad(tilt)));
       const fresh = { tree, limb, kerf, origin: contact.clone(), edge: contact.clone(), q, depth: 0, under: false, fallenBranchCut };
       saw = target.resume ?? fresh;
       saw.fallenBranchCut = fallenBranchCut;
