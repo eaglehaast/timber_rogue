@@ -619,6 +619,9 @@ export function engineeringBench({game,camera,canvas,scene,reset,obstacles,resum
     beginAt(starts.reduce((a,b)=>distanceTo(pos,a)<distanceTo(pos,b)?a:b));
   }
   function walkUp(pos,dt) {
+    // В основном дворе пиление начинается только по осознанному действию:
+    // нажатию на доступный объект или соответствующую кнопку.
+    if(yard)return;
     // Поворот камеры и смена инструмента сами по себе не начинают пиление.
     approachIn-=dt;
     if(approachIn>0)return;
@@ -626,8 +629,8 @@ export function engineeringBench({game,camera,canvas,scene,reset,obstacles,resum
     const before=lastPosition.clone();
     lastPosition.copy(pos);
     if(leftAt && pos.distanceTo(leftAt)>1.8)leftAt=null;
-    if(state().held===2 || (yard && !focus) || pos.equals(before))return;
-    const choices=yard ? focus.points ?? [focus.node] : nodes();
+    if(state().held===2 || pos.equals(before))return;
+    const choices=nodes();
     if(!choices.length)return;
     const nearest=choices.reduce((a,b)=>distanceTo(pos,a)<distanceTo(pos,b)?a:b);
     const d=distanceTo(pos,nearest);
@@ -638,8 +641,7 @@ export function engineeringBench({game,camera,canvas,scene,reset,obstacles,resum
     if(d>=distanceTo(before,nearest))return;
     // После «Отойти» требуется выйти из зоны. После пропила достаточно приблизиться.
     if(leftAt && (leftKey || pos.distanceTo(leftAt)<.2 || d+.05>=distanceTo(leftAt,nearest)))return;
-    if(yard)beginAt(nearest);
-    else approach(choices);
+    approach(choices);
   }
   function leave(message='') {
     if(phase!=='work') return;
