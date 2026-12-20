@@ -55,33 +55,56 @@ export function voxelSupports(tree, low, high, size) {
   return result;
 }
 
-// Контакт двух древесных капсул: опора находится ниже и препятствует движению.
-export function bearingContact(falling, support, motion) {
+function exposedVoxelFace(support, normal) {
+  const { i, j, k } = support.voxel, v = support.tree.voxels;
+  const axes = [
+    { value: Math.abs(normal.x), coordinate: 'x', step: Math.sign(normal.x) },
+    { value: Math.abs(normal.y), coordinate: 'y', step: Math.sign(normal.y) },
+    { value: Math.abs(normal.z), coordinate: 'z', step: Math.sign(normal.z) },
+  ].sort((a, b) => b.value - a.value);
+  for (const { coordinate, step } of axes) {
+    if (!step) continue;
+    const neighbor = { x: i, y: j, z: k };
+    neighbor[coordinate] += step;
+    if (neighbor.x >= 0 && neighbor.x < v.n && neighbor.y >= 0 && neighbor.y < v.ny
+      && neighbor.z >= 0 && neighbor.z < v.m && v.at(neighbor.x, neighbor.y, neighbor.z)) return false;
+    return true;
+  }
+  return false;
+}
+
+export function collisionContact(falling, support, motion) {
   const onFalling = new THREE.Vector3(), onSupport = new THREE.Vector3();
   const distance2 = support.box ? closestBox(falling.a, falling.b, support.box, onFalling, onSupport)
     : closest(falling.a, falling.b, support.a, support.b, onFalling, onSupport);
   const reach = falling.r + (support.box ? 0 : support.r);
   if (distance2 > reach * reach) return null;
-  if (distance2 === 0) return null;
-  const normal = onFalling.clone().sub(onSupport).normalize();
-  if (normal.y <= 0 || normal.dot(motion) >= 0) return null;
-  if (support.voxel) {
-    const { i, j, k } = support.voxel, v = support.tree.voxels;
-    if (j + 1 < v.ny && v.at(i, j + 1, k)) return null;
-  }
-  const along = support.box ? null : support.b.clone().sub(support.a);
-  const length2 = along?.lengthSq();
-  const fraction = length2 ? THREE.MathUtils.clamp(onSupport.clone().sub(support.a).dot(along) / length2, 0, 1) : 0;
+  const normal = distance2
+    ? onFalling.clone().sub(onSupport).normalize()
+    : motion.lengthSq() ? motion.clone().negate().normalize() : null;
+  if (!normal || (support.voxel && !exposedVoxelFace(support, normal))) return null;
+  const movingAxis = falling.b.clone().sub(falling.a);
+  const movingLength2 = movingAxis.lengthSq();
+  const movingFraction = movingLength2
+    ? THREE.MathUtils.clamp(onFalling.clone().sub(falling.a).dot(movingAxis) / movingLength2, 0, 1) : 0;
+  const supportAxis = support.box ? null : support.b.clone().sub(support.a);
+  const supportLength2 = supportAxis?.lengthSq();
+  const supportFraction = supportLength2
+    ? THREE.MathUtils.clamp(onSupport.clone().sub(support.a).dot(supportAxis) / supportLength2, 0, 1) : 0;
   return {
     point: onSupport.addScaledVector(normal, support.box ? 0 : support.r),
+    movingPoint: onFalling.addScaledVector(normal, -falling.r),
     normal,
-    s: support.box ? onSupport.y - support.tree.base.y : THREE.MathUtils.lerp(support.from, support.to, fraction),
+    s: support.box ? support.tree ? onSupport.y - support.tree.base.y : null
+      : THREE.MathUtils.lerp(support.from, support.to, supportFraction),
+    movingS: Number.isFinite(falling.from) && Number.isFinite(falling.to)
+      ? THREE.MathUtils.lerp(falling.from, falling.to, movingFraction) : null,
   };
 }
 
-// Капсулы движущейся древесины заданы относительно начала траектории; опоры — в мировых координатах.
+// Движущиеся капсулы задаются относительно начала траектории; опоры — в мировых координатах.
 // pose(angle, position, rotation) задаёт ту же траекторию, что и видимое падение.
-export function bearingSearch(supports) {
+export function collisionSearch(supports) {
   const trunks = supports.filter(support => support.voxelQuery);
   supports = supports.filter(support => !support.voxelQuery);
   const cellSize = 0.5;
@@ -93,19 +116,20 @@ export function bearingSearch(supports) {
         for (let z = Math.floor(low.z / cellSize); z <= Math.floor(high.z / cellSize); z++) fn(key(x, y, z));
   };
   for (const support of supports) {
-    const low = support.a.clone().min(support.b).addScalar(-support.r);
-    const high = support.a.clone().max(support.b).addScalar(support.r);
+    const low = support.box ? support.box.min : support.a.clone().min(support.b).addScalar(-support.r);
+    const high = support.box ? support.box.max : support.a.clone().max(support.b).addScalar(support.r);
     visit(low, high, (cell) => {
       if (!cells.has(cell)) cells.set(cell, []);
       cells.get(cell).push(support);
     });
   }
-  return function sweep(pose, moving, from, to) {
+  return function sweep(pose, moving, from, to, ignore = () => false) {
     if (!moving.length || (!supports.length && !trunks.length) || to <= from) return null;
     const position = new THREE.Vector3(), rotation = new THREE.Quaternion();
     const transform = (angle, capsule) => {
       pose(angle, position, rotation);
       return {
+        ...capsule,
         a: capsule.a.clone().applyQuaternion(rotation).add(position),
         b: capsule.b.clone().applyQuaternion(rotation).add(position),
         r: capsule.r,
@@ -128,6 +152,7 @@ export function bearingSearch(supports) {
       visit(low, high, cell => { for (const candidate of cells.get(cell) ?? []) candidates.add(candidate); });
       for (const trunk of trunks) for (const candidate of voxelSupports(trunk.tree, low, high, trunk.voxelSize)) candidates.add(candidate);
       for (const support of candidates) {
+        if (ignore(moving[i], support)) continue;
         const boundsLow = support.box ? support.box.min : support.a.clone().min(support.b).addScalar(-support.r);
         const boundsHigh = support.box ? support.box.max : support.a.clone().max(support.b).addScalar(support.r);
         if (low.x > boundsHigh.x || high.x < boundsLow.x ||
@@ -143,7 +168,7 @@ export function bearingSearch(supports) {
           const length2 = axis.lengthSq();
           const k = length2 ? THREE.MathUtils.clamp(c1.clone().sub(before.a).dot(axis) / length2, 0, 1) : 0;
           const motion = after.a.clone().sub(before.a).lerp(after.b.clone().sub(before.b), k);
-          const hit = bearingContact(before, support, motion);
+          const hit = collisionContact(before, support, motion);
           if (hit) hits.push({ ...hit, angle: lo, moving: moving[i], support });
           continue;
         }
@@ -168,7 +193,7 @@ export function bearingSearch(supports) {
         const length2 = fraction.lengthSq();
         const k = length2 ? THREE.MathUtils.clamp(c1.clone().sub(onEntry.a).dot(fraction) / length2, 0, 1) : 0;
         const motion = after.a.clone().sub(before.a).lerp(after.b.clone().sub(before.b), k);
-        const hit = bearingContact(onEntry, support, motion);
+        const hit = collisionContact(onEntry, support, motion);
         if (hit) hits.push({ ...hit, angle: lo, moving: moving[i], support });
       }
     }
@@ -179,6 +204,6 @@ export function bearingSearch(supports) {
   };
 }
 
-export function sweepBearing(pose, moving, supports, from, to) {
-  return bearingSearch(supports)(pose, moving, from, to);
+export function sweepCollision(pose, moving, supports, from, to, ignore) {
+  return collisionSearch(supports)(pose, moving, from, to, ignore);
 }

@@ -16,33 +16,20 @@ observer.update(2000);
 assert.equal(observer.tree, a);
 assert.deepEqual(events, [['begin', a]]);
 
-observer.hold(a);
-assert.equal(observer.active, false);
-observer.update(100000);
-assert.deepEqual(events, [['begin', a], ['end']]);
-observer.resume(a);
-assert.equal(observer.tree, a);
 observer.start(b);
-observer.land(a, 200000);
-observer.update(200999);
+observer.land(a, 2000);
+observer.update(2999);
 assert.equal(observer.active, true);
-observer.update(201000);
+observer.update(3000);
 assert.equal(observer.tree, b);
-assert.deepEqual(events, [['begin', a], ['end'], ['begin', a], ['begin', b]]);
-
-observer.resume(a);
-assert.equal(observer.tree, b);
-observer.clear();
+assert.deepEqual(events, [['begin', a], ['begin', b]]);
+observer.land(b, 3000);
+observer.update(4000);
 assert.equal(observer.active, false);
 assert.deepEqual(events.at(-1), ['end']);
 observer.start(a);
-observer.hold(a);
-observer.start(b);
-observer.resume(a);
-assert.equal(observer.tree, a, 'возобновившееся дерево не теряется при падении опоры');
-observer.land(b, 300000);
-assert.equal(observer.tree, a);
 observer.clear();
+assert.equal(observer.active, false);
 assert.equal(playerSquashed('game', true, 1, 10, 0), false);
 assert.equal(playerSquashed('fall', true, 1, 10, 0), true);
 assert.equal(playerSquashed('fall', true, 1, 10, 2), false);
@@ -94,4 +81,4 @@ for (const aspect of [800 / 460, 460 / 800]) {
     }
   }
 }
-console.log('Камера падения: начало, зависание, продолжение и возвращение проверены');
+console.log('Камера падения: начало, очередь и возвращение проверены');

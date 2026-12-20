@@ -4,12 +4,12 @@ export function playerSquashed(screenMode, playing, along, length, side) {
 
 export function createFallObserver({ begin, end }) {
   let current = null, deadline = null;
-  const pending = new Set(), held = new Set();
+  const pending = new Set();
   return {
     get active() { return current !== null; },
     get tree() { return current; },
     start(tree) {
-      if (current === tree || pending.has(tree) || held.has(tree)) return;
+      if (current === tree || pending.has(tree)) return;
       if (current) {
         pending.add(tree);
         return;
@@ -18,29 +18,7 @@ export function createFallObserver({ begin, end }) {
       deadline = null;
       begin(tree, false);
     },
-    hold(tree) {
-      if (current !== tree) {
-        pending.delete(tree);
-        held.add(tree);
-        return;
-      }
-      held.add(tree);
-      current = null;
-      deadline = null;
-      end();
-    },
-    resume(tree) {
-      if (!pending.delete(tree) && !held.delete(tree)) return;
-      held.delete(tree);
-      if (current === tree) return;
-      const switching = current !== null;
-      if (current) pending.add(current);
-      current = tree;
-      deadline = null;
-      begin(tree, switching);
-    },
     land(tree, now) {
-      held.delete(tree);
       if (current !== tree) {
         pending.delete(tree);
         return;
@@ -63,7 +41,6 @@ export function createFallObserver({ begin, end }) {
     },
     clear() {
       pending.clear();
-      held.clear();
       if (current) end();
       current = null;
       deadline = null;

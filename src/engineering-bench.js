@@ -954,13 +954,6 @@ export function engineeringBench({game,camera,canvas,scene,reset,obstacles,resum
     status('Дерево на земле','Выбери уборку или продолжай самостоятельную разделку.');
     $('message').textContent=''; sync(); read(true);
   }
-  function held() {
-    tree=state().round; phase='survey'; look=point=orbit=null; standingMask=null;leftAt=null;resumedAtTree=false;
-    sector.group.visible=true; shadow.update(tree); arrows.hide();
-    $('cleanup-choice').hidden=true;
-    status('Клён завис','Можно подойти к опоре.');
-    $('message').textContent=''; sync(); read(true);
-  }
   function read(force=false) {
     const {saw,player,trees,grasp}=state();
     const surveying=yard && phase==='survey';
@@ -1085,5 +1078,5 @@ export function engineeringBench({game,camera,canvas,scene,reset,obstacles,resum
     arrows.update(tree,saw,samples,show&&!drag,dt);
     clock+=dt;if(clock>=.1) {clock=0;read();updateCleanupVisibility($('cleanup-all'), game.hasFallenWood);}
   }
-  return {start,finish,landed,held,tick};
+  return {start,finish,landed,tick};
 }
