@@ -2,7 +2,6 @@ import { recall, keep } from './preferences.js';
 import { makeCutGuide } from './cut-guide.js';
 import { trunkSurfacePoint } from './engineering-geometry.js';
 import { findResumableCut } from './cut-resume.js';
-import { makeHeldSaw } from './held-saw.js';
 import { showAction } from './hud-layout.js';
 import * as THREE from 'three';
 import { TrunkVoxels, PlainTrunk, VOXEL, trackMeasure, dressWood } from './trunk.js';
@@ -122,7 +121,19 @@ const logEl = document.getElementById('log');
 const gapEl = document.getElementById('gap');
 const kitEl = document.getElementById('kit');
 const heldSawEl = document.getElementById('held-saw');
-const heldSawMotion = await makeHeldSaw(heldSawEl);
+let heldSawMotion;
+if (screenMode === 'engineering') {
+  // На ходу газ недоступен. У реза руки сменяет трёхмерная пила.
+  const sawImage = new Image();
+  sawImage.alt = '';
+  sawImage.style.objectFit = 'fill';
+  sawImage.src = 'assets/hud/yard-saw.webp';
+  await sawImage.decode();
+  heldSawEl.replaceChildren(sawImage);
+} else {
+  const { makeHeldSaw } = await import('./held-saw.js');
+  heldSawMotion = await makeHeldSaw(heldSawEl);
+}
 const stickEl = document.getElementById('stick');
 const stick = bindStick(stickEl);
 const touchSaw = document.getElementById('touch-saw');
@@ -915,7 +926,7 @@ function arm(i) {
   }
   held = i;
   const { bar, pack } = kit[i];
-  if (bar) heldSawMotion.setLength(Math.round(bar * 100));
+  if (bar) heldSawMotion?.setLength(Math.round(bar * 100));
   if ((bar || kit[i].ladder || kit[i].winch) && grasp) letGo();
   if (bar) dressSaw(sawModel, pack, bar);
   showKit();
@@ -2562,9 +2573,9 @@ function update(dt) {
 function updateSawVisibility(target = saw) {
   sawModel.visible = playing && !fly && Boolean(target) && Boolean(kit[held].bar);
   const hidden = !playing || Boolean(fly || target) || !kit[held].bar;
-  if (hidden && !heldSawEl.hidden) heldSawMotion.stop();
+  if (hidden && !heldSawEl.hidden) heldSawMotion?.stop();
   heldSawEl.hidden = hidden;
-  if (!hidden) heldSawMotion.setThrottle(trigger);
+  if (!hidden) heldSawMotion?.setThrottle(trigger);
 }
 
 // Все деревья продолжают падать, а куски — двигаться, когда игрок переключается в облёт.
@@ -2846,7 +2857,7 @@ addEventListener('keyup', (e) => {
 });
 touchSaw.addEventListener('blur', releaseSaw);
 addEventListener('blur', () => {
-  heldSawMotion.stop();
+  heldSawMotion?.stop();
   keys.clear();
   releaseSaw();
 });
