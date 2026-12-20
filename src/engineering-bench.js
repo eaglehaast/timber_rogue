@@ -1,5 +1,6 @@
 import * as THREE from 'three';
 import { woodAction, yardTargets } from './yard-targets.js';
+import { yardFallView } from './yard-fall-view.js';
 import { yardMarks } from './yard-marks.js';
 import { walkingPanel } from './mobile-walk.js';
 import { mobileSaw } from './mobile-saw.js';
@@ -493,7 +494,7 @@ export function engineeringBench({game,camera,canvas,scene,reset,obstacles,resum
   const state=()=>game.probe();
   const yard=buildings && yardTargets((owner,object)=>spatialNodes(owner,game.engineeringAccessRange(),object),buildings,game.reachableWood);
   const marks=yard && yardMarks(scene,stand.querySelector('.eng-view'),canvas);
-  let focus, lastTool, viewWidth, viewHeight;
+  let fallView, focus, lastTool, viewWidth, viewHeight;
   const lastPosition=V(), lastView=new THREE.Matrix4();
   const walk=mobile && walkingPanel(stand,game,$,()=>interact(focus));
   const keyOf=(s,r,i,p)=>`${tree.slot}/${pointKey(s,r,i,p)}`;
@@ -516,16 +517,16 @@ export function engineeringBench({game,camera,canvas,scene,reset,obstacles,resum
     saved.push({saw,tilt}); history.set(key(),saved);
   }
   function sync() {
-    const working=phase==='work', saw=state().saw, falling=yard && phase==='done';
+    const working=phase==='work', saw=state().saw;
     const fallenSideBranch=working && isFallenSideBranch(station);
     if(phase!=='survey' || !$('cleanup-choice').hidden || state().grasp) clearTargets();
     tree?.forkWindow?.(working && station.kind==='trunk' && tree.standing===3 ? point : null);
     stand.dataset.phase=phase;
-    // Во время падения основного двора старый инженерный интерфейс не показываем ни на кадр:
-    // скрываем весь стенд, а класс на body освобождает место под старыми панелями (engineering.css).
-    document.body.classList.toggle('eng-falling',Boolean(falling));
-    stand.hidden=falling;
-    walk?.show(phase==='survey' && !falling);
+    if(yard) {
+      stand.hidden=Boolean(fallView);
+      document.body.classList.toggle('eng-falling',stand.hidden);
+    }
+    walk?.show(phase==='survey');
     if(mobile && cutting!==working){
       cutting=working;
       mobile.show(working);
@@ -540,7 +541,7 @@ export function engineeringBench({game,camera,canvas,scene,reset,obstacles,resum
     updateCleanupVisibility($('cleanup-all'), game.hasFallenWood);
     $('back').hidden=$('work').hidden=$('adjust').hidden=$('section').hidden=!working;
     $('survey').hidden=phase!=='survey';
-    $('manual-controls').hidden=falling||phase==='done'||phase==='reset';
+    $('manual-controls').hidden=phase==='done'||phase==='reset';
     $('manual-action').disabled=state().held!==2;
     $('hands').textContent=state().held===2?'Взять пилу':'Выбрать свободные руки';
     $('hands').disabled=Boolean(state().grasp);
@@ -612,7 +613,7 @@ export function engineeringBench({game,camera,canvas,scene,reset,obstacles,resum
     beginAt(target.node);
   }
   function beginAt(node) {
-    resumedAtTree=false;leftAt=leftKey=null;tilt=0;
+    resumedAtTree=false;leftAt=leftKey=null;
     seat(node.station,node.row,node.side);
     stickDirection='enter';
     status(node.station.body?'У древесины':'У ствола','WASD — точка · Q / E — наклон · пробел — пилить');
@@ -845,19 +846,24 @@ export function engineeringBench({game,camera,canvas,scene,reset,obstacles,resum
     leave();
   });
   canvas.addEventListener('pointerdown',e=>{
-    if(phase!=='survey'||e.button!==0 || look) return;
-    look={id:e.pointerId,x:e.clientX,y:e.clientY,startX:e.clientX,startY:e.clientY,moved:false};canvas.setPointerCapture(e.pointerId);
+    if((phase!=='survey' && !fallView)||e.button!==0 || look) return;
+    look={id:e.pointerId,x:e.clientX,y:e.clientY,startX:e.clientX,startY:e.clientY,moved:false,fromFall:Boolean(fallView)};
+    canvas.setPointerCapture(e.pointerId);
   });
   canvas.addEventListener('pointermove',e=>{
-    if(phase==='survey'&&look?.id===e.pointerId) {
+    if((phase==='survey'||fallView)&&look?.id===e.pointerId) {
       if(!look.moved && Math.hypot(e.clientX-look.startX,e.clientY-look.startY)<8)return;
       look.moved=true;
-      game.look((e.clientX-look.x)*.005,(e.clientY-look.y)*.004);look.x=e.clientX;look.y=e.clientY;
+      if(fallView) resumeSurvey();
+      const dx=e.clientX-look.x, dy=e.clientY-look.y;
+      if(look.fromFall && e.pointerType==='touch') game.touchWalk(dx*.01,-dy*.01);
+      else game.look(dx*.005,dy*.004);
+      look.x=e.clientX;look.y=e.clientY;
     }
   });
   function finishLook(e) {
     if(look?.id!==e.pointerId)return;
-    const tap=!look.moved && Math.hypot(e.clientX-look.startX,e.clientY-look.startY)<8;
+    const tap=!look.fromFall && !look.moved && Math.hypot(e.clientX-look.startX,e.clientY-look.startY)<8;
     look=null;
     if(!marks || !tap || phase!=='survey' || e.type!=='pointerup' || state().grasp)return;
     const box=canvas.getBoundingClientRect();
@@ -926,6 +932,7 @@ export function engineeringBench({game,camera,canvas,scene,reset,obstacles,resum
     try {await reset();start();} finally {$('reset').disabled=false;}
   };
   addEventListener('keydown',e=>{
+    if(fallView && ['KeyW','KeyA','KeyS','KeyD'].includes(e.code)) resumeSurvey();
     if(yard && phase==='survey' && e.code==='KeyF' && !e.altKey && !e.ctrlKey && !e.metaKey && !e.target.matches('select,input,textarea')) {
       if(!e.repeat)interact(focus);
       e.preventDefault();
@@ -952,6 +959,7 @@ export function engineeringBench({game,camera,canvas,scene,reset,obstacles,resum
   document.addEventListener('visibilitychange',()=>{if(document.hidden)cancelInput();});
   function start() {
     clearTargets();
+    if(!mobile) preferredTilt=0;
     arrows.hide();tree=state().round; landedTree=null; phase='survey'; history.clear(); point=orbit=null; standingMask=null;leftAt=null;resumedAtTree=false;
     $('cleanup-choice').hidden=true;
     shadow.update(tree);
@@ -963,20 +971,29 @@ export function engineeringBench({game,camera,canvas,scene,reset,obstacles,resum
     $('message').textContent=''; sector.group.visible=true;sync();read(true);
   }
   function finish(title) {
+    if(yard) fallView=yardFallView(state(),camera.position);
     phase='done';stop();look=point=orbit=null;sector.group.visible=second.group.visible=false;shadow.hide();arrows.hide();$('cleanup-choice').hidden=true;sync();status(title,'');
+    if(yard) return;
     $('message').textContent='Сбрось стенд, чтобы повторить опыт.';if(forecast) read(true);
   }
   function landed() {
-    tree=landedTree=state().round; phase='survey'; look=point=orbit=null; standingMask=null;leftAt=null;resumedAtTree=false;
-    sector.group.visible=true; shadow.update(tree); arrows.hide();
     if(yard) {
-      // В основном дворе панель обязательного выбора не показываем: игрок сразу работает с древесиной.
-      $('cleanup-choice').hidden=true;
-      status('Дерево на земле','');
-    } else {
-      $('cleanup-choice').hidden=!game.hasFallenWood();
-      status('Дерево на земле','Выбери уборку или продолжай самостоятельную разделку.');
+      // После пропуска игрок уже может пилить другое дерево.
+      if(fallView && fallView.fall===state().round.fall) fallView.land();
+      yard.reset();
+      lastTool=null;
+      return;
     }
+    landedTree=state().round;
+    resumeSurvey();
+  }
+  function resumeSurvey() {
+    fallView=null;
+    tree=state().round; phase='survey'; point=orbit=null; standingMask=null;leftAt=null;resumedAtTree=false;
+    sector.group.visible=true; shadow.update(tree); arrows.hide();
+    $('cleanup-choice').hidden=Boolean(yard)||!game.hasFallenWood();
+    if(yard) status('Осмотр двора');
+    else status('Дерево на земле','Выбери уборку или продолжай самостоятельную разделку.');
     $('message').textContent=''; sync(); read(true);
   }
   function read(force=false) {
@@ -1049,6 +1066,10 @@ export function engineeringBench({game,camera,canvas,scene,reset,obstacles,resum
     }
   }
   function tick(dt) {
+    if(fallView) {
+      if(fallView.frame(camera,dt,canvas.clientWidth/canvas.clientHeight)) return;
+      resumeSurvey();
+    }
     if(phase==='survey') walk?.tick(dt);
     if(yard && phase==='survey' && $('cleanup-choice').hidden) survey();
     const selected=focus?.tree ?? state().round;

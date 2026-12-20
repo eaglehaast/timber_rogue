@@ -1,0 +1,51 @@
+import assert from 'node:assert/strict';
+import { Group, BoxGeometry, Mesh, PerspectiveCamera, Vector3 } from 'three';
+import { yardFallView } from './src/yard-fall-view.js';
+
+const eye = new Vector3(8, 1.7, -3);
+const camera = new PerspectiveCamera(55, 1, .07, 200);
+function firstPerson() {
+  camera.position.copy(eye);
+  camera.rotation.set(-.16, .7, 0, 'YXZ');
+}
+for (const aspect of [.5, 1.78]) {
+  const pivot = new Group(), upper = new Group();
+  pivot.position.set(7, 1, -5);
+  pivot.add(upper);
+  const wood = new Mesh(new BoxGeometry(4, 10, 4));
+  wood.position.y = 5;
+  upper.add(wood);
+  const fall = { pivot, u:new Vector3(0, 0, -1), angle:0 };
+  const round = { fall, upper, standing:1 };
+  const neighbor = new Mesh(new BoxGeometry(6, 12, 6));
+  neighbor.position.set(12, 6, -5);
+  const view = yardFallView({round, trees:[round,{upper:neighbor, standing:1}]}, eye);
+  camera.aspect = aspect;
+  camera.updateProjectionMatrix();
+  firstPerson();
+  const rotation = camera.quaternion.clone();
+  for (let i=0; i<=60; i++) {
+    firstPerson();
+    pivot.rotation.x = -(fall.angle = Math.PI * i / 120);
+    assert.ok(view.frame(camera, .05, aspect), 'длительность показа задаёт само падение');
+    assert.ok(camera.position.y > 6 && camera.position.x < 7, 'камера сверху, со свободной стороны');
+    camera.updateMatrixWorld();
+    for (const height of [0,10]) {
+      const p = pivot.localToWorld(new Vector3(0,height,0)).project(camera);
+      assert.ok(Math.max(Math.abs(p.x),Math.abs(p.y),Math.abs(p.z)) < 1, 'комель и верхушка в кадре');
+    }
+  }
+  view.land();
+  round.fall = null; // второй ствол остался стоять
+  let distance = camera.position.distanceTo(eye);
+  for (let i=0; i<15; i++) {
+    firstPerson();
+    const active = view.frame(camera, .05, aspect);
+    assert.equal(active, i<14);
+    const next = camera.position.distanceTo(eye);
+    assert.ok(next <= distance + 1e-6 && distance-next < 4, 'плавный возврат');
+    distance = next;
+  }
+  assert.ok(camera.position.equals(eye) && camera.quaternion.equals(rotation));
+}
+console.log('Верхний ракурс, препятствие, ориентация экрана и возврат к игроку проверены.');

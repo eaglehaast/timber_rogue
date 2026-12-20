@@ -18,11 +18,6 @@ body[data-mode="engineering"] #stick {
   transform: none !important; background: #19333280; border-color: #f5efd7cc; touch-action: none;
 }
 body[data-mode="engineering"]:not(.touch) #stick { display: none; }
-/* Падение дерева в основном дворе: старый инженерный интерфейс не виден ни на кадр,
-   игровая сцена занимает весь экран (не резервируем место под --head/--side/--bottom). */
-body.eng-falling[data-mode="engineering"] { --head: 0px; --side: 0px; --bottom: 0px; }
-body.eng-falling[data-mode="engineering"].walking-mode { --head: 0px; --bottom: 0px; }
-body.eng-falling #engineering-stand, body.eng-falling #held-saw { display: none !important; }
 #engineering-stand { position: absolute; inset: 0; pointer-events: none; color: var(--ink); font-family: Arial, sans-serif; }
 #engineering-stand :is(a,button,select), .eng-sheet { pointer-events: auto; }
 #engineering-stand :is(button,select) {
@@ -153,3 +148,7 @@ body[data-mode="engineering"].touch .eng-adjust { bottom: 108px; }
   .eng-tools { position: relative; } #engineering-stand .eng-primary { min-height: 44px; }
   .eng-history { margin: 0; }
 }
+
+/* При падении не оставляем полосы от приборов ни в одной ориентации. */
+body.eng-falling[data-mode="engineering"] #stage { --head: 0px; --side: 0px; --bottom: 0px; }
+body.eng-falling #hud { display: none; }
