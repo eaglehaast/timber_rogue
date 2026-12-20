@@ -230,14 +230,7 @@ export async function startFallStand({ engineering = false, intro } = {}) {
     },
     onImpact(count) {
       afterHit = 0; broken = count;
-      label.textContent = count === null ? 'Удар · ветви оседают' : 'Удар · разлетается листва';
-    },
-    onHold() {
-      label.textContent = 'Клён завис на древесине соседа';
-      if (yardScene) bench?.held();
-    },
-    onResume() {
-      label.textContent = 'Опора потеряна · клён продолжает падать';
+      label.textContent = count === null ? 'Ствол соприкоснулся с опорой' : 'Удар · крупных ветвей отломилось: ' + count;
     },
     onLand() {
       stage = 'down';
