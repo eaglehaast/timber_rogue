@@ -240,8 +240,8 @@ body[data-mode="river"] #scene:focus-visible { outline-offset: -3px; }
   display: flex; flex-direction: column; align-items: center; justify-content: space-evenly;
   box-shadow: 0 1em 6em #0c181880; container-type: size;
 }
-.wash-title { width: 91%; height: min(20.7cqw, 11.4cqh); background: url(assets/loading/atlas.svg) center/contain no-repeat; }
-.wash-sheet canvas { width: min(98cqw, 54cqh); aspect-ratio: 3/4; mix-blend-mode: multiply; }
+.wash-title { width: 96%; aspect-ratio: 3; background: url(assets/loading/sviyaga.png) center/contain no-repeat; }
+.wash-sheet canvas { width: min(93cqw, 50cqh); aspect-ratio: 3/4; mix-blend-mode: multiply; }
 .wash-caption { width: 87%; font: bold 5.4cqw/1.1 Georgia, serif; letter-spacing: -.025em; overflow-wrap: anywhere; }
 .wash-caption div { display: flex; gap: 2cqw; align-items: center; justify-content: space-between; }
 .wash-caption output { font-size: 6cqw; color: #a3472b; font-variant-numeric: lining-nums tabular-nums; }
