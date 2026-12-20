@@ -208,6 +208,14 @@ function sameStation(from,to) {
     && (a.kind==='trunk' || a.limb===b.limb && a.axis===b.axis && a.part===b.part);
 }
 
+export function fallenBranchCutSide(limb, axis, s) {
+  const {t,n}=pointAt(axis,s);
+  const radial=V(0,1,0).transformDirection(limb.group.matrixWorld.clone().invert());
+  radial.addScaledVector(t,-radial.dot(t));
+  if(radial.lengthSq()<1e-12) radial.copy(n);
+  return radial.normalize();
+}
+
 function connectedFallen(from,to) {
   const a=from.station,b=to.station;
   if(!a.body || a.body!==b.body) return false;
@@ -299,10 +307,7 @@ function contact(tree, station, row, side, offset=0) {
     const {limb,axis}=station, s=station.topOnly?row:station.first+row*ENGINEERING_RING_STEP, q=pointAt(axis,s);
     let radial;
     if(station.topOnly) {
-      radial=V(0,1,0).transformDirection(limb.group.matrixWorld.clone().invert());
-      radial.addScaledVector(q.t,-radial.dot(q.t));
-      if(radial.lengthSq()<1e-12) radial.copy(q.n);
-      radial.normalize();
+      radial=fallenBranchCutSide(limb,axis,s);
       azimuth=Math.atan2(radial.dot(q.b),radial.dot(q.n));
     } else radial=q.n.clone().multiplyScalar(Math.cos(azimuth)).addScaledVector(q.b,Math.sin(azimuth));
     const local=q.p.clone().addScaledVector(radial,girth(axis,q,azimuth)+offset);
