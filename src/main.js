@@ -15,7 +15,7 @@ import { Chips } from './chips.js';
 import { loadMaple, mapleKey, mapleRadii, variantsPerRadius, plantLimb, mapleZone as ZONE_H } from './maple-library.js';
 import { disposeOwnedGeometry } from './shared-geometry.js';
 import { DENSITY, loadLeafAtlas, pointAt, section as branchSection } from './maple.js';
-import { animateFall, coarseCapsules, FALL_BRANCH_MIN_RADIUS } from './art-fall.js';
+import { animateFall, coarseCapsules, loadBearingCapsules, FALL_BRANCH_MIN_RADIUS } from './art-fall.js';
 import { makeFallLeaves } from './fall-leaves.js';
 import { AUTO_BREAK_MIN_LENGTH, Kerf, combine, detachedAxisLength } from './limbs.js';
 import { Body, World, Grip, rayHit } from './bodies.js';
@@ -1561,6 +1561,7 @@ function slideTop(dt) {
 }
 
 const supportBounds = new WeakMap();
+const supportShapes = new WeakMap();
 function supportCapsules(owner, bounds) {
   const capsules = [];
   for (const tree of trees) {
@@ -1573,10 +1574,15 @@ function supportCapsules(owner, bounds) {
         const largeAxes = new Set(limb.parts.filter(part => part.axis.level === 1
           && branchSection(part.axis, Math.max(part.from, limb.root(part.axis))).r >= FALL_BRANCH_MIN_RADIUS)
           .map(part => part.axis));
+        let shape = supportShapes.get(limb.shape);
+        if (!shape) {
+          shape = loadBearingCapsules(limb);
+          supportShapes.set(limb.shape, shape);
+        }
         let localBounds = supportBounds.get(limb.shape);
         if (!localBounds) {
           localBounds = new THREE.Box3();
-          for (const capsule of limb.shape) {
+          for (const capsule of shape) {
             if (capsule.axis.level !== 0 && !largeAxes.has(capsule.axis)) continue;
             localBounds.expandByPoint(capsule.a.clone().addScalar(capsule.r));
             localBounds.expandByPoint(capsule.a.clone().addScalar(-capsule.r));
@@ -1586,7 +1592,7 @@ function supportCapsules(owner, bounds) {
           supportBounds.set(limb.shape, localBounds);
         }
         if (!bounds.intersectsBox(localBounds.clone().applyMatrix4(limb.group.matrixWorld))) continue;
-        for (const capsule of limb.shape) {
+        for (const capsule of shape) {
           if (capsule.axis.level !== 0 && !largeAxes.has(capsule.axis)) continue;
           const a = limb.group.localToWorld(capsule.a.clone());
           const b = limb.group.localToWorld(capsule.b.clone());
@@ -1691,7 +1697,7 @@ function splitLog(log, row) {
   releaseSaw();
   dropSaw();
   if (!body) return;
-  const group = engineeringEnabled && (body.fixedPose || body.fallBranch || body.lockOnSleep) ? body.settlingGroup ?? new Set() : null;
+  const group = body.fixedPose || body.fallBranch || body.lockOnSleep ? body.settlingGroup ?? new Set() : null;
   const frame = round.world.frame(log.group, new THREE.Matrix4())
     .multiply(new THREE.Matrix4().makeTranslation(0, -log.floor * VOXEL, 0));
   const layer = log.n * log.m, below = [];
@@ -1813,7 +1819,7 @@ function sever(limb, axis, s, chair) {
   const body = bodyOf(limb);
   const isHeld = Boolean(body && grasp?.body === body);
   const simple = Boolean(body?.fixedPose || body?.fallBranch || body?.lockOnSleep);
-  const group = simple && engineeringEnabled ? body.settlingGroup ?? new Set() : null;
+  const group = simple ? body.settlingGroup ?? new Set() : null;
   const moved = (body?.limbs ?? []).filter(other => {
     if (other === limb) return false;
     let parent = other.group.parent;
@@ -1966,7 +1972,9 @@ function lyingBody(upper, limbs, logs, simple = false) {
     ...placed.map((l) => ({ mass: l.mass, com: l.com.clone().applyMatrix4(l.m), inertia: turned(l.inertia, l.m) })),
     ...logs.map(({ heft: h }) => ({ mass: h.mass, com: h.com.clone().applyMatrix4(m), inertia: turned(h.inertia, m) })),
   ]);
-  const capsules = placed.flatMap(({ limb, m: lm }) => (simple && !engineeringEnabled ? coarseCapsules(limb) : limb.shape).map((c) => ({
+  const capsules = placed.flatMap(({ limb, m: lm }) => (simple
+    ? engineeringEnabled ? loadBearingCapsules(limb) : coarseCapsules(limb)
+    : limb.shape).map((c) => ({
     a: c.a.clone().applyMatrix4(lm).sub(com), b: c.b.clone().applyMatrix4(lm).sub(com), r: c.r, soft: simple && engineeringEnabled ? null : c.soft, src: { limb, capsule: c },
   })));
   for (const log of logs) {

@@ -34,27 +34,68 @@ export function coarseCapsules(limb) {
   const capsules = [];
   for (const part of parts.slice(0, 4)) {
     const { axis, from, to } = part;
-    const n = axis.level === 0 ? 6 : 2;
+    const n = axis.level === 0 ? 6 : Math.max(2, Math.ceil((to - from) / 0.5));
     let a = pointAt(axis, from);
     for (let i = 1; i <= n; i++) {
       const b = pointAt(axis, from + (to - from) * i / n);
-      capsules.push({ a: a.p, b: b.p, r: (a.r + b.r) / 2, axis, from: a.s, to: b.s });
+      if (axis.level === 0) {
+        capsules.push({ a: a.p, b: b.p, r: (a.r + b.r) / 2, axis, from: a.s, to: b.s });
+      } else if (a.r >= FALL_BRANCH_MIN_RADIUS || b.r >= FALL_BRANCH_MIN_RADIUS) {
+        let start = a.s, end = b.s;
+        if (a.r >= FALL_BRANCH_MIN_RADIUS && b.r < FALL_BRANCH_MIN_RADIUS) {
+          let low = a.s, high = b.s;
+          for (let attempt = 0; attempt < 16; attempt++) {
+            const middle = (low + high) / 2;
+            if (section(axis, middle).r >= FALL_BRANCH_MIN_RADIUS) low = middle;
+            else high = middle;
+          }
+          end = low;
+        } else if (a.r < FALL_BRANCH_MIN_RADIUS && b.r >= FALL_BRANCH_MIN_RADIUS) {
+          let low = a.s, high = b.s;
+          for (let attempt = 0; attempt < 16; attempt++) {
+            const middle = (low + high) / 2;
+            if (section(axis, middle).r >= FALL_BRANCH_MIN_RADIUS) high = middle;
+            else low = middle;
+          }
+          start = high;
+        }
+        const thickStart = pointAt(axis, start), thickEnd = pointAt(axis, end);
+        capsules.push({
+          a: thickStart.p,
+          b: thickEnd.p,
+          r: Math.min(thickStart.r, thickEnd.r),
+          axis,
+          from: thickStart.s,
+          to: thickEnd.s,
+        });
+      }
       a = b;
     }
   }
   return capsules;
 }
 
+export function loadBearingCapsules(limb) {
+  return limb.shape.filter(capsule => capsule.axis.level === 0 || capsule.axis.level === 1
+    && Math.min(capsule.r, section(capsule.axis, capsule.from).r, section(capsule.axis, capsule.to).r) >= FALL_BRANCH_MIN_RADIUS);
+}
+
 // В мировых координатах. query вызывается один раз для окрестности падения. У соседа
 // или постройки достаточно box (Box3), root владельца и необязательного onHit(point). Цепочки узлов
 // принадлежат разным стволам и не соединяются между собой поперёк развилки.
-export function planFall(origin, direction, radius, chains, floor, query = () => [], owner) {
+export function planFall(origin, direction, radius, chains, floor, query = () => [], owner, groundSupports = [], from = 0) {
   const axis = UP.clone().cross(direction).normalize();
   const reach = Math.max(...chains.flat().map(k => k.p.distanceTo(origin) + k.r)) + 2 * radius + 1;
   const bounds = new THREE.Box3().setFromCenterAndSize(origin, new THREE.Vector3().setScalar(2 * reach));
   const obstacles = query(bounds, owner).filter(o => (!owner || o.root !== owner) && bounds.intersectsBox(o.box));
+  groundSupports = groundSupports.filter(support => Math.min(
+    support.r,
+    section(support.axis, support.from).r,
+    section(support.axis, support.to).r,
+  ) >= FALL_BRANCH_MIN_RADIUS);
   const advance = 2 * radius + 0.28;
   const heel = new THREE.Vector3(), q = new THREE.Quaternion(), triangle = new THREE.Triangle(), box = new THREE.Box3();
+  const supportPoint = new THREE.Vector3();
   function pose(angle, at, orientation) {
     const slide = smooth(angle, 0.38, 1.43);
     at.copy(origin).addScaledVector(direction, slide * advance);
@@ -86,11 +127,24 @@ export function planFall(origin, direction, radius, chains, floor, query = () =>
         if (c.y - r <= floor(c.x, c.z)) return { point: c.clone().setY(floor(c.x, c.z)) };
       }
     }
+    pose(right, heel, q);
+    for (const support of groundSupports) {
+      for (const fraction of [0, 0.5, 1]) {
+        const s = THREE.MathUtils.lerp(support.from, support.to, fraction);
+        supportPoint.copy(support.a).lerp(support.b, fraction).applyQuaternion(q).add(heel);
+        const height = floor(supportPoint.x, supportPoint.z);
+        if (supportPoint.y - support.r <= height)
+          return {
+            point: supportPoint.clone().setY(height),
+            groundSupport: { moving: support, movingS: s },
+          };
+      }
+    }
     return null;
   }
   const step = Math.PI / 48, limit = Math.PI * 0.72;
   let angle = limit, hit = null;
-  for (let left = 0; left < limit; left += step) {
+  for (let left = from; left < limit; left += step) {
     let hi = Math.min(limit, left + step);
     hit = contact(left, hi);
     if (!hit) continue;
@@ -139,7 +193,7 @@ function fallingCapsules(tree, fall) {
     const largeAxes = new Set(limb.parts.filter(part => part.axis.level === 1
       && section(part.axis, Math.max(part.from, limb.root(part.axis))).r >= FALL_BRANCH_MIN_RADIUS)
       .map(part => part.axis));
-    for (const capsule of limb.shape) {
+    for (const capsule of loadBearingCapsules(limb)) {
       if (capsule.axis.level !== 1 || capsule.r < THIN || !largeAxes.has(capsule.axis)) continue;
       capsules.push({
         a: localPoint(limb.group.localToWorld(capsule.a.clone())),
@@ -159,9 +213,10 @@ function fallingCapsules(tree, fall) {
 export function animateFall(tree, fall, { floor, query, supports, supportVersion, moved, hit, effects, breakBranch }) {
   const pivot = fall.pivot, origin = pivot.getWorldPosition(new THREE.Vector3()), direction = fall.u.clone();
   const chains = trunkChains(tree, fall);
-  const plan = planFall(origin, direction, tree.voxels.radius, chains, floor, query, tree.root);
-  const at = new THREE.Vector3(), rotation = new THREE.Quaternion(), yawRotation = new THREE.Quaternion();
   let moving = fallingCapsules(tree, fall);
+  const groundSupports = () => moving.filter(capsule => capsule.kind === 'branch');
+  let plan = planFall(origin, direction, tree.voxels.radius, chains, floor, query, tree.root, groundSupports());
+  const at = new THREE.Vector3(), rotation = new THREE.Quaternion(), yawRotation = new THREE.Quaternion();
   let reach = Math.max(...moving.flatMap(c => [c.a.length(), c.b.length()]));
   let age = 0, struck = false, start = 0, target = plan.angle, duration;
   let floorLimit;
@@ -191,12 +246,14 @@ export function animateFall(tree, fall, { floor, query, supports, supportVersion
   function syncEnergyBaseline() {
     energyBaseline = comHeight();
   }
-  function prepare(angle, nextTarget = plan.angle) {
+  function prepare(angle, nextTarget = plan.angle, quick = false) {
     start = angle;
     search = null;
     searchBounds = null;
     target = nextTarget;
-    duration = 0.45 + 1.65 * Math.sqrt((target - start) / (Math.PI / 2));
+    duration = quick
+      ? 0.18 + 0.42 * Math.sqrt((target - start) / (Math.PI / 2))
+      : 0.45 + 1.65 * Math.sqrt((target - start) / (Math.PI / 2));
     age = 0;
     fall.replans++;
   }
@@ -339,13 +396,18 @@ export function animateFall(tree, fall, { floor, query, supports, supportVersion
           ignoredTrunks.add(contact.support.tree);
           chooseHeading(contact, contact.angle, bounds.clone());
           plan.hit = null;
-          floorLimit ??= planFall(origin, direction, tree.voxels.radius, chains, floor).angle;
+          floorLimit ??= planFall(origin, direction, tree.voxels.radius, chains, floor, undefined, undefined, groundSupports()).angle;
           prepare(contact.angle, floorLimit);
           return false;
         } else {
           let detached = false;
+          const candidates = branchCandidates(contact);
+          if (!candidates.length && contact.support.axis?.level > 0 && contact.support.limb)
+            ignoreBranch(ignoredSupportBranches, contact.support.limb, contact.support.axis);
+          if (!candidates.length && contact.moving.kind === 'branch' && contact.moving.limb && contact.moving.axis)
+            ignoreBranch(ignoredMovingBranches, contact.moving.limb, contact.moving.axis);
           if (broken < BRANCHES) {
-            for (const candidate of branchCandidates(contact)) {
+            for (const candidate of candidates) {
               const used = breakBranch({ ...candidate, energy });
               if (used === null) continue;
               if (!Number.isFinite(used) || used < 0 || used > energy + 1e-8)
@@ -358,21 +420,47 @@ export function animateFall(tree, fall, { floor, query, supports, supportVersion
               syncEnergyBaseline();
               moving = fallingCapsules(tree, fall);
               reach = Math.max(...moving.flatMap(c => [c.a.length(), c.b.length()]));
+              plan = planFall(origin, direction, tree.voxels.radius, chains, floor, query, tree.root, groundSupports(), contact.angle);
               search = null;
               break;
             }
           }
-          for (const candidate of branchCandidates(contact)) {
+          for (const candidate of candidates) {
             if (candidate.support) ignoreBranch(ignoredSupportBranches, candidate.limb, candidate.axis);
             else ignoreBranch(ignoredMovingBranches, candidate.limb, candidate.axis);
           }
-          if (!branchCandidates(contact).length && contact.support.tree) ignoredTrunks.add(contact.support.tree);
+          if (!candidates.length && contact.support.tree && !contact.support.limb) ignoredTrunks.add(contact.support.tree);
           if (detached) version = undefined;
         }
         from = contact.angle;
       }
       place(angle);
       if (t < 1) return false;
+      let groundContact = plan.hit?.groundSupport, detached = false;
+      while (groundContact && broken < BRANCHES) {
+        const branch = groundContact.moving;
+        const used = breakBranch({
+          tree, limb: branch.limb, axis: branch.axis, s: groundContact.movingS,
+          point: plan.hit.point, force: UP, support: false, energy,
+        });
+        if (used === null) break;
+        if (!Number.isFinite(used) || used < 0 || used > energy + 1e-8)
+          throw new Error(`animateFall: недопустимые затраты энергии излома ${used} Дж при запасе ${energy} Дж`);
+        energy = Math.max(0, energy - used);
+        broken++;
+        detached = true;
+        ignoreBranch(ignoredMovingBranches, branch.limb, branch.axis);
+        syncEnergyBaseline();
+        moving = fallingCapsules(tree, fall);
+        reach = Math.max(...moving.flatMap(c => [c.a.length(), c.b.length()]));
+        plan = planFall(origin, direction, tree.voxels.radius, chains, floor, query, tree.root, groundSupports(), fall.angle);
+        groundContact = plan.hit?.groundSupport;
+        if (plan.angle > fall.angle + 1e-6) break;
+      }
+      if (detached) {
+        prepare(fall.angle, plan.angle, true);
+        return false;
+      }
       if (!struck) impact();
       const elapsed = age - duration;
       const settle = Math.min(1, elapsed / 0.56);
