@@ -393,7 +393,6 @@ export async function startFallStand({ engineering = false, intro } = {}) {
   stand.hidden = false;
   window.stand = { renderer, scene, camera, game, study, frame };
   function render(now) {
-    if (canvas.clientWidth !== width || canvas.clientHeight !== height) resize();
     const elapsed = last ? now - last : 16.67;
     last = now;
     const dt = Math.min(0.05, elapsed / 1000);
@@ -405,6 +404,8 @@ export async function startFallStand({ engineering = false, intro } = {}) {
     const cost = performance.now() - begin;
     if (seeFall) { seeFall = false; observe(); }
     updateStandView(game, bench, orbit, dt);
+    // Смена режима меняет размеры поля прямо в этом кадре.
+    if (canvas.clientWidth !== width || canvas.clientHeight !== height) resize();
     const moving = study.movingBodies();
     if ((stage === 'falling' || moving || game.active || samples) && now - lastShadow >= 32) {
       renderer.shadowMap.needsUpdate = true;

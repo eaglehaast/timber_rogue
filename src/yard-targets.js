@@ -88,6 +88,7 @@ export function yardTargets(nodes, buildings, reachableWood) {
       found.push({tree, body, node, points, at, x, y, distance, score, type, name, mass:body ? item.mass : tree.mass});
     }
     for (const tree of trees) {
+      if (tree.fall && !tree.done) continue;
       if (held !== 2) {
         const points = marks(tree, tree);
         const nearest = points.reduce((a, b) => !a || b.point.world.distanceToSquared(eye) < a.point.world.distanceToSquared(eye) ? b : a, null);
