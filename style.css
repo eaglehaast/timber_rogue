@@ -240,7 +240,34 @@ body[data-mode="river"] #scene:focus-visible { outline-offset: -3px; }
   display: flex; flex-direction: column; align-items: center; justify-content: space-evenly;
   box-shadow: 0 1em 6em #0c181880; container-type: size;
 }
-.wash-title { width: 96%; aspect-ratio: 3; background: url(assets/loading/sviyaga.png) center/contain no-repeat; }
+.wash-title { position: relative; width: 96%; aspect-ratio: 3; }
+.wash-title img { display: block; width: 100%; height: 100%; }
+@media (prefers-reduced-motion: no-preference) {
+  /* Один оригинал. Цвет расходится от холмов по воде, затем впитывается в буквы. */
+  .wash-title.inked img { animation: title-pencil 2.15s both; }
+  .wash-title.inked::after {
+    content: ""; position: absolute; inset: 0;
+    background: url(assets/loading/sviyaga.png) center/contain no-repeat;
+    mask-image: radial-gradient(ellipse 89% 48% at 90% 50%, black 40%, transparent 100%),
+      radial-gradient(ellipse 75% 36% at 76% 63%, black 45%, transparent 100%),
+      radial-gradient(ellipse 70% 46% at 21% 54%, black 38%, transparent 100%),
+      radial-gradient(ellipse 59% 71% at 61% 26%, black 35%, transparent 100%);
+    mask-position: 90% 50%, 76% 63%, 21% 54%, 61% 26%;
+    mask-repeat: no-repeat;
+    animation: title-water 2.15s linear both;
+  }
+  @keyframes title-pencil {
+    0%, 62% { filter: grayscale(1) sepia(.24); opacity: .62; }
+    100% { filter: none; opacity: 1; }
+  }
+  @keyframes title-water {
+    0%, 15% { mask-size: 0 0, 0 0, 0 0, 0 0; }
+    33% { mask-size: 30% 43%, 14% 13%, 0 0, 0 0; }
+    52% { mask-size: 45% 62%, 96% 24%, 12% 25%, 15% 24%; }
+    76% { mask-size: 72% 96%, 134% 35%, 71% 123%, 98% 111%; opacity: 1; }
+    100% { mask-size: 110% 130%, 145% 55%, 140% 184%, 140% 170%; opacity: 0; }
+  }
+}
 .wash-sheet canvas { width: min(93cqw, 50cqh); aspect-ratio: 3/4; mix-blend-mode: multiply; }
 .wash-caption { width: 87%; font: bold 5.4cqw/1.1 Georgia, serif; letter-spacing: -.025em; overflow-wrap: anywhere; }
 .wash-caption div { display: flex; gap: 2cqw; align-items: center; justify-content: space-between; }
