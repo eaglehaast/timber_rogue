@@ -1786,7 +1786,7 @@ function bear(limb, kerf, loads, g, minTailLength) {
 }
 
 function stopCrosscut() {
-  if (engineeringEnabled) return;
+  if (engineeringEnabled || saw.fallenBranchCut) return;
   releaseSaw();
   if (saw.kerf.axis.level === 0 && saw.kerf.r >= 0.055) {
     if (!saw.pinched) {
@@ -2490,7 +2490,8 @@ function update(dt) {
   if (cutAfter && performance.now() >= cutAfter && mode === 'aim' && trigger) startCut();
   showKit();
 
-  if (mode === 'cut' && saw.limb && saw.kerf.closed.length && saw.kerf.onBlade(saw.kerf.closed, basis(saw), barL(), BAR_W)) stopCrosscut();
+  if (mode === 'cut' && !saw.fallenBranchCut && saw.limb && saw.kerf.closed.length
+    && saw.kerf.onBlade(saw.kerf.closed, basis(saw), barL(), BAR_W)) stopCrosscut();
   const feed = engineeringControl ? (mode === 'cut' ? engineeringControl.advance(dt) : 0) : 1;
   if (mode === 'cut' && feed) {
     const cut = saw, { kerf, limb } = cut;
@@ -2539,7 +2540,7 @@ function update(dt) {
       if (kerf.through) {
         part(limb, kerf);
         crack(0.3);
-      } else if (!engineeringEnabled || !bodyOf(limb)) bear(limb, kerf, ...pressing(limb), 0);
+      } else if (!cut.fallenBranchCut && (!engineeringEnabled || !bodyOf(limb))) bear(limb, kerf, ...pressing(limb), 0);
     } else round.voxels.remesh();
   }
   if (saw?.loose) rest(saw);
@@ -3343,8 +3344,10 @@ export async function attachGame({ scene: yard, camera: eyes, ground: floor, gro
       const side = along.clone().cross(kerf.normal);
       const q = new THREE.Quaternion().setFromRotationMatrix(new THREE.Matrix4().makeBasis(side, along, kerf.normal));
       q.multiply(new THREE.Quaternion().setFromAxisAngle(TURN, THREE.MathUtils.degToRad(tilt)));
-      const fresh = { tree, limb, kerf, origin: contact.clone(), edge: contact.clone(), q, depth: 0, under: false };
+      const fallenBranchCut = tree.world.bodies.some(body => body.limb === limb || body.limbs?.includes(limb));
+      const fresh = { tree, limb, kerf, origin: contact.clone(), edge: contact.clone(), q, depth: 0, under: false, fallenBranchCut };
       saw = target.resume ?? fresh;
+      saw.fallenBranchCut = fallenBranchCut;
       round = tree;
       held = 0;
       mode = 'aim';
