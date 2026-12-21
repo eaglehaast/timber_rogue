@@ -245,9 +245,12 @@ function plantTree(resource, bark, legacyLeaves) {
 const heft = (stem) => combine([stem.crown, ...stem.lows.map((l) => l.limb)].map((limb) => limb.weight));
 
 // Все ветки дерева: кроны, нижние ветви и отпиленные куски.
+const bodyLimbs = body => body.limbs ?? (body.limb ? [body.limb] : []);
 const limbsOf = (tree) => [...new Set([
   ...tree.stems.flatMap((s) => [s.crown, ...s.lows.map((l) => l.limb)]),
-  ...tree.world.bodies.flatMap((b) => b.limbs ?? (b.limb ? [b.limb] : [])),
+  ...tree.world.bodies.flatMap(bodyLimbs),
+  // На время захвата тело покидает физический мир, но остаётся частью кроны.
+  ...(grasp?.tree === tree ? bodyLimbs(grasp.body) : []),
 ].filter(limb => !limb.harvested))];
 
 // Ствол i уже лежит: его свалили, а на пне стоит другой, или дерево легло целиком.
@@ -1246,7 +1249,7 @@ function letGo(why) {
   if (woodyard?.pad) woodyard.pad.mat.color.setHex(0xffffff);
   const zone = !why && woodyard ? woodyard.dropZoneAt(worldPos) : null;
   if (zone) {
-    if (body.limb) captureHarvestFoliage(tree, body.limb);
+    for (const limb of bodyLimbs(body)) captureHarvestFoliage(tree, limb);
     woodyard.acceptDroppedBody(body, zone);
   } else {
     tree.world.add(body);
@@ -1259,7 +1262,7 @@ function letGo(why) {
   syncCleanupButton();
 }
 
-// Лёгкие и средние куски плавно парят в воздухе перед игроком, а тяжёлые брёвна (до 1 м длиной) катятся по земле перед игроком как колесо.
+// Лёгкие и средние куски плавно парят в воздухе перед игроком, а тяжёлые брёвна катятся по земле перед игроком как колесо.
 function carry(dt) {
   const { tree, body, yawOffset } = grasp;
   const lerpFactor = 1 - Math.exp(-18 * dt);
@@ -1273,7 +1276,7 @@ function carry(dt) {
     const forward = forwardOf(player.yaw);
     const right = new THREE.Vector3(-forward.z, 0, forward.x);
     const r = Math.max(0.08, body.wood.radius || 0.14);
-    const targetWorld = player.pos.clone().addScaledVector(forward, 1.45);
+    const targetWorld = player.pos.clone().addScaledVector(forward, body.wood.holdDist);
     targetWorld.y = ground(targetWorld.x, targetWorld.z) + r;
 
     const targetLocal = targetWorld.clone().sub(tree.root.position);

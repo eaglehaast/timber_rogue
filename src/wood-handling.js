@@ -3,6 +3,8 @@ import { pointAt } from './maple.js';
 
 export const HOLD_DROP_LOW = -0.32, PICK_RANGE = 3.6;
 export const WOODPILE_MIN_CM = 50, WOODPILE_MAX_CM = 150;
+// Предмет на земле должен быть виден при горизонтальном взгляде и оставаться в пределах подбора.
+const GROUND_DISTANCE = 3.1, FORK_DRAG_MAX_CM = 300;
 const BRANCH_DRAG_LENGTH_CM = 100;
 const pileLengthText = `${WOODPILE_MIN_CM}–${WOODPILE_MAX_CM} см`;
 
@@ -63,7 +65,11 @@ export function dragBranch(body, world, feet, forward, dt) {
 
 // Анализирует любое игровое тело отпила (и ветки/верхушки с body.limb, и воксельные чурбаки/клинья из dropPiece в main.js).
 export function classifyLimbBody(body) {
-  if (body.limbs) {
+  const limb = body.limb ?? body.limbs?.[0];
+  // Целое дерево с комлем и длинный ствол требуют разделки. Отдельная
+  // развилка может состоять из нескольких связанных частей без комля.
+  if (body.limbs && (body.logs?.length || !limb || body.limbs.some(l =>
+    l.parts.some(p => p.axis.stem !== undefined && Math.round((p.to - p.from) * 100) > FORK_DRAG_MAX_CM)))) {
     const mass = Math.round((1 / body.invMass) * 10) / 10;
     body.wood = {
       kind: 'tree', length: 3, cm: 300, radius: 0.2, mass, cutDir: new THREE.Vector3(0, 0, 1),
@@ -73,18 +79,24 @@ export function classifyLimbBody(body) {
     };
     return body;
   }
-  if (body.limb) {
-    const { limb } = body;
+  if (limb) {
     const mainPart = limb.parts[0];
     const p0 = pointAt(mainPart.axis, mainPart.from), p1 = pointAt(mainPart.axis, mainPart.to);
     const cutVec = p1.p.clone().sub(p0.p);
     const length = mainPart.to - mainPart.from;
     const cutDir = cutVec.lengthSq() > 1e-6 ? cutVec.normalize() : new THREE.Vector3(0, 0, 1);
-    const mass = Math.round(limb.weight.mass * 10) / 10;
+    if (body.limbs) {
+      const local = body.object.getWorldQuaternion(new THREE.Quaternion()).invert();
+      cutDir.applyQuaternion(limb.group.getWorldQuaternion(new THREE.Quaternion())).applyQuaternion(local);
+    }
+    const mass = Math.round((body.limbs ? 1 / body.invMass : limb.weight.mass) * 10) / 10;
     const cm = Math.round(length * 100);
 
     const sideParts = limb.parts.slice(1);
-    const { radius, hasMajorFork, fitsPile } = limbWoodpile(mainPart, sideParts);
+    const profile = limbWoodpile(mainPart, sideParts);
+    const radius = profile.radius;
+    const hasMajorFork = profile.hasMajorFork || body.limbs?.length > 1;
+    const fitsPile = profile.fitsPile && !hasMajorFork;
     const isThickStem = radius >= 0.055;
     const isLog = isThickStem && !hasMajorFork;
     const minorTwigs = isLog ? sideParts.length : 0;
@@ -93,7 +105,7 @@ export function classifyLimbBody(body) {
     const needsBranchTrim = isThickStem && hasMajorFork;
     const fromBranch = mainPart.axis.level > 0 && mainPart.axis.stem === undefined;
     const canRoll = isLog && cm <= WOODPILE_MAX_CM && mass > 30;
-    const tooHeavy = !fromBranch && isThickStem && (cm > WOODPILE_MAX_CM || hasMajorFork && mass > 28);
+    const tooHeavy = !fromBranch && isThickStem && cm > (hasMajorFork ? FORK_DRAG_MAX_CM : WOODPILE_MAX_CM);
     const canDrag = !tooHeavy && !canRoll &&
       (cm > WOODPILE_MAX_CM || !isLog && cm > BRANCH_DRAG_LENGTH_CM || mass > 30);
     const kind = !isLog || canDrag ? (cm <= 40 && mass < 2.5 ? 'twig' : 'branch') : 'log';
@@ -127,7 +139,7 @@ export function classifyLimbBody(body) {
     body.wood = {
       kind, length, cm, radius, mass, cutDir,
       twigs: minorTwigs, fitsPile, tooHeavy, canRoll, canDrag, needsBranchTrim,
-      holdDist: kind === 'branch' ? THREE.MathUtils.clamp(1.6 + body.reach * 0.45, 1.7, 2.45) : 1.65,
+      holdDist: canRoll || canDrag ? GROUND_DISTANCE : kind === 'branch' ? THREE.MathUtils.clamp(1.6 + body.reach * 0.45, 1.7, 2.45) : 1.65,
       title, verdict,
     };
     return body;
@@ -175,7 +187,7 @@ export function classifyLimbBody(body) {
   body.wood = {
     kind, length, cm, radius, mass, cutDir,
     twigs: 0, fitsPile, tooHeavy, canRoll,
-    holdDist: 1.65,
+    holdDist: canRoll ? GROUND_DISTANCE : 1.65,
     title, verdict,
   };
   return body;
