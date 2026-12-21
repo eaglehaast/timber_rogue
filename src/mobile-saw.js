@@ -1,3 +1,4 @@
+import { strengthRuler } from './strength-ruler.js';
 import { recall, keep } from './preferences.js';
 import { brassExit, sawDisplay } from './mobile-saw-display.js';
 
@@ -58,7 +59,7 @@ function endGrain() {
 export function mobileSaw(stand, {begin, release, withdraw, changeTilt}) {
   stand.insertAdjacentHTML('beforeend', `
     <div class="ms-top">
-      <div class="ms-strength">Прочность <strong>—</strong><div><i></i></div></div>
+      <div class="ms-strength" role="img"><strong>—</strong><canvas width="600" height="204" aria-hidden="true"></canvas></div>
       <div class="ms-lengths" hidden></div>
       <div class="ms-angle" aria-label="Наклон дерева">
         <svg viewBox="0 0 42 40" aria-hidden="true">
@@ -101,6 +102,7 @@ export function mobileSaw(stand, {begin, release, withdraw, changeTilt}) {
       </div>
     </div>`);
   const el = selector => stand.querySelector('.ms-'+selector);
+  const ruler = strengthRuler(el('strength'),strengthDisplay);
   const map=el('map'), legend=el('map-key b'), trigger=el('trigger'), gauge=el('speed'), slider=el('track input');
   const pitch=el('pitch input');
   const display=sawDisplay(stand);
@@ -196,7 +198,7 @@ export function mobileSaw(stand, {begin, release, withdraw, changeTilt}) {
       stand.classList.toggle('ms-open',open);
       document.body.classList.toggle('mobile-cut',open);
       map.setAttribute('aria-expanded','false');
-      if(!open){fallenBranchCut(false);select(preferred);}
+      if(!open){ruler.reset();fallenBranchCut(false);select(preferred);}
     },
     tilt(value,locked){
       tiltLocked=locked;
@@ -208,16 +210,15 @@ export function mobileSaw(stand, {begin, release, withdraw, changeTilt}) {
       el('track').dataset.tilt=value;
     },
     fallenBranchCut,
-    read(strength,angle,warning,lengths,fallen){
+    read(strength,angle,warning,lengths,fallen,tree){
       el('strength').hidden=fallen;
       el('map').hidden=fallen;
       el('angle').hidden=Boolean(lengths);
       el('lengths').hidden=!lengths;
       if(lengths) el('lengths').textContent=lengths.map((fragment,index)=>
         `${index ? 'К вершине' : 'К комлю'}: ${fragment.display} · ${fragment.fitsPile ? 'в поленницу' : fragment.needsCutting ? 'разделать' : 'не подходит'}`).join(' / ');
-      const readout=strengthDisplay(strength);
-      el('strength strong').textContent=readout.label;
-      el('strength i').style.width=readout.width;
+      if(fallen) ruler.reset();
+      else ruler.update(tree,strength);
       el('angle strong').textContent=angle;
       el('left output').textContent=warning;
     }
