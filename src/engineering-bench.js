@@ -9,6 +9,8 @@ import { utilityThreats } from './utility-collision.js';
 import { ENGINEERING_RING_STEP, ringHeights, pointAzimuth, trunkSurfacePoint } from './engineering-geometry.js';
 import { pointKeys, stepAngle } from './engineering-input.js';
 import { pointAt, girth } from './maple.js';
+import { Body } from './bodies.js';
+import { classifyLimbBody } from './wood-handling.js';
 import { VOXEL } from './trunk.js';
 import { hitLog } from './log-cut.js';
 import { crownEnvelope, fallPlan, paintDrawing, drawPlan, drawSection } from './engineering-drawing.js';
@@ -75,6 +77,15 @@ function hasTrunkWood(tree, stem, point, azimuth) {
   return false;
 }
 
+export function isFallenSideBranch(body, limb, axis) {
+  if (!body || axis.stem !== undefined) return false;
+  if (limb.parts[0].axis !== axis || body.logs?.length) return true;
+  for (let child=axis;child.parent;child=child.parent)
+    if (body.limbs?.some(other=>other.parts.some(part=>part.axis===child.parent
+      && child.attach>=part.from && child.attach<=part.to))) return true;
+  return false;
+}
+
 function spatialStations(tree, range, target) {
   const stations=[];
   if (!target || target === tree) tree.shape.stems.forEach((stem,stemIndex) => {
@@ -110,6 +121,8 @@ function spatialStations(tree, range, target) {
   });
   for(const body of tree.world.bodies) {
     if(target && body!==target) continue;
+    const separate = Boolean(body.limb || body.limbs && !body.logs?.length);
+    const tooHeavy = () => body instanceof Body && (body.wood ?? classifyLimbBody(body).wood).tooHeavy;
     for(const limb of body.limbs ?? (body.limb ? [body.limb] : [])) {
       limb.group.updateWorldMatrix(true,false);
       for(const part of limb.parts) {
@@ -117,10 +130,14 @@ function spatialStations(tree, range, target) {
         const stem=axis.stem!==undefined, topOnly=true;
         const candidates=[];
         const short=body.limb && body.limb.parts[0].to-body.limb.parts[0].from<MIN_DETACHED_LENGTH;
-        if(stem && !short) {
+        const sideBranch = isFallenSideBranch(body,limb,axis);
+        const main = separate && part === limb.parts[0] && !sideBranch;
+        if((stem && !short) || main) {
           for(let s=first+FALLEN_STEM_STEP;s<=part.to-MIN_DETACHED_LENGTH+1e-6;s+=FALLEN_STEM_STEP)
             candidates.push(s);
-        } else if(!stem && !short && !part.cutFrom && first<part.to) candidates.push(first);
+          if(main && !candidates.length && part.to-first>2*VOXEL && tooHeavy())
+            candidates.push((first+part.to)/2);
+        } else if(!stem && !short && (sideBranch || !part.cutFrom) && first<part.to) candidates.push(first);
         for(const kerf of limb.kerfs) {
           if(kerf.axis===axis && kerf.s>=part.from && kerf.s<part.to)
             candidates.push(kerf.s);
@@ -147,6 +164,14 @@ function spatialStations(tree, range, target) {
       const candidates=new Set(log.cutRows ?? []);
       const step=Math.round(FALLEN_STEM_STEP/VOXEL);
       for(let row=low+step;row<=high-step;row+=step) candidates.add(row);
+      if(body.voxels === log && high-low>=2 && high-low<2*step && tooHeavy()) {
+        const middle=(low+high)/2;
+        const occupied=[];
+        for(let row=low+1;row<high;row++)
+          if([0,4,8,12].some(offset=>log.sums[row*16+offset]>0)) occupied.push(row);
+        occupied.sort((a,b)=>Math.abs(a-middle)-Math.abs(b-middle));
+        if(occupied.length) candidates.add(occupied[0]);
+      }
       for(const row of [...candidates].sort((a,b)=>a-b)) {
         let minX=Infinity,maxX=-Infinity,minZ=Infinity,maxZ=-Infinity;
         for(let k=0;k<log.m;k++) for(let i=0;i<log.n;i++) if(log.at(i,row,k)) {
@@ -209,8 +234,8 @@ function sameStation(from,to) {
     && (a.kind==='trunk' || a.limb===b.limb && a.axis===b.axis && a.part===b.part);
 }
 
-function isFallenSideBranch(station) {
-  return station.kind==='branch' && Boolean(station.body) && station.axis.stem===undefined;
+function isSideStation(station) {
+  return station.kind==='branch' && isFallenSideBranch(station.body,station.limb,station.axis);
 }
 
 export function fallenBranchCutSide(limb, axis, s) {
@@ -518,7 +543,7 @@ export function engineeringBench({game,camera,canvas,scene,reset,obstacles,resum
   }
   function sync() {
     const working=phase==='work', saw=state().saw;
-    const fallenSideBranch=working && isFallenSideBranch(station);
+    const fallenSideBranch=working && isSideStation(station);
     if(phase!=='survey' || !$('cleanup-choice').hidden || state().grasp) clearTargets();
     tree?.forkWindow?.(working && station.kind==='trunk' && tree.standing===3 ? point : null);
     stand.dataset.phase=phase;
@@ -567,7 +592,7 @@ export function engineeringBench({game,camera,canvas,scene,reset,obstacles,resum
     if(s.kind==='branch') s.limb.group.updateWorldMatrix(true,false);
     station=s; row=r; side=index; point=contact(tree,s,r,index);
     const saved=useSaved && history.get(key())?.at(-1);
-    tilt=saved?.saw ? saved.tilt : isFallenSideBranch(s) ? 0 : preferredTilt;
+    tilt=saved?.saw ? saved.tilt : isSideStation(s) ? 0 : preferredTilt;
     game.setEngineeringCut({...point,tilt,resume:saved?.saw},tree);
     phase='work';
     if(mobile)available=nodes().map(n=>({...n,id:keyOf(n.station,n.row,n.side,n.point)}));
@@ -683,13 +708,13 @@ export function engineeringBench({game,camera,canvas,scene,reset,obstacles,resum
     if(next) seat(next.station,next.row,next.side);
   }
   function changeTilt(value){
-    if(!cutting || isFallenSideBranch(station) || drag || owner!==null || state().saw?.depth)return;
+    if(!cutting || isSideStation(station) || drag || owner!==null || state().saw?.depth)return;
     preferredTilt=tilt=value;
     game.setEngineeringCut({...point,tilt});
     sync();
   }
   function angle(direction) {
-    if(drag||phase!=='work'||owner!==null||isFallenSideBranch(station))return;
+    if(drag||phase!=='work'||owner!==null||isSideStation(station))return;
     if(cutting)return changeTilt(THREE.MathUtils.clamp(tilt+45*direction,-45,45));
     const desired=stepAngle(tilt,direction);
     const sign=station.kind==='trunk'?-1:1;
@@ -736,10 +761,10 @@ export function engineeringBench({game,camera,canvas,scene,reset,obstacles,resum
         if(facing<=0)continue;
       }else{
         (p.limb??p.log).group.localToWorld(pos.copy(p.contact));
-        if(pos.distanceTo(camera.position)>reach)continue;
+        if(!node.station.body && pos.distanceTo(camera.position)>reach)continue;
       }
       const saved=history.has(node.id)||(node.id===current&&saw.depth>0);
-      if(!saved && Math.abs(pos.y-selected.point.world.y)>.46)continue;
+      if(!saved && !node.station.body && Math.abs(pos.y-selected.point.world.y)>.46)continue;
       pos.project(camera);
       if(Math.max(Math.abs(pos.x),Math.abs(pos.y),Math.abs(pos.z))>1)continue;
       const x=(1+pos.x)*w/2,y=(1-pos.y)*h/2;

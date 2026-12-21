@@ -59,7 +59,17 @@ export function fallPlan(tree, envelope, saw, y) {
       const crown = envelope.crowns[i];
       if (tree.lean && tree.body === (1 << i)) return sector(crown, measured, level);
       const pivot = tree.shape.stems[i].center(y);
-      const dir = tree.stems[i].com.clone().add(tree.sway).sub(pivot).setY(0).normalize();
+      const stem = tree.stems[i];
+      let center = stem.com;
+      if (stem.mass === 0) {
+        const wood = tree.voxels.measure(1 << i);
+        if (!(wood.volume > 0) || !Number.isFinite(wood.volume))
+          throw new Error(`fallPlan: нет древесины у стоящего ствола ${i}, объём ${wood.volume}`);
+        center = wood.center;
+        if (!Number.isFinite(center.x) || !Number.isFinite(center.y) || !Number.isFinite(center.z))
+          throw new Error(`fallPlan: некорректный центр древесины ствола ${i}: ${center.toArray()}`);
+      }
+      const dir = center.clone().add(tree.sway).sub(pivot).setY(0).normalize();
       return sector(crown, dir, y);
     };
     return { ...individual(selected), other: individual(1-selected) };
