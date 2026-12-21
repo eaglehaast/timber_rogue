@@ -6,6 +6,10 @@ const radiusAt = (x, z) => Math.hypot(x, z / DEPTH);
 function rimRadius(angle) {
   return 1 + 0.047 * Math.sin(3 * angle + 1) + 0.037 * Math.sin(7 * angle) + 0.025 * Math.cos(13 * angle);
 }
+export function emberEdge(angle) {
+  const r = rimRadius(angle);
+  return [r * Math.cos(angle), r * Math.sin(angle) * DEPTH];
+}
 export function isOnEmberBed(x, z) {
   return radiusAt(x, z) <= rimRadius(Math.atan2(z / DEPTH, x));
 }
