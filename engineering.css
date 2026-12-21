@@ -11,7 +11,7 @@ body[data-mode="engineering"] #hud { overflow: hidden; container-type: size; }
 body[data-mode="engineering"] #hud > :not(#held-saw):not(#stick), body[data-mode="engineering"] #orientation { display: none !important; }
 body[data-mode="engineering"] #held-saw {
   left: auto !important; top: auto !important; right: -2%; bottom: -5%;
-  width: min(62%, 70cqh, 620px) !important; height: auto !important; aspect-ratio: 3 / 2; transform: none !important;
+  width: min(70%, 70cqh, 620px) !important; height: auto !important; aspect-ratio: 3 / 2; transform: none !important;
 }
 body[data-mode="engineering"] #stick {
   left: 14px !important; top: auto !important; bottom: 12px; width: 86px !important; height: 86px !important;
