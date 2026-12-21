@@ -10,9 +10,11 @@ const context = new Proxy({
   fill() { circles.at(-1).color = this.fillStyle; },
   clearRect() { circles.length = 0; },
   createRadialGradient: () => ({ addColorStop() {} }),
+  createLinearGradient: () => ({ addColorStop() {} }),
 }, { get: (target, key) => target[key] ?? (() => {}) });
 const otherContext = new Proxy({
   createRadialGradient: () => ({ addColorStop() {} }),
+  createLinearGradient: () => ({ addColorStop() {} }),
 }, { get: (target, key) => target[key] ?? (() => {}) });
 const elements = new Map(), listeners = {};
 function element(key) {
@@ -45,6 +47,8 @@ globalThis.document = {
 };
 globalThis.addEventListener = (type, handler) => { listeners[type] = handler; };
 globalThis.localStorage = { getItem: () => null, setItem() {} };
+globalThis.requestAnimationFrame = () => 1;
+globalThis.cancelAnimationFrame = () => {};
 const { engineeringBench, spatialNodes } = await import('./src/engineering-bench.js');
 const v = (x, y, z) => new THREE.Vector3(x, y, z);
 const axis = makeAxis([v(-1.5, 0.4, 0), v(1.5, 0.4, 0)], () => 0.12, {});
