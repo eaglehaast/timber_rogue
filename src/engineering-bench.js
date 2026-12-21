@@ -847,7 +847,7 @@ export function engineeringBench({game,camera,canvas,scene,reset,obstacles,resum
   });
   canvas.addEventListener('pointerdown',e=>{
     if((phase!=='survey' && !fallView)||e.button!==0 || look) return;
-    look={id:e.pointerId,x:e.clientX,y:e.clientY,startX:e.clientX,startY:e.clientY,moved:false,fromFall:Boolean(fallView)};
+    look={id:e.pointerId,grasp:state().grasp,x:e.clientX,y:e.clientY,startX:e.clientX,startY:e.clientY,moved:false,fromFall:Boolean(fallView)};
     canvas.setPointerCapture(e.pointerId);
   });
   canvas.addEventListener('pointermove',e=>{
@@ -864,8 +864,10 @@ export function engineeringBench({game,camera,canvas,scene,reset,obstacles,resum
   function finishLook(e) {
     if(look?.id!==e.pointerId)return;
     const tap=!look.fromFall && !look.moved && Math.hypot(e.clientX-look.startX,e.clientY-look.startY)<8;
+    const heldAtStart=look.grasp;
     look=null;
-    if(!marks || !tap || phase!=='survey' || e.type!=='pointerup' || state().grasp)return;
+    if(!marks || !tap || phase!=='survey' || e.type!=='pointerup' || heldAtStart!==state().grasp)return;
+    if(heldAtStart)return interact();
     const box=canvas.getBoundingClientRect();
     const target=marks.pick(e.clientX-box.left,e.clientY-box.top,camera);
     if(target)interact(target);

@@ -413,7 +413,7 @@ export function createWoodyard({ scene, origin = new THREE.Vector3(), yaw = 0, w
 
   function removeFuel(fuel) {
     removeWood(fuel.object);
-    fuel.coating?.dispose();
+    fuel.coatings?.forEach(layer => layer.dispose());
   }
 
   function makeDustPuff(position) {
@@ -501,7 +501,7 @@ export function createWoodyard({ scene, origin = new THREE.Vector3(), yaw = 0, w
     for (const item of items) {
       if (!item.object?.isObject3D || !item.wood || !Number.isFinite(item.wood.mass) || item.wood.mass <= 0)
         throw new Error('sendToCampfire: некорректное тело или масса древесины');
-      if ((item.wood.kind === 'branch' || item.wood.kind === 'twig') && !item.limb)
+      if ((item.wood.kind === 'branch' || item.wood.kind === 'twig') && !item.limb && !item.limbs?.length)
         throw new Error('sendToCampfire: ветвь должна сохранить исходную геометрию Limb');
       if (objects.has(item.object) || acceptedWood.has(item.object))
         throw new Error('sendToCampfire: древесина уже принята');
@@ -519,12 +519,12 @@ export function createWoodyard({ scene, origin = new THREE.Vector3(), yaw = 0, w
       );
       fuelStaging.attach(item.object);
       burningItems.push({
-        object: item.object, limb: item.limb, wood: item.wood, local, yaw,
+        object: item.object, limbs: item.limbs ?? [item.limb], wood: item.wood, local, yaw,
         mass: item.wood.mass, length: item.wood.length, reach: item.reach ?? item.wood.length / 2,
         targetPos, targetQuat, baseScale: item.object.scale.clone(),
         flyT: 0, burnT: 0, flyDuration: FUEL_DROP_DURATION,
         burnDuration: item.wood.kind === 'twig' ? 4.2 : 6.8,
-        coating: null, deposited: false,
+        coatings: null, deposited: false,
       });
     }
     if (body.items) body.object.removeFromParent();
@@ -650,12 +650,12 @@ export function createWoodyard({ scene, origin = new THREE.Vector3(), yaw = 0, w
       } else {
         b.burnT += dt / b.burnDuration;
         const p = Math.min(1, b.burnT);
-        if (!b.coating) {
-          b.coating = scorchLimb(b.limb, b.reach);
+        if (!b.coatings) {
+          b.coatings = b.limbs.map(limb => scorchLimb(limb, b.reach));
           campfire.ignite(b.local.x, b.local.y);
         }
         lit = true;
-        b.coating.burn.value = p;
+        for (const layer of b.coatings) layer.burn.value = p;
         const collapse = THREE.MathUtils.smoothstep(p, 0.62, 1);
         const scale = 1 - 0.82 * collapse;
         b.object.scale.copy(b.baseScale).multiplyScalar(scale);
