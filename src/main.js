@@ -36,6 +36,7 @@ import { captureFellingAttempt, failedAttemptMatches, restoreFellingAttempt } fr
 import { mapleYardOptions } from './maple-yard-options.js';
 import { createFallObserver, playerSquashed } from './fall-observer.js';
 import { makeFallView } from './fall-view.js';
+import { isFallenSideBranch } from './engineering-bench.js';
 
 let woodyard = null;
 let stillLeaves = null, stillLeavesDirty = false;
@@ -241,8 +242,15 @@ function plantTree(resource, bark, legacyLeaves) {
   return { skeleton, stems, skin, legacyLeaves, stillGeometry: resource.still };
 }
 
-// Вес ствола над зоной — кроны и всех его нижних ветвей: { mass, com, inertia }.
-const heft = (stem) => combine([stem.crown, ...stem.lows.map((l) => l.limb)].map((limb) => limb.weight));
+// Вес ствола над зоной — кроны и нижних ветвей; у ветви без массы нет центра тяжести.
+function heft(stem) {
+  const weights = [stem.crown, ...stem.lows.map((l) => l.limb)].map((limb) => limb.weight);
+  for (const { mass } of weights) {
+    if (!Number.isFinite(mass) || mass < 0) throw new Error(`heft: некорректная масса ветви ${mass}`);
+  }
+  const weighted = weights.filter(({ mass }) => mass > 0);
+  return weighted.length ? combine(weighted) : { mass: 0, com: null, inertia: null };
+}
 
 // Все ветки дерева: кроны, нижние ветви и отпиленные куски.
 const bodyLimbs = body => body.limbs ?? (body.limb ? [body.limb] : []);
@@ -534,16 +542,27 @@ function weigh() {
 function updateWeightFromZone() {
   const { stems, body, zoneStats } = round;
   const own = stems.filter((s, i) => body & (1 << i));
+  for (const s of own) {
+    if (!Number.isFinite(s.mass) || s.mass < 0)
+      throw new Error(`updateWeightFromZone: некорректная масса ствола ${s.mass}, дерево ${round.slot}`);
+  }
+  const weightedStems = own.filter((s) => s.mass !== 0);
   const zoneMass = DENSITY * zoneStats.count * VOXEL ** 3;
   round.mass = own.reduce((m, s) => m + s.mass, zoneMass);
+  if (!(round.mass > 0) || !Number.isFinite(round.mass))
+    throw new Error(`updateWeightFromZone: некорректная масса ${round.mass}, дерево ${round.slot}, стволы ${body}`);
   const weighted = new THREE.Vector3(zoneStats.x, zoneStats.y, zoneStats.z).multiplyScalar(DENSITY * VOXEL ** 3);
-  round.com = own.reduce((c, s) => c.addScaledVector(s.com, s.mass), weighted).divideScalar(round.mass);
+  round.com = weightedStems.reduce((c, s) => c.addScaledVector(s.com, s.mass), weighted).divideScalar(round.mass);
+  if (!Number.isFinite(round.com.x) || !Number.isFinite(round.com.y) || !Number.isFinite(round.com.z))
+    throw new Error(`updateWeightFromZone: некорректный центр массы дерева ${round.slot}: ${round.com.toArray()}`);
   round.weight = round.mass * G;
   const at = own.reduce((p, s) => p.add(s.bend.position), new THREE.Vector3()).divideScalar(own.length);
-  round.spin = own.reduce((m, s) => {
+  round.spin = weightedStems.reduce((m, s) => {
     const d = s.com.clone().sub(at);
     return m + s.inertia.elements[4] + s.mass * (d.x * d.x + d.z * d.z);
   }, 0);
+  if (!Number.isFinite(round.spin))
+    throw new Error(`updateWeightFromZone: некорректная инерция ${round.spin}, дерево ${round.slot}`);
 }
 
 // Поворот пилы, которую держат горизонтально и смотрят по yaw. В осях пилы x — вдоль шины (side),
@@ -3319,8 +3338,8 @@ export async function attachGame({ scene: yard, camera: eyes, ground: floor, gro
       const along = target.radial.clone().negate();
       const side = along.clone().cross(kerf.normal);
       const q = new THREE.Quaternion().setFromRotationMatrix(new THREE.Matrix4().makeBasis(side, along, kerf.normal));
-      const fallenBranchCut = axis.stem === undefined
-        && tree.world.bodies.some(body => body.limb === limb || body.limbs?.includes(limb));
+      const body = tree.world.bodies.find(body => body.limb === limb || body.limbs?.includes(limb));
+      const fallenBranchCut = isFallenSideBranch(body, limb, axis);
       if (!fallenBranchCut) q.multiply(new THREE.Quaternion().setFromAxisAngle(TURN, THREE.MathUtils.degToRad(tilt)));
       const fresh = { tree, limb, kerf, origin: contact.clone(), edge: contact.clone(), q, depth: 0, under: false, fallenBranchCut };
       saw = target.resume ?? fresh;
