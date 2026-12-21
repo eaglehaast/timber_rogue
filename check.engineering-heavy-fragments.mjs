@@ -187,7 +187,7 @@ execFileSync(process.execPath, [fileURLToPath(import.meta.url), '--detached'], {
   assert.ok(body, 'отдельное тело зарегистрировано в мире дерева');
   settle(tree, body, tick);
   const wood = classifyLimbBody(body).wood;
-  assert.ok(wood.tooHeavy && wood.mass > 70, 'руки не могут взять тяжёлое тело');
+  assert.ok(!wood.tooHeavy && wood.canDrag && wood.mass > 70, 'тяжёлую развилку можно тащить');
   assert.ok(body.limbs.every(limb => limb.parts[0].cutFrom));
   const yard = yardTargets((owner, object) => spatialNodes(owner, game.engineeringAccessRange(), object),
     [], game.reachableWood);
@@ -203,9 +203,12 @@ execFileSync(process.execPath, [fileURLToPath(import.meta.url), '--detached'], {
       yard.reset();
       const hand = yard.scan(game.probe(), camera, 1280, 800).find(item => item.body === body);
       if (!hand) continue;
-      assert.equal(hand.type, 'heavy');
+      assert.equal(hand.type, 'hand');
       game.handleEngineeringWood(hand);
-      assert.equal(game.probe().grasp, null, 'игра отказывает в захвате');
+      assert.strictEqual(game.probe().grasp?.body, body, 'игра разрешает волочение');
+      game.handleEngineeringWood(null);
+      assert.equal(game.probe().grasp, null, 'игрок отпускает древесину');
+      settle(tree, body, tick);
       witnessed = true;
       break;
     }
@@ -224,15 +227,10 @@ execFileSync(process.execPath, [fileURLToPath(import.meta.url), '--detached'], {
   assert.ok(short, 'получен самостоятельный короткий фрагмент');
   settle(tree, short, tick);
   const shortWood = classifyLimbBody(short).wood;
-  assert.equal(shortWood.tooHeavy, true);
-  const shortTarget = chooseSaw(game, camera, tree, short);
-  const part = short.limbs[0].parts[0];
-  assert.ok(Math.abs(shortTarget.node.point.s - (part.from + part.to) / 2) < 1e-6);
-  const shortPieces = cut(game, tree, shortTarget, tick);
-  assert.ok(!tree.world.bodies.includes(short) && shortPieces.length >= 2);
-  assert.ok(shortPieces.every(piece => 1 / piece.invMass < 1 / short.invMass),
-    'разрез короткого тяжёлого тела действительно уменьшает массу частей');
-  console.log(`Ручная разделка: ${wood.mass} кг; короткий фрагмент ${shortWood.mass} кг разделён надвое.`);
+  assert.equal(shortWood.tooHeavy, false);
+  assert.equal(spatialNodes(tree, wide, short).length, 0,
+    'короткий переносимый фрагмент не получает лишних точек');
+  console.log(`Ручная разделка: ${wood.mass} кг; короткий фрагмент ${shortWood.mass} кг можно перемещать.`);
 }
 
 {
@@ -304,6 +302,14 @@ if (process.argv[2] === '--voxel') {
   assert.ok(wood.tooHeavy && wood.cm === 50 && wood.mass > 70);
   const target = chooseSaw(game, camera, tree, body);
   assert.ok(target.node.row > 0 && target.node.row < part.ny - 1, 'точка внутри древесины');
+  game.selectEngineeringHands();
+  const yard = yardTargets((owner, object) => spatialNodes(owner, game.engineeringAccessRange(), object),
+    [], game.reachableWood);
+  const hand = yard.scan(game.probe(), camera, 1280, 800).find(item => item.body === body);
+  assert.equal(hand?.type, 'heavy', 'комель доступен рукам, но слишком тяжёл');
+  game.handleEngineeringWood(hand);
+  assert.equal(game.probe().grasp, null, 'игра отказывает в перемещении тяжёлого комля');
+  game.selectEngineeringSaw();
   const previous = new Set(tree.world.bodies), row = target.node.row;
   const initial = part.sums[row * 16];
   game.setEngineeringCut({ ...target.node.point, tilt: 0 }, tree);
