@@ -1,3 +1,4 @@
+import { dropMarks } from './drop-marks.js';
 import * as THREE from 'three';
 import { mapleKey, mapleRadii, variantsPerRadius } from './maple-library.js';
 import { attachGame } from './main.js';
@@ -255,6 +256,7 @@ export async function startFallStand({ engineering = false, intro } = {}) {
       : engineering ? { Smoke: (await import('./smoke.js')).Smoke } : undefined,
     treePlots: yardScene ? engineeringYardPlots : supportFixture ? [{ x: 0, z: 0, r: radius }, { x: 4.4, z: 10.7, r: 0.2 }] : [{ x: 0, z: 0, r: radius }],
     study, crowns: yardCrowns });
+  const markDrop = yardScene && dropMarks(game.probe().woodyard);
   function resumePlayer(down, tree) {
     const side = new THREE.Vector3(-direction.z, 0, direction.x);
     const at = down ? direction.clone().multiplyScalar(1.65).addScaledVector(side, 0.78) : new THREE.Vector3(0, 0, 0.82);
@@ -399,6 +401,7 @@ export async function startFallStand({ engineering = false, intro } = {}) {
     const begin = performance.now();
     stepWind(dt);
     game.tick(now, dt);
+    if (yardScene) markDrop(game.probe().grasp, camera);
     if (drawCrowns) drawCrowns(study.limbs(),stage === 'down' ? wind.time*.14 : wind.time,
       compareCrowns ? study.trunkBark() : undefined);
     const cost = performance.now() - begin;
