@@ -3,7 +3,9 @@ import assert from 'node:assert/strict';
 // Настоящие обработчики стенда и камера. Только окружение страницы и движок заменены для запуска без браузера.
 globalThis.location={search:'?stand=engineering&ui=mobile'};
 T.TextureLoader.prototype.load=()=>new T.Texture();
-const ctx=new Proxy({createRadialGradient:()=>({addColorStop(){}})},{get:(o,k)=>o[k]??(()=>{})});
+globalThis.cancelAnimationFrame=()=>{};
+globalThis.matchMedia=()=>({matches:true});
+const ctx=new Proxy({createLinearGradient:()=>({addColorStop(){}}),createRadialGradient:()=>({addColorStop(){}})},{get:(o,k)=>o[k]??(()=>{})});
 const elements=new Map(), listeners={};
 const savedValues=new Map();
 globalThis.localStorage={getItem:k=>savedValues.get(k),setItem:(k,v)=>savedValues.set(k,String(v))};

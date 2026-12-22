@@ -86,7 +86,7 @@ export function fallPlan(tree, envelope, saw, y) {
 }
 
 export function paintDrawing(canvas, draw, compact=false) {
-  const g = canvas.getContext('2d'), w = compact ? 208 : 320, h = 156;
+  const g = canvas.getContext('2d'), w = compact ? 256 : 320, h = 156;
   g.setTransform(canvas.width/w, 0, 0, canvas.height/h, 0, 0);
   g.clearRect(0, 0, w, h);
   g.strokeStyle = '#b2bdac55'; g.lineWidth = .55;
@@ -98,9 +98,18 @@ export function paintDrawing(canvas, draw, compact=false) {
   return draw(g);
 }
 
-export function drawPlan(g, tree, envelope, forecast, player, obstacles, trees, compact=false, threats=new Set()) {
-  const { dir, reach, half } = forecast, scale = 66 / Math.max(reach, forecast.other?.reach ?? 0, ...(forecast.tips ?? []).map(p=>p.length()), envelope.spread, 1);
-  const x = compact ? 104 : 138, y = compact ? 78 : 81;
+export function drawPlan(g, tree, envelope, forecast, player, obstacles, trees, compact=false, threats=new Set(),fire=null) {
+  const { dir, reach, half } = forecast, scale = fire ? 5.9 : 66 / Math.max(reach, forecast.other?.reach ?? 0, ...(forecast.tips ?? []).map(p=>p.length()), envelope.spread, 1);
+  const x = fire ? 128+tree.base.x*scale : compact ? 128 : 138;
+  const y = fire ? 78+tree.base.z*scale : compact ? 78 : 81;
+  if(fire){
+    g.fillStyle='#f6eedb';g.fillRect(0,0,256,156);
+    g.strokeStyle='#a59a6d66';g.lineWidth=.8;
+    for(let i=1;i<115;i++){
+      const a=14+i*47%226,b=10+i*i*17%136;
+      segment(g,a,b,a+1,b-3);segment(g,a+2,b,a+4,b-2);
+    }
+  }
   const houses=[];
   const at = (px, pz) => [x + (px - tree.base.x)*scale, y + (pz - tree.base.z)*scale];
   g.strokeStyle = '#526b64'; g.lineWidth = 1.4;
@@ -113,7 +122,28 @@ export function drawPlan(g, tree, envelope, forecast, player, obstacles, trees, 
     } else if (obstacle.kind === 'fence' || obstacle.kind === 'utility') points = obstacle.points;
     else throw new Error(`drawPlan: неизвестное препятствие ${obstacle.kind}`);
     if(compact && obstacle.kind==='house') houses.push(points);
-    if(obstacle.kind==='fence') g.setLineDash([5,3]);
+    if(fire && obstacle.kind==='house'){
+      const [cx,cy]=at(obstacle.x,obstacle.z),w=obstacle.w*scale/2,d=obstacle.d*scale/2;
+      g.save();g.translate(cx,cy);g.rotate(-obstacle.yaw);
+      g.fillStyle='#dac59e';g.fillRect(-w,-d,w,d*2);
+      g.fillStyle='#ab8b65';g.fillRect(0,-d,w,d*2);
+      g.strokeStyle='#674d37';g.lineWidth=.7;
+      for(let j=-d+2;j<d;j+=3)segment(g,-w,j,w,j);
+      g.lineWidth=1.8;segment(g,0,-d,0,d);g.restore();
+    }
+    if(obstacle.kind==='fence'){
+      if(fire){
+        g.strokeStyle='#785938';g.lineWidth=2;
+        for(let i=1;i<points.length;i++){
+          const [ax,ay]=at(...points[i-1]),[bx,by]=at(...points[i]);
+          const count=Math.round(Math.hypot(bx-ax,by-ay)/5);
+          for(let j=0;j<count;j++){
+            const a=ax+(bx-ax)*j/count,b=ay+(by-ay)*j/count;
+            if(ax===bx)segment(g,a-2,b,a+2,b);else segment(g,a,b-2,a,b+2);
+          }
+        }
+      }else g.setLineDash([5,3]);
+    }
     if(obstacle.kind==='utility') {
       if(obstacle.utility==='power')g.setLineDash([2,2]);
       for(let i=1;i<points.length;i++){
@@ -132,7 +162,24 @@ export function drawPlan(g, tree, envelope, forecast, player, obstacles, trees, 
     if(obstacle.kind==='fence' || obstacle.kind==='utility') g.setLineDash([]);
     if(obstacle.kind==='utility') {g.strokeStyle='#526b64';g.lineWidth=1.4;}
   }
+  if(fire){
+    const [fx,fy]=at(fire.x,fire.z);
+    g.save();g.translate(fx,fy);g.strokeStyle='#794126';g.lineWidth=2;
+    segment(g,-7,6,7,3);segment(g,-7,3,7,6);
+    g.fillStyle='#c44922';g.fill(new Path2D('M0 4Q-10 3 -4 -7L-2 -3Q2 -7 0 -13Q13 1 0 4Z'));
+    g.fillStyle='#ffda78';g.fill(new Path2D('M0 4Q-5 3 1 -4Q5 3 0 4Z'));g.restore();
+  }
   for (const other of trees) {
+    if(fire){
+      const [a,b]=at(other.base.x,other.base.z);
+      g.save();g.translate(a,b);g.strokeStyle='#324a38';g.lineWidth=1.6;
+      if(other.standing && !other.done){
+        g.fillStyle='#a3ac78';
+        const crown=new Path2D('M-6 1Q-9 -4 -4 -5Q0 -10 4 -5Q9 -4 6 1Q7 6 2 6Q-6 9 -6 1Z');
+        g.fill(crown);g.stroke(crown);segment(g,-4,2,0,-3);segment(g,-1,4,3,-1);
+      }else{g.beginPath();g.arc(0,0,2.5,0,TAU);g.stroke();}
+      g.restore();continue;
+    }
     if (other === tree) continue;
     const [ox,oz] = at(other.base.x,other.base.z);
     g.beginPath(); g.arc(ox,oz,other.shape.radius*scale,0,TAU); g.stroke();
@@ -172,6 +219,13 @@ export function drawPlan(g, tree, envelope, forecast, player, obstacles, trees, 
     arrow(g,x,y,p.x/len,p.z/len,len*scale,i?blue:'#803621');
     g.setLineDash([]);
   });
+  if(fire){
+    const [a,b]=at(player.pos.x,player.pos.z);
+    g.save();g.translate(a,b);g.rotate(-player.yaw);
+    const mark=new Path2D('M0 -10L6 7L0 4L-6 7Z');
+    g.fillStyle='#20475b';g.strokeStyle=paper;g.lineWidth=2;g.fill(mark);g.stroke(mark);g.restore();
+    return;
+  }
   g.fillStyle=ink; g.beginPath(); g.arc(x,y,Math.max(3,tree.shape.radius*scale),0,TAU); g.fill();
   if(compact){
     const a=Math.atan2(player.pos.z-tree.base.z,player.pos.x-tree.base.x);
