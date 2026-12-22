@@ -32,11 +32,11 @@ assert.equal(showGapArrows('work', { ...saw, limb: {} }), false);
 assert.equal(showGapArrows('survey', saw), false);
 assert.equal(showGapArrows('work', null), false);
 
-const intact = { intact: [{}] };
-assert.ok(Math.abs(remainingStrength({ load: .6 }, intact).percent - 40) < 1e-10);
-assert.ok(Math.abs(remainingStrength({ load: .8 }, intact).percent - 20) < 1e-10);
-assert.ok(remainingStrength({ load: .3, balanced: true }, intact).percent < 100);
-assert.ok(remainingStrength({ load: .3 }, intact).percent > remainingStrength({ load: .8 }, intact).percent);
+const strengthAt=lean=>remainingStrength({lean,sec:{intact:[{}]},stems:[{}],standing:1,voxels:{cutHigh:0}});
+assert.ok(Math.abs(strengthAt({ load: .6 }).percent - 40) < 1e-10);
+assert.ok(Math.abs(strengthAt({ load: .8 }).percent - 20) < 1e-10);
+assert.ok(strengthAt({ load: .3, balanced: true }).percent < 100);
+assert.ok(strengthAt({ load: .3 }).percent > strengthAt({ load: .8 }).percent);
 
 function mapDirection(dir) {
   const arcs = [], labels = [];

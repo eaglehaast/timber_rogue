@@ -1,3 +1,4 @@
+import {inclinometer} from './yard-panel.js';
 import { strengthRuler } from './strength-ruler.js';
 import { recall, keep } from './preferences.js';
 import { brassExit, sawDisplay } from './mobile-saw-display.js';
@@ -59,19 +60,12 @@ function endGrain() {
 export function mobileSaw(stand, {begin, release, withdraw, changeTilt}) {
   stand.insertAdjacentHTML('beforeend', `
     <div class="ms-top">
-      <div class="ms-strength" role="img"><strong>—</strong><canvas width="600" height="204" aria-hidden="true"></canvas></div>
+      <div class="ms-strength" role="img"><span>Прочность</span><strong>—</strong><canvas width="600" height="204" aria-hidden="true"></canvas></div>
       <div class="ms-lengths" hidden></div>
       <div class="ms-angle" aria-label="Наклон дерева">
-        <svg viewBox="0 0 42 40" aria-hidden="true">
-          <path d="M15 35V4" stroke="#718378" stroke-dasharray="2 2"/>
-          <path d="M15 10Q20 9 25 12" stroke="#a04528" stroke-width="1.7" fill="none"/>
-          <g transform="rotate(22 15 35)" stroke="#294340" stroke-linecap="round">
-            <path fill="#d2dcc5" stroke-width="1.6" d="M8 22Q2 18 8 12Q8 5 15 5Q22 5 22 12Q28 19 21 22Q15 25 8 22Z"/>
-            <path d="M15 35V13M15 20L11 16M15 18L19 14" stroke-width="2" fill="none"/>
-          </g><path d="M4 36H36" stroke="#294340"/>
-        </svg><strong></strong>
+        <span>Наклон дерева</span>${inclinometer}<strong></strong>
       </div>
-      <button class="ms-map" aria-label="Увеличить или уменьшить карту" aria-expanded="false"><canvas width="480" height="360"></canvas>
+      <button class="ms-map" aria-label="Увеличить или уменьшить карту" aria-expanded="false"><canvas width="624" height="380"></canvas>
         <span class="ms-map-key"><b></b><i></i>У пилы<i></i>Второй ствол</span>
       </button>
     </div>
@@ -82,7 +76,7 @@ export function mobileSaw(stand, {begin, release, withdraw, changeTilt}) {
           <g transform="translate(181.5 -32.46) scale(1.03)" fill="none" stroke="#745634" opacity=".29">${endGrain()}</g>
         </svg>
         <div class="ms-pitch">
-          <b>Наклон</b>
+          <b>Наклон шины</b>
           <div class="ms-angles"><span>+45°</span><span>0°</span><span>−45°</span></div>
           <input aria-label="Наклон шины" type="range" min="-45" max="45" step="45" value="0">
         </div>
@@ -213,13 +207,16 @@ export function mobileSaw(stand, {begin, release, withdraw, changeTilt}) {
     read(strength,angle,warning,lengths,fallen,tree){
       el('strength').hidden=fallen;
       el('map').hidden=fallen;
-      el('angle').hidden=Boolean(lengths);
+      el('angle').hidden=fallen;
       el('lengths').hidden=!lengths;
       if(lengths) el('lengths').textContent=lengths.map((fragment,index)=>
         `${index ? 'К вершине' : 'К комлю'}: ${fragment.display} · ${fragment.fitsPile ? 'в поленницу' : fragment.needsCutting ? 'разделать' : 'не подходит'}`).join(' / ');
       if(fallen) ruler.reset();
       else ruler.update(tree,strength);
+      const degrees=parseFloat(angle), magnitude=Math.abs(degrees);
       el('angle strong').textContent=angle;
+      el('angle').style.color=magnitude<=6?'#316448':magnitude<=11?'#996308':'#af3824';
+      el('needle').setAttribute('transform','rotate('+Math.sign(degrees)*Math.min(33,magnitude*1.8+4)+')');
       el('left output').textContent=warning;
     }
   };

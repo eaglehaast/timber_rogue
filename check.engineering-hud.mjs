@@ -1,3 +1,4 @@
+import {treeCounts} from './src/yard-panel.js';
 import assert from 'node:assert/strict';
 import * as THREE from 'three';
 
@@ -6,7 +7,7 @@ THREE.TextureLoader.prototype.load=()=>new THREE.Texture();
 const {formatTreeTilt,remainingStrength}=await import('./src/engineering-bench.js');
 const {strengthDisplay}=await import('./src/mobile-saw.js');
 
-assert.equal(formatTreeTilt(0),'Дерево прямое');
+assert.equal(formatTreeTilt(0),'0°');
 assert.equal(formatTreeTilt(THREE.MathUtils.degToRad(12)),'12°');
 
 const intact={
@@ -22,4 +23,5 @@ assert.equal(remainingStrength({...intact,voxels:{cutHigh:0}}),null);
 assert.equal(remainingStrength({...intact,standing:0}),null);
 assert.deepEqual(strengthDisplay(null),{label:'—',width:'0%'});
 
+assert.deepEqual(treeCounts([{standing:3},{standing:1},{standing:1,done:true},{standing:0}]),[2,2]);
 console.log('Наклон и прочность в HUD проверены.');
