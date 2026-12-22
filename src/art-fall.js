@@ -2,10 +2,10 @@ import * as THREE from 'three';
 import { Limb, THIN } from './limbs.js';
 import { pointAt, section } from './maple.js';
 import { collisionSearch } from './fall-contact.js';
+import { FALL_DEFLECTION_LIMIT, FALL_ROLL_LIMIT } from './fall-limits.js';
 
 const UP = new THREE.Vector3(0, 1, 0);
 const smooth = THREE.MathUtils.smoothstep;
-const clamp = THREE.MathUtils.clamp;
 const BRANCHES = 3;
 export const FALL_BRANCH_MIN_RADIUS = 0.05;
 
@@ -83,7 +83,7 @@ export function loadBearingCapsules(limb) {
 // В мировых координатах. query вызывается один раз для окрестности падения. У соседа
 // или постройки достаточно box (Box3), root владельца и необязательного onHit(point). Цепочки узлов
 // принадлежат разным стволам и не соединяются между собой поперёк развилки.
-export function planFall(origin, direction, radius, chains, floor, query = () => [], owner, groundSupports = [], from = 0) {
+export function planFall(origin, direction, radius, chains, floor, query = () => [], owner, groundSupports = [], from = 0, rollAt = () => 0) {
   const axis = UP.clone().cross(direction).normalize();
   const reach = Math.max(...chains.flat().map(k => k.p.distanceTo(origin) + k.r)) + 2 * radius + 1;
   const bounds = new THREE.Box3().setFromCenterAndSize(origin, new THREE.Vector3().setScalar(2 * reach));
@@ -94,7 +94,8 @@ export function planFall(origin, direction, radius, chains, floor, query = () =>
     section(support.axis, support.to).r,
   ) >= FALL_BRANCH_MIN_RADIUS);
   const advance = 2 * radius + 0.28;
-  const heel = new THREE.Vector3(), q = new THREE.Quaternion(), triangle = new THREE.Triangle(), box = new THREE.Box3();
+  const heel = new THREE.Vector3(), q = new THREE.Quaternion(), rollRotation = new THREE.Quaternion();
+  const triangle = new THREE.Triangle(), box = new THREE.Box3();
   const supportPoint = new THREE.Vector3();
   function pose(angle, at, orientation) {
     const slide = smooth(angle, 0.38, 1.43);
@@ -108,13 +109,21 @@ export function planFall(origin, direction, radius, chains, floor, query = () =>
     pose(angle, heel, q);
     relative.forEach((chain, j) => chain.forEach((p, i) => out[j][i].copy(p).applyQuaternion(q).add(heel)));
   }
+  function writeGround(angle, out) {
+    pose(angle, heel, q);
+    q.multiply(rollRotation.setFromAxisAngle(UP, rollAt(angle)));
+    relative.forEach((chain, j) => chain.forEach((p, i) => out[j][i].copy(p).applyQuaternion(q).add(heel)));
+  }
   const before = buffer(), after = buffer();
+  const groundAfter = buffer();
   function contact(left, right) {
     write(left, before);
     write(right, after);
+    writeGround(right, groundAfter);
     for (let j = 0; j < chains.length; j++) {
       for (let i = 1; i < chains[j].length; i++) {
         const a = before[j][i - 1], b = before[j][i], c = after[j][i], d = after[j][i - 1];
+        const groundPoint = groundAfter[j][i];
         const r = chains[j][i].r;
         for (const obstacle of obstacles) {
           box.copy(obstacle.box).expandByScalar(Math.max(r, chains[j][i - 1].r));
@@ -124,10 +133,12 @@ export function planFall(origin, direction, radius, chains, floor, query = () =>
             return { obstacle, point };
           }
         }
-        if (c.y - r <= floor(c.x, c.z)) return { point: c.clone().setY(floor(c.x, c.z)) };
+        const height = floor(groundPoint.x, groundPoint.z);
+        if (groundPoint.y - r <= height) return { point: groundPoint.clone().setY(height) };
       }
     }
     pose(right, heel, q);
+    q.multiply(rollRotation.setFromAxisAngle(UP, rollAt(right)));
     for (const support of groundSupports) {
       for (const fraction of [0, 0.5, 1]) {
         const s = THREE.MathUtils.lerp(support.from, support.to, fraction);
@@ -215,12 +226,12 @@ export function animateFall(tree, fall, { floor, query, supports, supportVersion
   const chains = trunkChains(tree, fall);
   let moving = fallingCapsules(tree, fall);
   const groundSupports = () => moving.filter(capsule => capsule.kind === 'branch');
-  let plan = planFall(origin, direction, tree.voxels.radius, chains, floor, query, tree.root, groundSupports());
-  const at = new THREE.Vector3(), rotation = new THREE.Quaternion(), yawRotation = new THREE.Quaternion();
+  let plan;
+  const at = new THREE.Vector3(), rotation = new THREE.Quaternion(), yawRotation = new THREE.Quaternion(), rollRotation = new THREE.Quaternion();
   let reach = Math.max(...moving.flatMap(c => [c.a.length(), c.b.length()]));
-  let age = 0, struck = false, start = 0, target = plan.angle, duration;
-  let floorLimit;
+  let age = 0, struck = false, start = 0, target, duration;
   let yawFrom = 0, yawTo = 0, yawStart = 0, yawEnd = 0, broken = 0, energy = 0;
+  let rollFrom = 0, rollTo = 0, rollStart = 0, rollEnd = 0;
   let search = null, searchBounds = null, version;
   let energyBaseline;
   const ignoredTrunks = new Set(), ignoredSupportBranches = new Map(), ignoredMovingBranches = new Map();
@@ -231,13 +242,22 @@ export function animateFall(tree, fall, { floor, query, supports, supportVersion
     if (angle >= yawEnd || yawEnd <= yawStart) return yawTo;
     return THREE.MathUtils.lerp(yawFrom, yawTo, smooth(angle, yawStart, yawEnd));
   }
+  function rollAt(angle) {
+    if (angle <= rollStart) return rollFrom;
+    if (angle >= rollEnd || rollEnd <= rollStart) return rollTo;
+    return THREE.MathUtils.lerp(rollFrom, rollTo, smooth(angle, rollStart, rollEnd));
+  }
+  plan = planFall(origin, direction, tree.voxels.radius, chains, floor, query, tree.root, groundSupports(), 0, rollAt);
+  target = plan.angle;
   function pose(angle, position, orientation) {
     plan.pose(angle, position, orientation);
     const yaw = yawAt(angle);
-    if (!yaw) return;
-    yawRotation.setFromAxisAngle(UP, yaw);
-    position.sub(origin).applyQuaternion(yawRotation).add(origin);
-    orientation.premultiply(yawRotation);
+    if (yaw) {
+      yawRotation.setFromAxisAngle(UP, yaw);
+      position.sub(origin).applyQuaternion(yawRotation).add(origin);
+      orientation.premultiply(yawRotation);
+    }
+    orientation.multiply(rollRotation.setFromAxisAngle(UP, rollAt(angle)));
   }
   function comHeight() {
     tree.root.updateWorldMatrix(true, true);
@@ -258,6 +278,7 @@ export function animateFall(tree, fall, { floor, query, supports, supportVersion
     fall.replans++;
   }
   function ignore(movingPart, support) {
+    if (support.axis?.level > 0 && support.r < FALL_BRANCH_MIN_RADIUS) return true;
     if (support.tree && (support.voxel || support.axis?.level === 0) && ignoredTrunks.has(support.tree)) return true;
     if (support.limb && support.axis?.level > 0 && ignoredSupportBranches.get(support.limb)?.has(support.axis)) return true;
     return movingPart.limb && movingPart.axis && ignoredMovingBranches.get(movingPart.limb)?.has(movingPart.axis);
@@ -285,6 +306,7 @@ export function animateFall(tree, fall, { floor, query, supports, supportVersion
     if (previousHeight !== undefined) energy += tree.weight * Math.max(0, previousHeight - height);
     energyBaseline = height;
     fall.u.copy(direction).applyAxisAngle(UP, yawAt(angle)).setY(0).normalize();
+    fall.roll = rollAt(angle);
     moved();
   }
   function branchCandidates(contact) {
@@ -314,38 +336,25 @@ export function animateFall(tree, fall, { floor, query, supports, supportVersion
     }
     return result;
   }
-  function chooseHeading(contact, angle, bounds) {
+  function slideAtContact(contact, angle) {
     const currentYaw = yawAt(angle);
     const heading = direction.clone().applyAxisAngle(UP, currentYaw).setY(0).normalize();
     const normal = contact.normal.clone().setY(0);
-    if (normal.lengthSq() < 1e-8) normal.set(-heading.z, 0, heading.x);
+    const side = UP.clone().cross(heading);
+    const lateral = normal.dot(side);
+    const sign = Math.abs(lateral) > 1e-8 ? Math.sign(lateral) : (tree.seed & 1 ? 1 : -1);
     normal.normalize();
-    let tangent = heading.clone().addScaledVector(normal, -heading.dot(normal)).normalize();
-    if (tangent.lengthSq() < 1e-8) tangent.set(-normal.z, 0, normal.x).normalize();
-    const options = [tangent, tangent.clone().negate()];
-    const nearby = supports(bounds.expandByVector(new THREE.Vector3(reach, 0, reach)));
-    const treesNear = [...new Set(nearby.map(support => support.tree).filter(other => other && other !== contact.support.tree))];
-    const clearance = candidate => {
-      let nearest = Infinity;
-      const length = Math.max(1, fall.len);
-      for (const other of treesNear) {
-        const offset = other.base.clone().sub(at).setY(0);
-        const along = clamp(offset.dot(candidate), 0, length);
-        const distance = offset.addScaledVector(candidate, -along).length();
-        nearest = Math.min(nearest, distance - tree.voxels.radius - other.voxels.radius);
-      }
-      return nearest;
-    };
-    const left = clearance(options[0]), right = clearance(options[1]);
-    let desired = left === right
-      ? ((tree.seed & 1) ? options[0] : options[1])
-      : left > right ? options[0] : options[1];
-    const crossY = heading.z * desired.x - heading.x * desired.z;
-    const delta = Math.atan2(crossY, heading.dot(desired));
+    const tangent = heading.clone().addScaledVector(normal, -heading.dot(normal));
+    const delta = tangent.lengthSq() < 1e-8 ? sign * Math.PI / 2
+      : Math.atan2(tangent.dot(side), tangent.dot(heading));
     yawFrom = currentYaw;
-    yawTo = currentYaw + delta;
+    yawTo = THREE.MathUtils.clamp(currentYaw + delta, -FALL_DEFLECTION_LIMIT, FALL_DEFLECTION_LIMIT);
     yawStart = angle;
     yawEnd = Math.min(target, angle + Math.min(0.22, Math.max(0.01, (target - angle) * 0.45)));
+    rollFrom = rollAt(angle);
+    rollTo = THREE.MathUtils.clamp(rollFrom + sign * FALL_DEFLECTION_LIMIT, -FALL_ROLL_LIMIT, FALL_ROLL_LIMIT);
+    rollStart = angle;
+    rollEnd = yawEnd;
   }
 
   syncEnergyBaseline();
@@ -394,10 +403,11 @@ export function animateFall(tree, fall, { floor, query, supports, supportVersion
         }
         if (trunkCollision && contact.support.tree) {
           ignoredTrunks.add(contact.support.tree);
-          chooseHeading(contact, contact.angle, bounds.clone());
+          slideAtContact(contact, contact.angle);
           plan.hit = null;
-          floorLimit ??= planFall(origin, direction, tree.voxels.radius, chains, floor, undefined, undefined, groundSupports()).angle;
-          prepare(contact.angle, floorLimit);
+          plan = planFall(origin, direction, tree.voxels.radius, chains, floor, undefined, undefined,
+            groundSupports(), contact.angle, rollAt);
+          prepare(contact.angle, plan.angle);
           return false;
         } else {
           let detached = false;
@@ -420,7 +430,7 @@ export function animateFall(tree, fall, { floor, query, supports, supportVersion
               syncEnergyBaseline();
               moving = fallingCapsules(tree, fall);
               reach = Math.max(...moving.flatMap(c => [c.a.length(), c.b.length()]));
-              plan = planFall(origin, direction, tree.voxels.radius, chains, floor, query, tree.root, groundSupports(), contact.angle);
+              plan = planFall(origin, direction, tree.voxels.radius, chains, floor, query, tree.root, groundSupports(), contact.angle, rollAt);
               search = null;
               break;
             }
@@ -453,7 +463,7 @@ export function animateFall(tree, fall, { floor, query, supports, supportVersion
         syncEnergyBaseline();
         moving = fallingCapsules(tree, fall);
         reach = Math.max(...moving.flatMap(c => [c.a.length(), c.b.length()]));
-        plan = planFall(origin, direction, tree.voxels.radius, chains, floor, query, tree.root, groundSupports(), fall.angle);
+        plan = planFall(origin, direction, tree.voxels.radius, chains, floor, query, tree.root, groundSupports(), fall.angle, rollAt);
         groundContact = plan.hit?.groundSupport;
         if (plan.angle > fall.angle + 1e-6) break;
       }

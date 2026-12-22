@@ -79,7 +79,7 @@ const neighbor = { base: v(4, 0, 0), voxels: { radius: 0.3 }, seed: 4 };
 const trunkAxis = { level: 0 };
 const trunk = { a: v(4, 0, 0), b: v(4, 8, 0), r: 0.3, from: 0, to: 8, axis: trunkAxis, tree: neighbor };
 const trunkFall = runFall([trunk]);
-assert.ok(Math.abs(trunkFall.fall.u.z) > 0.5,
+assert.ok(Math.abs(trunkFall.fall.u.z) > 0 && Math.abs(trunkFall.fall.u.z) <= Math.sin(Math.PI / 12) + 1e-10,
   `контакт стволов отклоняет падающее дерево: угол=${trunkFall.fall.angle}, направление=${trunkFall.fall.u.toArray()}`);
 assert.equal(trunkFall.impacts, 0, 'контакт стволов сам по себе не валит соседнее дерево');
 
@@ -89,7 +89,7 @@ const secondTrunk = {
   axis: trunkAxis, tree: secondNeighbor,
 };
 const crowdedFall = runFall([trunk, secondTrunk]);
-assert.ok(Math.abs(crowdedFall.fall.u.z) > 0.5,
+assert.ok(Math.abs(crowdedFall.fall.u.z) > 0 && Math.abs(crowdedFall.fall.u.z) <= Math.sin(Math.PI / 12) + 1e-10,
   'при нескольких соседних стволах падение меняет направление и завершается');
 
 let structureHits = 0;
@@ -109,7 +109,7 @@ let weakBranchAttempts = 0;
 const crownFall = runFall([smallBranch], {
   breakBranch() { weakBranchAttempts++; return null; },
 });
-assert.ok(weakBranchAttempts > 0, 'падающее дерево проверяет контакт с ветвью');
+assert.equal(weakBranchAttempts, 0, 'падающее дерево игнорирует тонкую ветвь');
 assert.equal(crownFall.impacts, 0, 'проход через слабую ветвь не создаёт обломок');
 
 const thickBranches = [0.35, 0.65, 0.95, 1.25].map(angle => {

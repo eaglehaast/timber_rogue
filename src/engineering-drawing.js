@@ -2,6 +2,7 @@ import { Vector3 } from 'three';
 import { fallDirection } from './physics.js';
 import { VOXEL } from './trunk.js';
 import { utilitySectionThreatened } from './utility-collision.js';
+import { FALL_DEFLECTION_LIMIT } from './fall-limits.js';
 
 
 const ink = '#253b42', blue = '#2c6579', red = '#af422c', paper = '#f5efdf';
@@ -41,7 +42,7 @@ export function crownEnvelope(tree) {
 export function fallPlan(tree, envelope, saw, y) {
   const sector = (crown, dir, level) => {
     const reach = Math.max(.1, crown.height - level);
-    return { dir, reach, half: Math.atan2(crown.spread, reach) };
+    return { dir, reach, half: Math.atan2(crown.spread, reach) + FALL_DEFLECTION_LIMIT };
   };
   const measured = tree.lean
     ? tree.lean.balanced ? tree.lean.u.clone() : fallDirection(tree.lean)
