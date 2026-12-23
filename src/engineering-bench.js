@@ -261,10 +261,6 @@ export function chooseSpatialNeighbor(current,candidates,direction,camera,reach,
   return best?.node??bestBranch?.node??null;
 }
 
-function settledWood(body) {
-  return !body.settlingGroup && (body.asleep || body.fixedPose);
-}
-
 export function nextFallenCut(nodes, player) {
   let best=null;
   for(const node of nodes) {
@@ -473,7 +469,7 @@ export function engineeringBench({game,camera,canvas,scene,reset,obstacles,resum
     stand.querySelector('.eng-view').prepend(dots);
   }
   let tree, landedTree, envelope, standingMask, station, row, side, point, tilt=0;
-  let seatedSaw=null, settling=null;
+  let seatedSaw=null;
   let phase='survey', orbit=null, owner=null, look=null, clock=0, previousDrawing='', forecast, leftAt=null, leftKey=null;
   let lengthStamp='', lengths=null;
   let stickDirection='', repeatIn=0, approachIn=0, resumedAtTree=false;
@@ -526,7 +522,7 @@ export function engineeringBench({game,camera,canvas,scene,reset,obstacles,resum
       mobile.fallenWoodCut(fallenWoodCut);
       if(cutting)mobile.tilt(tilt,fallenWoodCut || Boolean(saw?.depth || owner!==null || drag));
     }
-    grid.group.visible=working&&!cutting&&!settling;
+    grid.group.visible=working&&!cutting;
     syncCleanup();
     $('back').hidden=$('work').hidden=$('adjust').hidden=$('section').hidden=!working;
     $('survey').hidden=phase!=='survey';
@@ -541,7 +537,7 @@ export function engineeringBench({game,camera,canvas,scene,reset,obstacles,resum
     $('minus').disabled=fallenWoodCut || tilt<=-44.99;
     $('plus').disabled=fallenWoodCut || tilt>=44.99;
     $('new').disabled=!saw?.depth;
-    $('previous').hidden=Boolean(settling) || !(history.get(key())??[]).some(c=>c.saw!==saw);
+    $('previous').hidden=!(history.get(key())??[]).some(c=>c.saw!==saw);
   }
   function startOrbit() {
     const {player}=state(), center=point.world.clone();
@@ -617,7 +613,7 @@ export function engineeringBench({game,camera,canvas,scene,reset,obstacles,resum
     return Math.hypot(p.x-pos.x,p.z-pos.z);
   }
   function accessibleFallen(body, at, pos) {
-    return body && settledWood(body) && Math.hypot(at.x-pos.x,at.z-pos.z)<APPROACH_RADIUS
+    return body && Math.hypot(at.x-pos.x,at.z-pos.z)<APPROACH_RADIUS
       && (!yard || yard.canSeeCut(at,camera,state().trees));
   }
   function approach(all) {
@@ -670,12 +666,12 @@ export function engineeringBench({game,camera,canvas,scene,reset,obstacles,resum
   }
   function returnToSurvey(pos,message) {
     lastPosition.copy(pos);
-    phase='survey';orbit=point=seatedSaw=settling=null;
+    phase='survey';orbit=point=seatedSaw=null;
     status('Осмотр дерева','Коснись ствола или подойди к нему');
     $('message').textContent=message;sync();read(true);
   }
   function step(direction) {
-    if(phase!=='work'||settling||owner!==null)return;
+    if(phase!=='work'||owner!==null)return;
     if(station.kind==='branch') station.limb.group.updateWorldMatrix(true,false);
     const current={station,row,side,point:contact(tree,station,row,side)};
     point=current.point;
@@ -717,7 +713,7 @@ export function engineeringBench({game,camera,canvas,scene,reset,obstacles,resum
   }
   function bindSaw(el) {
     el.addEventListener('pointerdown',e=>{
-      if(phase!=='work'||settling||e.button!==0||owner!==null) return;
+      if(phase!=='work'||e.button!==0||owner!==null) return;
       e.preventDefault(); el.setPointerCapture(e.pointerId);begin(e.pointerId);
     });
     for(const type of ['pointerup','pointercancel','lostpointercapture']) el.addEventListener(type,e=>{
@@ -790,7 +786,7 @@ export function engineeringBench({game,camera,canvas,scene,reset,obstacles,resum
     return bar.closestPointToPoint(p,true,V()).distanceTo(p)<12;
   }
   function moveDrag(e){
-    if(e.pointerType==='mouse' && cutting && !settling && !drag && owner===null) {
+    if(e.pointerType==='mouse' && cutting && !drag && owner===null) {
       canvas.classList.toggle('at-saw',orbit.t===1 && pointUnderMouse(e));
     }
     if(drag?.id!==e.pointerId)return;
@@ -840,7 +836,7 @@ export function engineeringBench({game,camera,canvas,scene,reset,obstacles,resum
       else endDrag(e);
     });
     canvas.addEventListener('pointerdown',e=>{
-      if(!cutting||settling||owner!==null||drag||e.button!==0||orbit.t<1)return;
+      if(!cutting||owner!==null||drag||e.button!==0||orbit.t<1)return;
       e.preventDefault();canvas.setPointerCapture(e.pointerId);
       const onSaw=e.pointerType==='mouse' && pointUnderMouse(e);
       drag={id:e.pointerId,x:e.clientX,y:e.clientY,hold:onSaw?0:null};
@@ -931,11 +927,9 @@ export function engineeringBench({game,camera,canvas,scene,reset,obstacles,resum
     resumedAtTree=true;
   };
   $('new').onclick=()=>{
-    if(settling)return;
     seat(station,row,side,false);$('message').textContent='Новая плоскость. Предыдущий пропил сохранён.';
   };
   $('previous').onclick=()=>{
-    if(settling)return;
     const saved=(history.get(key())??[]).filter(c=>c.saw!==state().saw).at(-1);
     if(!saved)return;
     arrows.hide();stop();storeCut();game.clearEngineeringCut();tilt=station.body?0:saved.tilt;
@@ -974,7 +968,7 @@ export function engineeringBench({game,camera,canvas,scene,reset,obstacles,resum
   function start() {
     clearTargets();
     if(!mobile) preferredTilt=0;
-    arrows.hide();tree=state().round; landedTree=null; phase='survey'; history.clear(); point=orbit=seatedSaw=settling=null; standingMask=null;leftAt=null;resumedAtTree=false;
+    arrows.hide();tree=state().round; landedTree=null; phase='survey'; history.clear(); point=orbit=seatedSaw=null; standingMask=null;leftAt=null;resumedAtTree=false;
     $('cleanup-choice').hidden=true;
     shadow.update(tree);
     game.enter(spawn ?? {x:tree.base.x,z:tree.base.z+4.4},0,document.body.classList.contains('touch'),false);
@@ -986,7 +980,7 @@ export function engineeringBench({game,camera,canvas,scene,reset,obstacles,resum
   }
   function finish(title) {
     if(yard) fallView=yardFallView(state(),camera.position);
-    phase='done';stop();look=point=orbit=seatedSaw=settling=null;sector.group.visible=second.group.visible=false;shadow.hide();arrows.hide();$('cleanup-choice').hidden=true;sync();status(title,'');
+    phase='done';stop();look=point=orbit=seatedSaw=null;sector.group.visible=second.group.visible=false;shadow.hide();arrows.hide();$('cleanup-choice').hidden=true;sync();status(title,'');
     if(yard) return;
     $('message').textContent='Сбрось стенд, чтобы повторить опыт.';if(forecast) read(true);
   }
@@ -1003,7 +997,7 @@ export function engineeringBench({game,camera,canvas,scene,reset,obstacles,resum
   }
   function resumeSurvey() {
     fallView=null;
-    tree=state().round; phase='survey'; point=orbit=seatedSaw=settling=null; standingMask=null;leftAt=null;resumedAtTree=false;
+    tree=state().round; phase='survey'; point=orbit=seatedSaw=null; standingMask=null;leftAt=null;resumedAtTree=false;
     sector.group.visible=true; shadow.update(tree); arrows.hide();
     $('cleanup-choice').hidden=Boolean(yard)||!game.hasFallenWood();
     if(yard) status('Осмотр двора');
@@ -1021,7 +1015,7 @@ export function engineeringBench({game,camera,canvas,scene,reset,obstacles,resum
     const surveying=yard && phase==='survey';
     const hasStandingTarget=!surveying || (focus && !focus.body && !tree.done);
     const fallen=phase==='work' && Boolean(station.body);
-    const lengthTarget=fallen && !settling && (station.kind==='log' || station.kind==='branch' && station.axis.stem!==undefined);
+    const lengthTarget=fallen && (station.kind==='log' || station.kind==='branch' && station.axis.stem!==undefined);
     const stamp=lengthTarget ? [key(),station.log?.version,station.part?.from,station.part?.to,
       ...(station.body.logs??[]).map(log=>log.version)].join('|') : '';
     if(stamp!==lengthStamp) {
@@ -1073,7 +1067,7 @@ export function engineeringBench({game,camera,canvas,scene,reset,obstacles,resum
       strengthValue.dataset.color=strength.color;
     }
     if(cutting) {
-      mobile.read(strength,formatTreeTilt(tree.lean?.tilt??0),settling?'Древесина оседает.':saw?.pinched?'Шина зажата':
+      mobile.read(strength,formatTreeTilt(tree.lean?.tilt??0),saw?.pinched?'Шина зажата':
         saw?.narrow || saw?.branchStopped || (!saw?.kerf && tree.squeeze)?'Щель сжимается':'',lengths,fallen,tree);
       return;
     }
@@ -1103,23 +1097,15 @@ export function engineeringBench({game,camera,canvas,scene,reset,obstacles,resum
     if(resumedAtTree) {leftAt=player.pos.clone();leftKey=null;resumedAtTree=false;}
     if(phase==='survey' && $('cleanup-choice').hidden)walkUp(player.pos,dt);
     if(phase==='work'&&!state().saw) {
-      if(!settling) {
-        if(!seatedSaw?.separatedParts) {
-          arrows.hide();stop();
-          leftAt=player.pos.clone();leftKey=null;standingMask=null;
-          returnToSurvey(player.pos,'Участок отделился.');
-          return;
-        }
-        settling=seatedSaw.separatedParts;
+      if(!seatedSaw?.separated) {
         arrows.hide();stop();
-        if(mobile){drag=mobile.control.preview=null;spots=[];dots.hidden=true;canvas.classList.remove('at-saw');}
-        $('message').textContent='Древесина оседает.';sync();read(true);
+        leftAt=player.pos.clone();leftKey=null;standingMask=null;
+        returnToSurvey(player.pos,'Участок отделился.');
+        return;
       }
-      if(settling.some(body=>tree.world.bodies.includes(body) && !settledWood(body)))return;
       const choices=nodes().filter(n=>accessibleFallen(n.station.body,n.point.world,player.pos));
       const next=nextFallenCut(choices,player.pos);
       if(!next) {leave('Доступных точек разделки больше нет.');return;}
-      settling=null;
       beginAt(next);
     }
     if(phase==='work') {
