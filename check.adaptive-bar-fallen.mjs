@@ -536,3 +536,52 @@ const middleResult=cutTestBranch(testMiddle);
 assert.ok(middleResult.height<rightResult.height-.05,'после второго опорного пропила дерево осело ниже');
 assert.equal(falls,2,'последовательная разделка не запускает повторную валку');
 console.log(`Наклонённый комель и ветви проверены; тонкая ветвь: шина ${Math.round(topResult.barLength*100)} см.`);
+
+const logRadials = [];
+for (const rotation of [0, Math.PI / 4, Math.PI / 2, Math.PI]) {
+  await game.regrow(() => 29 / 2 ** 32);
+  bench.start();
+  const tree = game.probe().trees[0];
+  study.fell(new THREE.Vector3(1, 0, 0));
+  for (let i = 0; i < 180 && !tree.done; i++) game.tick(now += 40, .04);
+  assert.ok(tree.done);
+  const body = tree.world.bodies.find(item => item.logs?.length);
+  assert.ok(body, 'найден лежащий комель');
+  tree.root.updateWorldMatrix(true, true);
+  const axis = new THREE.Vector3(0, 1, 0).transformDirection(body.logs[0].group.matrixWorld)
+    .applyQuaternion(body.object.getWorldQuaternion(new THREE.Quaternion()).invert());
+  body.quaternion.multiply(new THREE.Quaternion().setFromAxisAngle(axis, rotation));
+  body.place();
+  body.park();
+  tree.root.updateWorldMatrix(true, true);
+  const log = body.logs[0];
+  const node = spatialNodes(tree, game.engineeringAccessRange())
+    .find(item => item.station.kind === 'log' && item.station.log === log);
+  assert.ok(node, 'найдена доступная точка лежащего комля');
+  logRadials.push(node.point.radial.clone());
+  game.setEngineeringCut({ ...node.point, tilt: 0 });
+  const cut = game.probe().saw, { kerf } = cut;
+  const origin = cut.edge.clone();
+  const side = new THREE.Vector3(1, 0, 0).applyQuaternion(cut.q);
+  const along = new THREE.Vector3(0, 1, 0).applyQuaternion(cut.q);
+  let initial = 0, missed = 0, behind = 0;
+  for (let k = 0; k < log.m; k++) for (let i = 0; i < log.n; i++) {
+    if (!log.at(i, kerf.row, k)) continue;
+    const delta = new THREE.Vector3(log.x(i), log.y(kerf.row), log.z(k)).sub(origin);
+    initial++;
+    if (Math.abs(delta.dot(side)) > cut.barLength / 2) missed++;
+    if (delta.dot(along) < -VOXEL) behind++;
+  }
+  assert.ok(initial > 0);
+  assert.equal(missed, 0, `клетка комля за цепью, поворот ${rotation}`);
+  assert.equal(behind, 0, `клетка комля перед кромкой, поворот ${rotation}`);
+  game.press();
+  for (let i = 0; i < 5 && game.probe().saw === cut; i++) game.tick(now += 20, .02);
+  assert.ok(cut.depth > 0 && !kerf.through, 'частичный пропил оставил древесину');
+  for (let i = 0; i < 600 && game.probe().saw === cut; i++) game.tick(now += 20, .02);
+  game.release();
+  assert.ok(kerf.through, `комель перепилен насквозь, поворот ${rotation}`);
+  assert.equal(game.probe().saw, null, 'комель отделился');
+  console.log(`Лежащий комель 20-2, поворот ${Math.round(THREE.MathUtils.radToDeg(rotation))}°, направление ${node.point.radial.x.toFixed(2)}/${node.point.radial.z.toFixed(2)}: клеток ${initial}, вне цепи ${missed}, перед началом ${behind}, остаток 0, глубина ${(cut.depth * 100).toFixed(1)} см.`);
+}
+assert.ok(logRadials[0].distanceTo(logRadials[2]) > .5, 'поворот меняет направление прохода в осях комля');

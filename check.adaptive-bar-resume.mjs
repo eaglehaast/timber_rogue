@@ -55,7 +55,12 @@ globalThis.matchMedia = () => ({ matches: true });
 globalThis.localStorage = { getItem: () => null, setItem() {} };
 globalThis.requestAnimationFrame = () => 1;
 globalThis.cancelAnimationFrame = () => {};
-globalThis.AudioContext = class { state = 'running'; };
+globalThis.AudioContext = class {
+  state = 'running'; sampleRate = 100;
+  createBuffer() { return { getChannelData: () => new Float32Array(35) }; }
+  createBufferSource() { return { connect: () => ({ connect() {} }), start() {} }; }
+  createGain() { return { gain: {} }; }
+};
 globalThis.fetch = async path => new Response(await readFile(new URL(path, import.meta.url)));
 
 const THREE = await import('three');
@@ -67,7 +72,8 @@ const camera = new THREE.PerspectiveCamera(), scene = new THREE.Scene();
 const game = await attachGame({
   scene, camera, ground: () => 0, groundNormal: (_, __, out) => out.set(0, 1, 0), walkable: () => true,
   treePlots: [{ x: 0, z: 0, r: .20 }],
-  study: { engineering: true, artisticCrown: () => true, fallLeavesTexture: new THREE.Texture() },
+  study: { engineering: true, artisticCrown: () => true, fallLeavesTexture: new THREE.Texture(),
+    onFall() {}, onImpact() {}, onLand() {} },
 });
 const reset = () => game.regrow(() => 27 / 2 ** 32);
 await reset();
@@ -178,3 +184,95 @@ assert.equal(mid.angle,0);
 assert.ok((await mobileCut(.6,-1,60)).angle<0);
 assert.ok((await mobileCut(.6,1,60)).angle>0);
 console.log('Глубина за 0,5 с на трёх скоростях, мм:',[slow,mid,fast].map(c=>(c.depth*1000).toFixed(2)));
+
+const { VOXEL } = await import('./src/trunk.js');
+const { section } = await import('./src/physics.js');
+const { pointAt, girth } = await import('./src/maple.js');
+for (const tilt of [-45, 0, 45]) for (const azimuth of [0, Math.PI / 4, Math.PI]) {
+  await game.regrow(() => 29 / 2 ** 32);
+  bench.start();
+  const tree = game.probe().trees[0], y = .05;
+  game.setEngineeringCut({ stemIndex: 1, y, azimuth, tilt }, tree);
+  const cut = game.probe().saw, grid = tree.voxels;
+  const origin = cut.edge.clone();
+  const side = new THREE.Vector3(1, 0, 0).applyQuaternion(cut.q);
+  const along = new THREE.Vector3(0, 1, 0).applyQuaternion(cut.q);
+  const normal = new THREE.Vector3(0, 0, 1).applyQuaternion(cut.q);
+  const half = VOXEL / 2 * (Math.abs(normal.x) + Math.abs(normal.y) + Math.abs(normal.z));
+  const count = () => {
+    let remaining = 0, missed = 0, behind = 0;
+    for (let j = 0; j < grid.ny; j++) for (let k = 0; k < grid.m; k++) for (let i = 0; i < grid.n; i++) {
+      if (!tree.voxels.at(i, j, k)) continue;
+      const p = new THREE.Vector3(grid.x(i), grid.y(j), grid.z(k)).sub(origin);
+      if (Math.abs(p.dot(normal)) >= half) continue;
+      remaining++;
+      if (Math.abs(p.dot(side)) > cut.barLength / 2) missed++;
+      if (p.dot(along) < cut.depth - VOXEL) behind++;
+    }
+    return { remaining, missed, behind };
+  };
+  game.press();
+  for (let i = 0; i < 5 && game.probe().saw === cut; i++) game.tick(now += 20, .02);
+  const partial = count();
+  assert.ok(cut.depth > 0 && partial.remaining > 0, 'частичный проход комля сохраняет древесину');
+  assert.equal(partial.missed, 0, `кромка покрывает комель, ${tilt}°, ${azimuth}`);
+  assert.equal(partial.behind, 0, `за пройденной кромкой нет древесины, ${tilt}°, ${azimuth}`);
+  let stopped = 0, depth = cut.depth;
+  for (let i = 0; i < 600 && game.probe().saw === cut && stopped < 20; i++) {
+    game.tick(now += 20, .02);
+    stopped = cut.depth > depth + 1e-8 ? 0 : stopped + 1;
+    depth = cut.depth;
+  }
+  game.release();
+  const final = count();
+  const intact = !tree.fall ? section(tree.voxels).intact : [];
+  const below = intact.filter(f => origin.y - ((f.x - origin.x) * normal.x + (f.z - origin.z) * normal.z) / normal.y < 0);
+  if (tilt === 45) {
+    assert.equal(final.remaining, 0, 'внутри древесины плоскость пропила пуста');
+    assert.ok(intact.length && below.length, 'часть целых колонок находится за выходом плоскости ниже земли');
+  }
+  console.log(`20-2, наклон ${tilt}°, азимут ${Math.round(THREE.MathUtils.radToDeg(azimuth))}°: глубина ${(cut.depth * 100).toFixed(1)} см, остаток в плоскости ${final.remaining}, вне цепи ${final.missed}, позади кромки ${final.behind}, целых колонок ${intact.length}, из них пересечение плоскости ниже земли ${below.length}, падение ${Boolean(tree.fall)}, зажата ${Boolean(cut.pinched)}, режим ${game.probe().mode}.`);
+}
+
+for (const tilt of [-45, 0, 45]) {
+  await game.regrow(() => 29 / 2 ** 32);
+  bench.start();
+  const tree = game.probe().trees[0];
+  const limb = tree.stems.flatMap(stem => [stem.crown, ...stem.lows.map(low => low.limb)])
+    .find(item => item.parts.some(part => part.axis.level === 1 && part.to - part.from > .8));
+  assert.ok(limb, 'найдена настоящая ветвь клёна 20-2');
+  const part = limb.parts.find(item => item.axis.level === 1 && item.to - item.from > .8);
+  const s = part.from + (part.to - part.from) / 2, point = pointAt(part.axis, s), radial = point.n.clone();
+  game.setEngineeringCut({ kind: 'branch', limb, axis: part.axis, s, radial, tilt,
+    contact: point.p.clone().addScaledVector(radial, girth(part.axis, point, 0)) }, tree);
+  const cut = game.probe().saw, kerf = cut.kerf, origin = cut.edge.clone();
+  const side = new THREE.Vector3(1, 0, 0).applyQuaternion(cut.q);
+  const along = new THREE.Vector3(0, 1, 0).applyQuaternion(cut.q);
+  const [ex, ey] = kerf.flat(origin), [sx, sy] = kerf.flat(side, true), [ax, ay] = kerf.flat(along, true);
+  let initial = 0;
+  for (let j = 0; j < kerf.N; j++) for (let i = 0; i < kerf.N; i++) {
+    const x = kerf.x(i), y = kerf.x(j);
+    if (!kerf.inside(x, y)) continue;
+    const dx = x - ex, dy = y - ey;
+    assert.ok(Math.abs(dx * sx + dy * sy) <= cut.barLength / 2 + 1e-9, 'клетка ветви под цепью');
+    assert.ok(dx * ax + dy * ay >= -1e-9, 'клетка ветви впереди кромки');
+    initial++;
+  }
+  game.press();
+  for (let i = 0; i < 5 && game.probe().saw === cut; i++) game.tick(now += 20, .02);
+  assert.ok(cut.depth > 0 && kerf.left > 0 && kerf.left < initial, 'частичный проход ветви сохранил древесину');
+  for (let i = 0; i < 600 && game.probe().saw === cut; i++) game.tick(now += 20, .02);
+  game.release();
+  const leftovers = [];
+  for (let j = 0; j < kerf.N; j++) for (let i = 0; i < kerf.N; i++) {
+    const id = j * kerf.N + i;
+    if (!kerf.wood[id] || kerf.cut[id]) continue;
+    const dx = kerf.x(i) - ex, dy = kerf.x(j) - ey;
+    leftovers.push({ w: dx * sx + dy * sy, s: dx * ax + dy * ay, depth: cut.depth });
+  }
+  assert.equal(kerf.left, leftovers.length);
+  assert.ok(leftovers.every(p => Math.abs(p.w) <= cut.barLength / 2 && p.s >= p.depth - 1e-8),
+    'остаток находится под цепью и впереди кромки');
+  assert.equal(game.probe().saw, null, 'ветвь отделилась');
+  console.log(`Ветвь 20-2, наклон ${tilt}°: шина ${Math.round(cut.barLength * 100)} см, ${initial} клеток, остаток ${kerf.left}, глубина ${(cut.depth * 100).toFixed(1)} см, ${kerf.through ? 'полный пропил' : 'физическое разрушение недопила'}.`);
+}

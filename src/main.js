@@ -668,7 +668,8 @@ function bodyRoom(cut, limit, wood = TRUNK) {
   const { origin, side, along, normal } = basis(cut), flip = cut.under ? -1 : 1;
   let room = limit;
   for (const p of sawModel.userData.rim) {
-    const from = origin.clone().addScaledVector(side, p.x).addScaledVector(along, flip * p.y - BAR_W / 2).addScaledVector(normal, flip * p.z);
+    const x = p.x + (barL(cut) - sawModel.userData.bar) / 2;
+    const from = origin.clone().addScaledVector(side, x).addScaledVector(along, flip * p.y - BAR_W / 2).addScaledVector(normal, flip * p.z);
     const hit = wood.pass(from, along, Math.max(0, room));
     // throughTrunk отдаёт точку уже в древесине, а за десятую долю кубика до неё — ещё снаружи.
     if (hit) room = Math.min(room, hit.enter - VOXEL / 10);
@@ -705,30 +706,38 @@ function sawCandidate(forward) {
   const from = local(player.pos).setY(entryHeight(bark));
   const side = new THREE.Vector3(-forward.z, 0, forward.x);
   const q = facing(player.yaw);
-  const barLength = adaptiveTrunkBar(round.shape, null, from.y, round.plain.height, MAX_TILT, VOXEL);
+  const baseLength = adaptiveTrunkBar(round.shape, null, from.y, round.plain.height, MAX_TILT, VOXEL);
   from.addScaledVector(side, trunkBarOffset(round.shape, null, from.y, round.plain.height, MAX_TILT, VOXEL, from, side));
-  showBarLength(barLength);
-  // Корпус — сбоку, на конце шины. Ствол шире того, что шина перекрывает, — и корпус, стоящий против середины,
-  // упрётся в кору, едва кромка войдёт в древесину. Вальщик ставит пилу так, чтобы корпус прошёл мимо ствола:
-  // сдвигает её к мотору настолько, чтобы корпусу хватило места на весь путь кромки сквозь ствол, но не дальше
-  // полшины — точка под прицелом остаётся под кромкой.
-  const clear = (x) => {
-    const edge = from.clone().addScaledVector(side, x);
-    const through = acrossBar(edge, forward, side, 2 * REACH, 0, barLength)?.exit ?? 0;
-    return bodyRoom({ edge, q, barLength }, through) >= through;
+  showBarLength(baseLength);
+  // При сдвиге к корпусу удлиняем шину на обе стороны: противоположный конец не теряет древесину.
+  const lengthAt = (shift) => Math.ceil((baseLength + 2 * shift - 1e-9) * 100) / 100;
+  const clear = (shift) => {
+    const edge = from.clone().addScaledVector(side, shift), barLength = lengthAt(shift);
+    return bodyRoom({ edge, q, barLength }, 2 * REACH) >= 2 * REACH;
   };
-  let lo = 0, hi = barLength / 2;
-  if (!clear(lo)) {
-    for (let k = 0; k < 6; k++) {
+  let shift = 0;
+  if (!clear(0)) {
+    const { mid, reach } = round.shape;
+    const farSide = (mid.x - from.x) * side.x + (mid.z - from.z) * side.z
+      + Math.abs(side.x) * reach.x + Math.abs(side.z) * reach.z;
+    const rim = Math.min(...sawModel.userData.rim.map(p => p.x - sawModel.userData.bar / 2));
+    let lo = 0, hi = Math.max(0, (farSide - baseLength / 2 - rim + VOXEL) / 2);
+    if (!clear(hi)) throw new Error(`sawCandidate: корпус не прошёл за границей ствола, сдвиг ${hi}`);
+    for (let k = 0; k < 10; k++) {
       const mid = (lo + hi) / 2;
       if (clear(mid)) hi = mid;
       else lo = mid;
     }
-    from.addScaledVector(side, hi);
+    shift = hi;
   }
+  const barLength = lengthAt(shift);
+  from.addScaledVector(side, shift);
+  showBarLength(barLength);
   const touch = Math.min(acrossBar(from, forward, side, bark, 0, barLength)?.enter ?? bark,
     bodyRoom({ edge: from, q, barLength }, bark));
   const origin = from.addScaledVector(forward, touch);
+  const normal = new THREE.Vector3(0, 0, 1).applyQuaternion(q);
+  origin.addScaledVector(forward, trunkBarStart(round.shape, null, origin.y, round.plain.height, VOXEL, origin, forward, normal));
   const fresh = { tree: round, origin, edge: origin.clone(), q, depth: 0, barLength };
   const cut = findResumableCut(round.cuts, fresh, basis, SNAP_COS, SNAP_DIST);
   lockBarLength(cut);
@@ -3397,6 +3406,7 @@ export async function attachGame({ scene: yard, camera: eyes, ground: floor, gro
       if (!belongs || !Number.isInteger(logRow) || logRow < 0 || logRow >= log.ny || !radial?.isVector3)
         throw new Error('setEngineeringCut: точка не принадлежит лежащему комлю текущего дерева');
       const kerf = LogCut.at(log, logRow, SNAP_DIST);
+      held = 0;
       fresh = mount({ tree, log, kerf, radial }, eyeOf(), forwardOf(player.yaw));
       fresh.fallenWoodCut = true;
     } else if (target.kind === 'branch') {
@@ -3415,16 +3425,19 @@ export async function attachGame({ scene: yard, camera: eyes, ground: floor, gro
       if (!body) q.multiply(new THREE.Quaternion().setFromAxisAngle(TURN, THREE.MathUtils.degToRad(tilt)));
       fresh = { tree, limb, kerf, contact: contact.clone(), origin: contact.clone(), edge: contact.clone(), q, depth: 0, under: false,
         fallenBranchCut, fallenWoodCut: Boolean(body) };
+      held = 0;
       lockBarLength(fresh);
       positionBranchCut(fresh);
-    } else fresh = trunkCut(tree,stemIndex,y,azimuth,tilt);
+    } else {
+      held = 0;
+      fresh = trunkCut(tree,stemIndex,y,azimuth,tilt);
+    }
     // Угловой пропил, начатый на стоящей ветви, остаётся в древесине; шина входит в него штатно с новой стороны.
     saw = target.resume && (!fresh.fallenWoodCut || target.resume.fallenWoodCut) ? target.resume : fresh;
     lockBarLength(saw);
     if (target.kind === 'branch') saw.fallenBranchCut = fresh.fallenBranchCut;
     engineeringCutComplete = false;
     round = tree;
-    held = 0;
     mode = 'aim';
     trigger = false;
     const at = place(saw);

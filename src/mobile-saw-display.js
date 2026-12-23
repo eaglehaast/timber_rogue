@@ -32,17 +32,11 @@ export const brassExit = box(2,3,106,42,7,'#dbbd85')+box(5,6,100,36,5,'none','#f
 export function sawDisplay(stand){
  const machine=stand.querySelector('.ms-machine');
  const bar=stand.querySelector('.ms-bar');
- const chainCanvas=stand.querySelector('.ms-chain');
- const ctx=chainCanvas.getContext('2d');
- const radius=12.4,turn=Math.PI*radius,baseRun=167,basePitch=2*(baseRun+turn)/84;
- let run=baseRun,loop=2*(run+turn),links=84,length=.7;
+ const ctx=stand.querySelector('.ms-chain').getContext('2d');
+  ctx.scale(4,4);
+  const radius=12.4,turn=Math.PI*radius;
+  const run=167,loop=2*(run+turn),links=84;
   let offset=0;
-  function resize(){
-   const width=Math.ceil((run+34)*4);
-   chainCanvas.width=width;
-   chainCanvas.height=136;
-   ctx.setTransform(4,0,0,4,0,0);
-  }
   function pose(d){
    if(d<run)return [15.5+run-d,4.6,Math.PI];
    d-=run;
@@ -52,8 +46,9 @@ export function sawDisplay(stand){
    const a=(d-run)/radius;return [15.5+run+radius*Math.sin(a),17+radius*Math.cos(a),-a]
   }
   function chain(offset){
-   ctx.clearRect(0,0,chainCanvas.width/4,34);
-   ctx.save();ctx.translate(15.5+run,17);ctx.rotate(-offset*links*Math.PI/8/loop);
+   ctx.clearRect(0,0,201,34);
+
+    ctx.save();ctx.translate(15.5+run,17);ctx.rotate(-offset*links*Math.PI/8/loop);
     ctx.strokeStyle='#49392d';ctx.lineWidth=1.3;ctx.fillStyle='#b89a65';
     ctx.beginPath();
     for(let k=0;k<64;k++){
@@ -64,6 +59,9 @@ export function sawDisplay(stand){
     ctx.beginPath();ctx.arc(0,0,7,0,Math.PI*2);ctx.fillStyle='#504c3f';ctx.fill();
     ctx.beginPath();ctx.arc(0,0,3.8,0,Math.PI*2);ctx.fillStyle='#f0d7a3';ctx.fill();
     ctx.fillStyle='#49392d';ctx.fillRect(-3,-.8,6,1.6);ctx.restore()
+   ctx.beginPath();ctx.roundRect(3.1,4.6,run+2*radius,24.8,12.4);
+   ctx.strokeStyle='#352e26';ctx.lineWidth=3.3;ctx.stroke();
+   ctx.strokeStyle='#ad9d82';ctx.lineWidth=1.95;ctx.stroke();
    for(let i=0;i<links;i++){
     const [x,y,a]=pose((offset+i*loop/links)%loop);
     ctx.save();ctx.translate(x,y);ctx.rotate(a);
@@ -77,25 +75,12 @@ export function sawDisplay(stand){
     ctx.fillStyle='#fff0cd';ctx.fillRect(-.65,-.65,1.05,1.05);ctx.restore()
    }
   }
-  resize();chain(0);
+  chain(0);
  let depth=0,rotation=0,wheel;
  function spin(){
    wheel.setAttribute('transform','rotate('+rotation+')');
  }
  return {
-   setLength(value){
-    if(!Number.isFinite(value)||value<=0)throw new Error(`sawDisplay.setLength: неверная длина шины ${value}`);
-    if(length===value)return;
-    length=value;
-    links=Math.round(2*(baseRun*length/.7+turn)/basePitch);
-    run=links*basePitch/2-turn;
-    if(run<=0)throw new Error(`sawDisplay.setLength: шина слишком короткая ${value}`);
-    loop=2*(run+turn);
-    const width=run+18;
-    bar.style.setProperty('--bar-width',(width/390*100)+'%');
-    bar.style.setProperty('--middle-scale',(width-38)/147);
-    resize();chain(offset%loop);
-   },
    draw(level,active){
      machine.innerHTML=instrument(level,active);
      wheel=machine.querySelector('.ms-wheel');
