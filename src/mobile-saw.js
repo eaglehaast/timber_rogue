@@ -139,7 +139,7 @@ export function mobileSaw(stand, {begin, release, withdraw, changeTilt}) {
     preferredBias=control.bias;
     drawBias();
   }
-  function fallenBranchCut(active) {
+  function fallenWoodCut(active) {
     restrictedCut=active;
     slider.disabled=active;
     pitch.disabled=active || tiltLocked;
@@ -192,7 +192,7 @@ export function mobileSaw(stand, {begin, release, withdraw, changeTilt}) {
       stand.classList.toggle('ms-open',open);
       document.body.classList.toggle('mobile-cut',open);
       map.setAttribute('aria-expanded','false');
-      if(!open){ruler.reset();fallenBranchCut(false);select(preferred);}
+      if(!open){ruler.reset();fallenWoodCut(false);select(preferred);}
     },
     tilt(value,locked){
       tiltLocked=locked;
@@ -203,7 +203,7 @@ export function mobileSaw(stand, {begin, release, withdraw, changeTilt}) {
       for(let i=0;i<3;i++) angles[i].classList.toggle('selected',value===45-45*i);
       el('track').dataset.tilt=value;
     },
-    fallenBranchCut,
+    fallenWoodCut,
     read(strength,angle,warning,lengths,fallen,tree){
       el('strength').hidden=fallen;
       el('map').hidden=fallen;

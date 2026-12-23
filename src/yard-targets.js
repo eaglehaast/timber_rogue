@@ -114,5 +114,9 @@ export function yardTargets(nodes, buildings, reachableWood) {
     }
     return found.sort((a,b) => a.score - b.score);
   }
-  return { scan, reset() { cache = new WeakMap(); } };
+  return {
+    scan,
+    canSeeCut: (at, camera, trees) => visible(camera.position, at, buildings, trees, null),
+    reset() { cache = new WeakMap(); },
+  };
 }

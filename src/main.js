@@ -199,6 +199,7 @@ let cutAfter = 0;
 let engineeringControl = null;
 let trigger = false; // курок пилы — левая кнопка мыши — нажат
 let engineeringEnabled = false;
+let engineeringSettling = false;
 // Деревья делянки и то, с которым сейчас имеем дело: у которого пила, а без пилы — ближайшее.
 // Координаты пропилов, пилы в стволе и всего, что считает физика, — от основания своего дерева (round.base).
 const trees = [];
@@ -1722,9 +1723,10 @@ function dropPiece(part, frame = new THREE.Matrix4(), previous = null, group = n
 // После сквозного реза нижний кусок комля свободен, верхний по-прежнему связан с кроной, если она есть.
 function splitLog(log, row) {
   const body = round.world.bodies.find(b => b.voxels === log || b.logs?.includes(log));
+  if (!body) throw new Error('splitLog: комель отсутствует в мире текущего дерева');
   releaseSaw();
   dropSaw();
-  if (!body) return;
+  const parts = [];
   const group = body.fixedPose || body.fallBranch || body.lockOnSleep ? body.settlingGroup ?? new Set() : null;
   const frame = round.world.frame(log.group, new THREE.Matrix4())
     .multiply(new THREE.Matrix4().makeTranslation(0, -log.floor * VOXEL, 0));
@@ -1741,7 +1743,7 @@ function splitLog(log, row) {
       log.cutRows.delete(j);
     }
     log.removed.length = 0;
-    dropPiece(piece, frame, body, group);
+    parts.push(dropPiece(piece, frame, body, group));
   }
   if (body.logs) {
     if (above) {
@@ -1753,11 +1755,13 @@ function splitLog(log, row) {
     }
     const kept = relay(body, group);
     if (kept && !group) kept.velocity.add(body.spin.clone().cross(kept.position.clone().sub(body.position)));
+    if (kept) parts.push(kept);
   } else {
     round.world.remove(body);
     body.object.removeFromParent();
-    if (above || below.length) dropPiece(log, frame, body, group);
+    if (above || below.length) parts.push(dropPiece(log, frame, body, group));
   }
+  return parts;
 }
 
 // Ветка разошлась по пропилу kerf — его допилили или недопил не выдержал (и его, может быть, раскололо
@@ -1772,8 +1776,9 @@ function part(limb, kerf, chair = null) {
   limb.kerfs.splice(limb.kerfs.indexOf(kerf), 1);
   kerf.mark.removeFromParent();
   kerf.mark.geometry.dispose();
-  sever(limb, kerf.axis, kerf.s, chair);
+  const parts = sever(limb, kerf.axis, kerf.s, chair);
   if (saw?.kerf === kerf) {
+    if (saw.fallenWoodCut) saw.separatedParts = parts;
     mode = 'free';
     saw = null;
   }
@@ -1867,11 +1872,12 @@ function sever(limb, axis, s, chair) {
     for (const other of moved) piece.group.attach(other.group);
     body.limbs = body.limbs.filter(other => !moved.includes(other));
   }
-  if (body?.limbs) relay(body, group);
+  let remaining;
+  if (body?.limbs) remaining = relay(body, group);
   else if (body) {
     round.world.remove(body);
     body.object.removeFromParent();
-    const remaining = limbBody(limb, frame, simple);
+    remaining = limbBody(limb, frame, simple);
     if (group) {
       remaining.spin.copy(body.spin);
       remaining.velocity.copy(body.velocity).add(body.spin.clone().cross(remaining.position.clone().sub(body.position)));
@@ -1891,6 +1897,7 @@ function sever(limb, axis, s, chair) {
   if (group) startSettling(pieceBody, group);
   supportChanged(round);
   if (isHeld) regrip();
+  return remaining ? [remaining, pieceBody] : [pieceBody];
 }
 
 function breakBranchOnImpact({ tree, limb, axis, s, point, force, energy }) {
@@ -2454,13 +2461,13 @@ function trunkFeed(cut) {
 }
 
 function update(dt) {
-  if (!saw) round = climbing?.tree ?? nearest();
+  if (!saw && !engineeringSettling) round = climbing?.tree ?? nearest();
   const forward = forwardOf(player.yaw);
   const right = new THREE.Vector3(-forward.z, 0, forward.x);
 
   const shift = keys.has('ShiftLeft') || keys.has('ShiftRight');
   // Ходить можно, только пока пила не приставлена к стволу и камера не летает.
-  const input = walkInput(keys, stick);
+  const input = engineeringSettling ? { ahead: 0, side: 0 } : walkInput(keys, stick);
   const move = new THREE.Vector3();
   if (!climbing && mode === 'free' && !fly && input.ahead > 0 && !saw && !grasp) mountLadder();
   if (climbing && !fly) {
@@ -2498,7 +2505,7 @@ function update(dt) {
     // Нажим изменяет направление внутри прежней плоскости. Один проход bite
     // обрабатывает и поворот, и подачу, включая первое критическое сечение.
     const orientation = engineeringControl ? Math.sign(inWorld(cut).side.dot(right)) : 0;
-    if (!cut.fallenBranchCut && engineeringControl && step && (engineeringControl.bias || cut.pressureAngle)) {
+    if (!cut.fallenWoodCut && engineeringControl && step && (engineeringControl.bias || cut.pressureAngle)) {
       const current = cut.pressureAngle ?? 0;
       const side = engineeringControl.bias * orientation;
       const delta = engineeringControl.pressureTurn(current, side, step, barL(), VOXEL);
@@ -2522,11 +2529,15 @@ function update(dt) {
     // его щепок на время прохода ряда, не откладывая расчёт прочности.
     const chipTime = engineeringControl ? (kerf?.cell ?? VOXEL) / rate : 0;
     const critical = bite(-step - VOXEL, step, oldDepth, chipTime);
-    engineeringControl?.move(dt, feed, cut.fallenBranchCut ? 0 : orientation * (cut.pressureAngle ?? 0), step);
+    engineeringControl?.move(dt, feed, cut.fallenWoodCut ? 0 : orientation * (cut.pressureAngle ?? 0), step);
     if (critical?.slide) startSlide(critical.slide);
     else if (critical) startFall(critical.lean, critical.hinge);
     else if (cut.log) {
-      if (kerf.through) { splitLog(cut.log, kerf.row); crack(0.3); }
+      if (kerf.through) {
+        const parts = splitLog(cut.log, kerf.row);
+        if (cut.fallenWoodCut) cut.separatedParts = parts;
+        crack(0.3);
+      }
     } else if (limb) {
       if (kerf.through) {
         part(limb, kerf);
@@ -2712,7 +2723,7 @@ function setFlying(on) {
 // и закручивает пропил винтом. Зажатую шину не повернуть никак.
 // Возвращает выполненную долю поворота: стенки могут остановить его на промежуточном шаге.
 function steer(axis, angle) {
-  if (saw.pinched || ((mode === 'cut' || saw.kerf) && axis !== TURN)) return 0;
+  if (saw.fallenWoodCut || saw.pinched || ((mode === 'cut' || saw.kerf) && axis !== TURN)) return 0;
   // Шагами, чтобы конец шины за шаг сдвигался не больше чем на полкубика: так цепь не оставит
   // недопиленных клиньев, а шина не проскочит сквозь стенку щели.
   const steps = saw.depth > 0 ? Math.ceil((Math.abs(angle) * barL()) / VOXEL) : 1;
@@ -2939,7 +2950,7 @@ function startCut() {
 }
 
 function pressSaw() {
-  if (!playing || fly || fallObserver?.active) return;
+  if (!playing || fly || engineeringSettling || fallObserver?.active) return;
   if (mode === 'free' && kit[held].winch) {
     winchAction();
     return;
@@ -3047,7 +3058,7 @@ function look(dx, dy) {
 }
 
 function touchWalk(side, ahead) {
-  if (fallObserver?.active) return;
+  if (engineeringSettling || fallObserver?.active) return;
   if (fly) return;
   if (climbing) {
     if (saw) {
@@ -3079,6 +3090,7 @@ function touchWalk(side, ahead) {
 
 function enter({ x, z }, yaw, byTouch, capture = !byTouch) {
   playing = true;
+  engineeringSettling = false;
   touch = byTouch || screenMode === 'game';
   keys.clear();
   if (engineeringEnabled) stick.reset();
@@ -3118,6 +3130,7 @@ function leave() {
   ladderPreview = null;
   if (!ladderState) ladderModel.visible = false;
   playing = false;
+  engineeringSettling = false;
   if (sawPointer !== null) {
     if (touchSaw.hasPointerCapture(sawPointer)) touchSaw.releasePointerCapture(sawPointer);
     sawPointer = null;
@@ -3196,6 +3209,7 @@ function tick(now, dt) {
 export async function attachGame({ scene: yard, camera: eyes, ground: floor, groundNormal: normal, walkable: free, createWoodyard, treePlots = MAPLES, placeTrees, study, crowns, cameraObstacles, woodyardOptions }) {
   if (study?.fallLeavesTexture === undefined) await loadLeafAtlas();
   engineeringEnabled = Boolean(study?.engineering);
+  engineeringSettling = false;
   yardCrowns = crowns;
   plots = treePlots;
   placeTreePlots = placeTrees;
@@ -3307,26 +3321,19 @@ export async function attachGame({ scene: yard, camera: eyes, ground: floor, gro
     if (!engineeringEnabled || !playing) throw new Error('setEngineeringCut: стенд не активен');
     if (!Number.isFinite(tilt) || tilt < -45 || tilt > 45) throw new Error(`setEngineeringCut: неподдерживаемый наклон шины ${tilt}`);
     if (trees[tree.slot] !== tree) throw new Error('Выбранное дерево отсутствует во дворе');
+    let fresh;
     if (target.kind === 'log') {
       const { log, logRow, radial } = target;
       const belongs = tree.world.bodies.some(body => body.voxels === log || body.logs?.includes(log));
       if (!belongs || !Number.isInteger(logRow) || logRow < 0 || logRow >= log.ny || !radial?.isVector3)
         throw new Error('setEngineeringCut: точка не принадлежит лежащему комлю текущего дерева');
       const kerf = LogCut.at(log, logRow, SNAP_DIST);
-      const fresh = mount({ tree, log, kerf, radial }, eyeOf(), forwardOf(player.yaw));
-      fresh.q.multiply(new THREE.Quaternion().setFromAxisAngle(TURN, THREE.MathUtils.degToRad(tilt)));
-      rest(fresh);
-      saw = target.resume ?? fresh;
-      round = tree;
-      held = 0;
-      mode = 'aim';
-      trigger = false;
-      return;
-    }
-    if (target.kind === 'branch') {
+      fresh = mount({ tree, log, kerf, radial }, eyeOf(), forwardOf(player.yaw));
+      fresh.fallenWoodCut = true;
+    } else if (target.kind === 'branch') {
       const { limb, axis, s, contact } = target;
-      const belongs = tree.stems.some(stem => [stem.crown, ...stem.lows.map(low => low.limb)].includes(limb))
-        || tree.world.bodies.some(body => body.limb === limb || body.limbs?.includes(limb));
+      const body = tree.world.bodies.find(body => body.limb === limb || body.limbs?.includes(limb));
+      const belongs = body || tree.stems.some(stem => [stem.crown, ...stem.lows.map(low => low.limb)].includes(limb));
       if (!belongs || !axis || !limb.parts.some(part => part.axis === axis && s >= part.from && s <= part.to))
         throw new Error('setEngineeringCut: точка не принадлежит ветви текущего дерева');
       if (!Number.isFinite(s) || !contact?.isVector3 || ![contact.x, contact.y, contact.z].every(Number.isFinite))
@@ -3335,20 +3342,15 @@ export async function attachGame({ scene: yard, camera: eyes, ground: floor, gro
       const along = target.radial.clone().negate();
       const side = along.clone().cross(kerf.normal);
       const q = new THREE.Quaternion().setFromRotationMatrix(new THREE.Matrix4().makeBasis(side, along, kerf.normal));
-      const body = tree.world.bodies.find(body => body.limb === limb || body.limbs?.includes(limb));
       const fallenBranchCut = isFallenSideBranch(body, limb, axis);
-      if (!fallenBranchCut) q.multiply(new THREE.Quaternion().setFromAxisAngle(TURN, THREE.MathUtils.degToRad(tilt)));
-      const fresh = { tree, limb, kerf, origin: contact.clone(), edge: contact.clone(), q, depth: 0, under: false, fallenBranchCut };
-      saw = target.resume ?? fresh;
-      saw.fallenBranchCut = fallenBranchCut;
-      round = tree;
-      held = 0;
-      mode = 'aim';
-      trigger = false;
-      return;
-    }
-    const fresh = trunkCut(tree,stemIndex,y,azimuth,tilt);
-    saw = target.resume ?? fresh;
+      if (!body) q.multiply(new THREE.Quaternion().setFromAxisAngle(TURN, THREE.MathUtils.degToRad(tilt)));
+      fresh = { tree, limb, kerf, origin: contact.clone(), edge: contact.clone(), q, depth: 0, under: false,
+        fallenBranchCut, fallenWoodCut: Boolean(body) };
+    } else fresh = trunkCut(tree,stemIndex,y,azimuth,tilt);
+    // Угловой пропил, начатый на стоящей ветви, остаётся в древесине; шина входит в него штатно с новой стороны.
+    saw = target.resume && (!fresh.fallenWoodCut || target.resume.fallenWoodCut) ? target.resume : fresh;
+    if (target.kind === 'branch') saw.fallenBranchCut = fresh.fallenBranchCut;
+    engineeringSettling = false;
     round = tree;
     held = 0;
     mode = 'aim';
@@ -3358,6 +3360,7 @@ export async function attachGame({ scene: yard, camera: eyes, ground: floor, gro
     if (!engineeringEnabled) throw new Error('clearEngineeringCut: доступно только на стенде инженерного пиления');
     if (saw?.pinched) throw new Error('clearEngineeringCut: пила зажата в пропиле');
     releaseSaw();
+    engineeringSettling = false;
     saw = null;
     mode = 'free';
     trigger = false;
@@ -3369,6 +3372,7 @@ export async function attachGame({ scene: yard, camera: eyes, ground: floor, gro
   const tiltEngineeringCut = (degrees) => {
     if (!engineeringEnabled || !playing || !saw) throw new Error('tiltEngineeringCut: пила не приложена');
     if (!Number.isFinite(degrees)) throw new Error(`tiltEngineeringCut: некорректный угол ${degrees}`);
+    if (saw.fallenWoodCut) return 0;
     const axis = saw.kerf ? TURN : TILT;
     // Угол сохраняем по выполненным шагам, без обратного пересчёта из поворота в градусы.
     const fraction = steer(axis, THREE.MathUtils.degToRad(degrees));
@@ -3382,6 +3386,7 @@ export async function attachGame({ scene: yard, camera: eyes, ground: floor, gro
     hasFallenWood: () => eligibleFallenTrees().length > 0,
     cleanFallenWood: cleanAllFallenTrees,
     setEngineeringPose, engineeringCameraHeight, engineeringAccessRange, setEngineeringCut, clearEngineeringCut, tiltEngineeringCut,
+    holdEngineeringForSettling() { engineeringSettling = true; },
     selectEngineeringHands: () => selectEngineeringTool(2), selectEngineeringSaw: () => selectEngineeringTool(0),
     reachableWood,
     handleEngineeringWood(target) {

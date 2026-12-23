@@ -65,7 +65,7 @@ globalThis.AudioContext=class {
 globalThis.fetch=async path=>new Response(await readFile(new URL(path,import.meta.url)));
 
 const {attachGame}=await import('./src/main.js');
-const {engineeringBench,spatialNodes}=await import('./src/engineering-bench.js');
+const {engineeringBench}=await import('./src/engineering-bench.js');
 const scene=new THREE.Scene(), camera=new THREE.PerspectiveCamera();
 const study={engineering:true,artisticCrown:()=>true,fallLeavesTexture:new THREE.Texture(),
   onFall(){},onImpact(){},onLand(){}};
@@ -122,29 +122,37 @@ for(let cycle=0;cycle<3;cycle++) {
   for(let i=0;i<25;i++) tick();
 }
 
-const firstLog=game.probe().saw.log;
 key('keydown','Space');
 for(let i=0;i<250 && game.probe().saw;i++) tick();
-key('keyup','Space');
 assert.equal(game.probe().saw,null,'пропил завершён');
+assert.equal(get('engineering-stand').dataset.phase,'work','оседание не возвращает к ходьбе');
 const afterCut=game.probe().player.pos.clone();
-for(let i=0;i<10;i++) tick();
-assert.equal(game.probe().saw,null,'после пропила повторный подход не принудителен');
-assert.ok(game.probe().player.pos.distanceTo(afterCut)<1e-8,'после пропила игрок остаётся на месте');
-const adjacent=spatialNodes(tree,game.engineeringAccessRange())
-  .filter(node=>node.station.kind==='log' && node.station.log!==firstLog)
-  .reduce((best,node)=>!best || node.point.world.distanceToSquared(afterCut)<best.point.world.distanceToSquared(afterCut)?node:best,null);
-assert.ok(adjacent,'после пропила доступен соседний фрагмент');
-const direction=adjacent.point.world.clone().sub(afterCut);
-game.setEngineeringPose(afterCut,Math.atan2(-direction.x,-direction.z),0);
-key('keydown','KeyW');
-for(let i=0;i<30 && !game.probe().saw;i++) tick();
-key('keyup','KeyW');
-assert.ok(game.probe().saw?.log,'приближение к соседней древесине включает пиление');
-assert.notEqual(game.probe().saw.log,firstLog,'выбран соседний фрагмент, а не исходный комель');
+for(let i=0;i<1000 && !game.probe().saw && get('engineering-stand').dataset.phase==='work';i++) {
+  key('keydown','KeyW');
+  events.dispatchEvent(Object.assign(new Event('keydown',{cancelable:true}),{code:'Space',repeat:true}));
+  tick();
+  key('keyup','KeyW');
+  if(!game.probe().saw) assert.ok(game.probe().player.pos.distanceTo(afterCut)<1e-8,'игрок остаётся на месте до фиксации');
+}
+assert.ok(game.probe().saw,'после фиксации автоматически выбрана доступная древесина');
+assert.equal(game.probe().saw.tree,tree,'игрок продолжает разделывать то же дерево');
+assert.ok(!tree.world.bodies.some(b=>b.settlingGroup),'части зафиксировались до выбора');
 for(let i=0;i<25;i++) tick();
+assert.equal(game.probe().mode,'aim','удержание с прошлого реза не запускает следующий');
+assert.equal(game.probe().saw.depth,0,'после выбора древесина ещё не пропилена');
+key('keyup','Space');
 key('keydown','Space');
 for(let i=0;i<10;i++) tick();
 key('keyup','Space');
-assert.ok(game.probe().saw?.depth>0,'соседнюю древесину можно пилить');
+assert.ok(game.probe().saw?.depth>0,'выбранную древесину можно пилить новым нажатием');
+key('keydown','Space');
+for(let i=0;i<250 && game.probe().saw;i++) tick();
+assert.equal(game.probe().saw,null,'второй участок отделился');
+assert.equal(get('engineering-stand').dataset.phase,'work','второй участок оседает в режиме разделки');
+key('keydown','Escape');
+key('keyup','Escape');
+key('keyup','Space');
+assert.equal(get('engineering-stand').dataset.phase,'survey','Escape возвращает к ходьбе во время оседания');
+for(let i=0;i<1000 && tree.world.bodies.some(b=>b.settlingGroup);i++) tick();
+assert.equal(game.probe().saw,null,'после ручного отхода автоматической установки не происходит');
 console.log('Автоматический подход и повторные отходы проверены.');

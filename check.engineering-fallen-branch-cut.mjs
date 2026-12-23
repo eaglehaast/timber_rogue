@@ -142,11 +142,12 @@ assert.equal(game.probe().saw.fallenBranchCut, false, 'продолжение с
 const stemLevelQ = game.probe().saw.q.clone();
 game.clearEngineeringCut();
 game.setEngineeringCut({ ...stemContinuation.point, tilt: 45 }, tree);
-assert.notDeepEqual(game.probe().saw.q, stemLevelQ, 'продолжение ствола сохраняет ручной наклон');
+assert.deepEqual(game.probe().saw.q, stemLevelQ, 'наклон продолжения лежащего ствола фиксирован на 0°');
+assert.equal(game.tiltEngineeringCut(-30), 0, 'команда наклона не меняет положение шины');
 game.press();
 for (let i = 0; i < 8; i++) game.tick(now += 20, 0.02);
 game.release();
-assert.ok(control.pressureTurns > 0, 'продолжение ствола сохраняет ручной боковой нажим');
+assert.equal(control.pressureTurns, 0, 'у продолжения лежащего ствола нажим всей шиной');
 game.clearEngineeringCut();
 
 const pressureBeforeBranch = control.pressureTurns;
@@ -219,7 +220,7 @@ bias.oninput();
 mobile.start();
 speed.valueAsNumber = 3;
 speed.oninput();
-mobile.fallenBranchCut(true);
+mobile.fallenWoodCut(true);
 assert.equal(bias.disabled, true, 'регулятор нажима заблокирован для боковой ветви');
 assert.equal(pitch.disabled, true, 'регулятор наклона заблокирован для боковой ветви');
 assert.notEqual(speed.disabled, true, 'скорость пиления остаётся доступной');
@@ -240,7 +241,7 @@ trigger.onpointerdown({
 });
 trigger.onpointermove({ pointerId: 7, clientX: 40, clientY: 10 });
 assert.equal(mobile.control.bias, 0, 'боковой жест не меняет нажим ветви');
-mobile.fallenBranchCut(false);
+mobile.fallenWoodCut(false);
 assert.equal(mobile.control.bias, 1, 'после ветви восстанавливается сохранённый нажим');
 assert.equal(bias.valueAsNumber, 1);
 mobile.stop();
