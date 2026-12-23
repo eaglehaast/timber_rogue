@@ -85,9 +85,10 @@ const study = {
   engineering: true, artisticCrown: () => true, fallLeavesTexture: new THREE.Texture(),
   onFall() { falls++; }, onImpact() {}, onLand() {},
 };
+const plots = [{ x: 0, z: 0, r: .20 }];
 const game = await attachGame({
   scene, camera, ground: () => 0, groundNormal: (_, __, out) => out.set(0, 1, 0),
-  walkable: () => true, treePlots: [{ x: 0, z: 0, r: .20 }], study,
+  walkable: () => true, treePlots: plots, study,
 });
 await game.regrow(() => 27 / 2 ** 32);
 const tree = game.probe().trees[0];
@@ -506,3 +507,33 @@ const middleResult=cutTestBranch(testMiddle);
 assert.ok(middleResult.height<rightResult.height-.05,'после второго опорного пропила дерево осело ниже');
 assert.equal(falls,2,'последовательная разделка не запускает повторную валку');
 console.log('Наклонённый комель и крупная ветвь: подход, развилка, возобновление, разделение и листва проверены.');
+
+// Те же клёны с прямым попаданием в ствол и с касанием только кроны.
+async function testCrownBrush(z) {
+  plots.push({ x: 6, z, r: .20, seed: 27 });
+  await game.regrow(() => 27 / 2 ** 32);
+  game.setEngineeringPose({x:0,z:2},0,0);
+  game.tick(now+=40,.04);
+  const [source, neighbour] = game.probe().trees;
+  const bend = neighbour.stems[0].bend, rest = bend.quaternion.clone();
+  study.fell(new THREE.Vector3(1, 0, 0));
+  const heading = source.fall.u.clone();
+  let pushes = 0, last, peak = 0, leaves = 0;
+  for (let i = 0; i < 180; i++) {
+    game.tick(now += 40, .04);
+    if (neighbour.shake && neighbour.shake !== last) pushes++;
+    last = neighbour.shake;
+    peak = Math.max(peak, rest.angleTo(bend.quaternion));
+    if (!source.done) leaves = Math.max(leaves, scene.children.filter(o => o.name === 'maple-first-leaves' && o.visible).length);
+  }
+  assert.ok(source.done && !neighbour.top, 'сосед остаётся на корню');
+  assert.equal(pushes, 1);
+  assert.ok(peak > 0.01 && rest.angleTo(bend.quaternion) < 1e-6, 'покачивание затухло');
+  assert.ok(leaves >= 3, 'листья летят до удара о землю');
+  assert.equal(neighbour.world.bodies.length, z === 0 ? 1 : 0);
+  if (z === 0) assert.ok(Math.abs(heading.z) > 0);
+  else assert.ok(heading.equals(new THREE.Vector3(1, 0, 0)));
+  plots.pop();
+}
+await testCrownBrush(0);
+await testCrownBrush(4);
