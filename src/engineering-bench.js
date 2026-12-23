@@ -10,7 +10,7 @@ import { ENGINEERING_RING_STEP, ringHeights, pointAzimuth, trunkSurfacePoint } f
 import { pointKeys, stepAngle } from './engineering-input.js';
 import { pointAt, girth } from './maple.js';
 import { Body } from './bodies.js';
-import { classifyLimbBody } from './wood-handling.js';
+import { classifyLimbBody, FALLEN_STEM_STEP, isFallenSideBranch, limbSawCandidates, voxelSawSections } from './wood-handling.js';
 import { VOXEL } from './trunk.js';
 import { hitLog } from './log-cut.js';
 import { crownEnvelope, fallPlan, paintDrawing, drawPlan, drawSection } from './engineering-drawing.js';
@@ -26,8 +26,6 @@ const decimal = n => n.toLocaleString('ru', { maximumFractionDigits: 1 });
 const V = (x=0,y=0,z=0) => new THREE.Vector3(x,y,z);
 const APPROACH_RADIUS=1.76;
 const NAVIGATION_TIE = 1e-6;
-const MIN_DETACHED_LENGTH = .5;
-const FALLEN_STEM_STEP = .5;
 const identities = new WeakMap();
 let nextIdentity = 0;
 const identity = object => {
@@ -76,14 +74,7 @@ function hasTrunkWood(tree, stem, point, azimuth) {
   return false;
 }
 
-export function isFallenSideBranch(body, limb, axis) {
-  if (!body || axis.stem !== undefined) return false;
-  if (limb.parts[0].axis !== axis || body.logs?.length) return true;
-  for (let child=axis;child.parent;child=child.parent)
-    if (body.limbs?.some(other=>other.parts.some(part=>part.axis===child.parent
-      && child.attach>=part.from && child.attach<=part.to))) return true;
-  return false;
-}
+export { isFallenSideBranch };
 
 function spatialStations(tree, range, target) {
   const stations=[];
@@ -120,67 +111,28 @@ function spatialStations(tree, range, target) {
   });
   for(const body of tree.world.bodies) {
     if(target && body!==target) continue;
-    const separate = Boolean(body.limb || body.limbs && !body.logs?.length);
-    const tooHeavy = () => body instanceof Body && (body.wood ?? classifyLimbBody(body).wood).tooHeavy;
+    const hasWoodBody = body.limb?.parts?.length || body.limbs?.some(limb => limb.parts.length)
+      || body.voxels || body.logs?.length;
+    const requiresCutting = hasWoodBody && body instanceof Body
+      ? (body.wood ?? classifyLimbBody(body).wood).requiresCutting
+      : false;
     for(const limb of body.limbs ?? (body.limb ? [body.limb] : [])) {
       limb.group.updateWorldMatrix(true,false);
       for(const part of limb.parts) {
         const axis=part.axis, first=Math.max(limb.root(axis),part.from), rows=[];
-        const stem=axis.stem!==undefined, topOnly=true;
-        const candidates=[];
-        const short=body.limb && body.limb.parts[0].to-body.limb.parts[0].from<MIN_DETACHED_LENGTH;
-        const sideBranch = isFallenSideBranch(body,limb,axis);
-        const main = separate && part === limb.parts[0] && !sideBranch;
-        if((stem && !short) || main) {
-          for(let s=first+FALLEN_STEM_STEP;s<=part.to-MIN_DETACHED_LENGTH+1e-6;s+=FALLEN_STEM_STEP)
-            candidates.push(s);
-          if(main && !candidates.length && part.to-first>2*VOXEL && tooHeavy())
-            candidates.push((first+part.to)/2);
-        } else if(!stem && !short && (sideBranch || !part.cutFrom) && first<part.to) candidates.push(first);
-        for(const kerf of limb.kerfs) {
-          if(kerf.axis===axis && kerf.s>=part.from && kerf.s<part.to)
-            candidates.push(kerf.s);
-        }
-        for(const row of [...new Set(candidates)].sort((a,b)=>a-b)) {
-          const s=row, q=pointAt(axis,s), started=limb.kerfs.some(kerf=>kerf.axis===axis && kerf.s===s);
-          if(q.r<.05 && !started) continue;
-          if(stem && !started && !limb.shape.some(c=>c.axis===axis && s>=c.from-c.r && s<=c.to+c.r)) continue;
+        for(const { s: row } of limbSawCandidates(body,limb,requiresCutting,part)) {
+          const q=pointAt(axis,row);
           const world=limb.group.localToWorld(q.p.clone());
           if(world.y+q.r<range.min || world.y-q.r>range.max) continue;
           rows.push(row);
         }
-        if(rows.length) stations.push({kind:'branch',stemIndex:limb.stem,axis,limb,part,body,rows,first,topOnly});
+        if(rows.length) stations.push({kind:'branch',stemIndex:limb.stem,axis,limb,part,body,rows,first,topOnly:true});
       }
     }
     for(const log of body.voxels ? [body.voxels] : body.logs ?? []) {
-      let low=log.ny, high=-1;
-      for(let row=0;row<log.ny;row++) {
-        if(![0,4,8,12].some(offset=>log.sums[row*16+offset]>0)) continue;
-        low=Math.min(low,row); high=row;
-      }
       log.group.updateWorldMatrix(true,false);
       const rows=[], sections=new Map();
-      const candidates=new Set(log.cutRows ?? []);
-      const step=Math.round(FALLEN_STEM_STEP/VOXEL);
-      for(let row=low+step;row<=high-step;row+=step) candidates.add(row);
-      if(body.voxels === log && high-low>=2 && high-low<2*step && tooHeavy()) {
-        const middle=(low+high)/2;
-        const occupied=[];
-        for(let row=low+1;row<high;row++)
-          if([0,4,8,12].some(offset=>log.sums[row*16+offset]>0)) occupied.push(row);
-        occupied.sort((a,b)=>Math.abs(a-middle)-Math.abs(b-middle));
-        if(occupied.length) candidates.add(occupied[0]);
-      }
-      for(const row of [...candidates].sort((a,b)=>a-b)) {
-        let minX=Infinity,maxX=-Infinity,minZ=Infinity,maxZ=-Infinity;
-        for(let k=0;k<log.m;k++) for(let i=0;i<log.n;i++) if(log.at(i,row,k)) {
-          minX=Math.min(minX,log.x(i));maxX=Math.max(maxX,log.x(i));
-          minZ=Math.min(minZ,log.z(k));maxZ=Math.max(maxZ,log.z(k));
-        }
-        if(!Number.isFinite(minX)) continue;
-        const width=maxX-minX+VOXEL, depth=maxZ-minZ+VOXEL;
-        const radius=Math.max(width,depth)/2;
-        if(Math.min(width,depth)<.1 && !log.cutRows?.has(row)) continue;
+      for(const {row,minX,maxX,minZ,maxZ,radius} of voxelSawSections(body,log,requiresCutting)) {
         const center=V((minX+maxX)/2,log.y(row),(minZ+maxZ)/2);
         const world=log.group.localToWorld(center.clone());
         if(world.y+radius<range.min || world.y-radius>range.max) continue;

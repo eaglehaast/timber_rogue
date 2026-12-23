@@ -50,10 +50,10 @@ camera.updateMatrixWorld();
 const light=log(-.45,.9,18), heavy=log(1,2,84);
 near.world.bodies=[light,heavy];
 const targets=scan();
-assert.deepEqual(targets.map(t=>t.type).sort(),['hand','heavy']);
+assert.deepEqual(targets.map(t=>t.type).sort(),['hand','hand']);
 assert.ok(Math.abs(targets[0].x-targets[1].x)>30,'обе стороны пропила различимы');
-assert.equal(woodAction(light.wood),'Взять');
-assert.equal(woodAction(heavy.wood),'Слишком тяжело');
+assert.equal(woodAction(light.wood),'Тащить','короткая древесина без места пропила доступна перетаскиванию');
+assert.equal(woodAction(heavy.wood),'Тащить','84 кг не являются пределом ручного перемещения');
 for(const [piece,action] of [[log(0,1,40),'Катить'],[log(0,2,36,true),'Тащить']]) {
   near.world.bodies=[piece];
   assert.equal(scan()[0].type,'hand');

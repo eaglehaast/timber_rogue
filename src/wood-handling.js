@@ -1,11 +1,16 @@
 import * as THREE from 'three';
 import { pointAt } from './maple.js';
+import { VOXEL } from './trunk.js';
 
 export const HOLD_DROP_LOW = -0.32, PICK_RANGE = 3.6;
 export const WOODPILE_MIN_CM = 50, WOODPILE_MAX_CM = 150;
+// Предел с запасом выше измеренной массы кроны с ветвями: 1 014,2 кг.
+export const MAX_DRAG_MASS_KG = 1200;
 // Предмет на земле должен быть виден при горизонтальном взгляде и оставаться в пределах подбора.
 const GROUND_DISTANCE = 3.1, FORK_DRAG_MAX_CM = 300;
 const BRANCH_DRAG_LENGTH_CM = 100;
+const MIN_DETACHED_LENGTH = 0.5;
+export const FALLEN_STEM_STEP = 0.5;
 const pileLengthText = `${WOODPILE_MIN_CM}–${WOODPILE_MAX_CM} см`;
 
 function assessWoodpile(radius, cm, hasMajorFork) {
@@ -39,6 +44,101 @@ export function haulSpeed(wood) {
   return wood?.canDrag ? THREE.MathUtils.clamp(1 / (1 + wood.mass / 70), 0.3, 0.85) : 1;
 }
 
+export function isFallenSideBranch(body, limb, axis) {
+  if (!body || axis.stem !== undefined) return false;
+  if (limb.parts[0].axis !== axis || body.logs?.length) return true;
+  for (let child = axis; child.parent; child = child.parent) {
+    if (body.limbs?.some(other => other.parts.some(part =>
+      part.axis === child.parent && child.attach >= part.from && child.attach <= part.to))) return true;
+  }
+  return false;
+}
+
+export function limbSawCandidates(body, limb, requiresCutting, selectedPart) {
+  const separate = Boolean(body.limb || body.limbs && !body.logs?.length);
+  const candidates = [];
+  for (const part of limb.parts) {
+    if (selectedPart && selectedPart !== part) continue;
+    const { axis } = part, first = Math.max(limb.root ? limb.root(axis) : part.from, part.from), points = [];
+    const stem = axis.stem !== undefined;
+    const short = body.limb && body.limb.parts[0].to - body.limb.parts[0].from < MIN_DETACHED_LENGTH;
+    const sideBranch = isFallenSideBranch(body, limb, axis);
+    const main = separate && part === limb.parts[0] && !sideBranch;
+    if ((stem && !short) || main) {
+      for (let s = first + FALLEN_STEM_STEP; s <= part.to - MIN_DETACHED_LENGTH + 1e-6; s += FALLEN_STEM_STEP) {
+        points.push(s);
+      }
+      if (main && !points.length && part.to - first > 2 * VOXEL && requiresCutting) {
+        points.push((first + part.to) / 2);
+      }
+    } else if (!stem && !short && (sideBranch || !part.cutFrom) && first < part.to) {
+      points.push(first);
+    }
+    for (const kerf of limb.kerfs ?? []) {
+      if (kerf.axis === axis && kerf.s >= part.from && kerf.s < part.to) points.push(kerf.s);
+    }
+    for (const s of [...new Set(points)].sort((a, b) => a - b)) {
+      const started = limb.kerfs?.some(kerf => kerf.axis === axis && kerf.s === s) ?? false;
+      const q = pointAt(axis, s);
+      if (q.r < 0.05 && !started) continue;
+      if (stem && !started && !limb.shape?.some(c => c.axis === axis && s >= c.from - c.r && s <= c.to + c.r)) continue;
+      candidates.push({ axis, s });
+    }
+  }
+  return candidates;
+}
+
+export function voxelSawSections(body, log, requiresCutting) {
+  let low = log.ny, high = -1;
+  for (let row = 0; row < log.ny; row++) {
+    if (![0, 4, 8, 12].some(offset => log.sums[row * 16 + offset] > 0)) continue;
+    low = Math.min(low, row);
+    high = row;
+  }
+  if (high < low) return [];
+  const candidates = new Set(log.cutRows ?? []);
+  const step = Math.round(FALLEN_STEM_STEP / VOXEL);
+  for (let row = low + step; row <= high - step; row += step) candidates.add(row);
+  if (body.voxels === log && high - low >= 2 && high - low < 2 * step && requiresCutting) {
+    const middle = (low + high) / 2;
+    const interior = [];
+    for (let row = low + 1; row < high; row++) {
+      if ([0, 4, 8, 12].some(offset => log.sums[row * 16 + offset] > 0)) interior.push(row);
+    }
+    interior.sort((a, b) => Math.abs(a - middle) - Math.abs(b - middle));
+    if (interior.length) candidates.add(interior[0]);
+  }
+  const sections = [];
+  for (const row of [...candidates].sort((a, b) => a - b)) {
+    let minX = Infinity, maxX = -Infinity, minZ = Infinity, maxZ = -Infinity;
+    for (let k = 0; k < log.m; k++) for (let i = 0; i < log.n; i++) {
+      if (!log.at(i, row, k)) continue;
+      minX = Math.min(minX, log.x(i));
+      maxX = Math.max(maxX, log.x(i));
+      minZ = Math.min(minZ, log.z(k));
+      maxZ = Math.max(maxZ, log.z(k));
+    }
+    if (!Number.isFinite(minX)) continue;
+    const width = maxX - minX + VOXEL, depth = maxZ - minZ + VOXEL;
+    if (Math.min(width, depth) < 0.1 && !log.cutRows?.has(row)) continue;
+    sections.push({ row, minX, maxX, minZ, maxZ, radius: Math.max(width, depth) / 2 });
+  }
+  return sections;
+}
+
+function hasSawableGeometry(body, requiresCutting) {
+  const limbs = body.limbs ?? (body.limb ? [body.limb] : []);
+  if (limbs.some(limb => limbSawCandidates(body, limb, requiresCutting).length > 0)) return true;
+  const logs = body.voxels ? [body.voxels] : body.logs ?? [];
+  return logs.some(log => voxelSawSections(body, log, requiresCutting).length > 0);
+}
+
+function assertDragWhenUncuttable(canSaw, canDrag, mass) {
+  if (!canSaw && !canDrag) {
+    throw new Error(`classifyLimbBody: ${mass} кг нельзя ни распилить по геометрии, ни перетащить`);
+  }
+}
+
 // Ветка волочится по рельефу. Высоту задаёт нижняя точка её сучьев, даже если игрок смотрит вверх.
 export function dragBranch(body, world, feet, forward, dt) {
   const blend = -Math.expm1(-8 * dt);
@@ -70,12 +170,20 @@ export function classifyLimbBody(body) {
   // развилка может состоять из нескольких связанных частей без комля.
   if (body.limbs && (body.logs?.length || !limb || body.limbs.some(l =>
     l.parts.some(p => p.axis.stem !== undefined && Math.round((p.to - p.from) * 100) > FORK_DRAG_MAX_CM)))) {
-    const mass = Math.round((1 / body.invMass) * 10) / 10;
+    const actualMass = 1 / body.invMass;
+    const mass = Math.round(actualMass * 10) / 10;
+    const canSaw = hasSawableGeometry(body, true);
+    const tooHeavy = actualMass > MAX_DRAG_MASS_KG && canSaw;
+    const canDrag = !tooHeavy;
+    assertDragWhenUncuttable(canSaw, canDrag, mass);
     body.wood = {
       kind: 'tree', length: 3, cm: 300, radius: 0.2, mass, cutDir: new THREE.Vector3(0, 0, 1),
-      twigs: 0, fitsPile: false, tooHeavy: true, holdDist: 1.8,
+      twigs: 0, fitsPile: false, canDrag, canRoll: false, canSaw,
+      requiresCutting: true, tooHeavy, holdDist: GROUND_DISTANCE,
       title: `Поваленное дерево (${mass} кг)`,
-      verdict: 'Бревно тяжёлое — распили на части!',
+      verdict: tooHeavy
+        ? `Масса превышает ${MAX_DRAG_MASS_KG} кг — распили дерево на части`
+        : 'Можно тащить по земле прямо к костру',
     };
     return body;
   }
@@ -89,7 +197,8 @@ export function classifyLimbBody(body) {
       const local = body.object.getWorldQuaternion(new THREE.Quaternion()).invert();
       cutDir.applyQuaternion(limb.group.getWorldQuaternion(new THREE.Quaternion())).applyQuaternion(local);
     }
-    const mass = Math.round((body.limbs ? 1 / body.invMass : limb.weight.mass) * 10) / 10;
+    const actualMass = body.limbs ? 1 / body.invMass : limb.weight.mass;
+    const mass = Math.round(actualMass * 10) / 10;
     const cm = Math.round(length * 100);
 
     const sideParts = limb.parts.slice(1);
@@ -101,17 +210,20 @@ export function classifyLimbBody(body) {
     const isLog = isThickStem && !hasMajorFork;
     const minorTwigs = isLog ? sideParts.length : 0;
 
-    // У ветви длина и вес влияют на способ переноски. Толстую заготовку из ствола сначала разделывают.
+    // Сохраняем геометрические места пропила отдельно от допуска к ручной переноске.
     const needsBranchTrim = isThickStem && hasMajorFork;
     const fromBranch = mainPart.axis.level > 0 && mainPart.axis.stem === undefined;
-    const canRoll = isLog && cm <= WOODPILE_MAX_CM && mass > 30;
-    const tooHeavy = !fromBranch && isThickStem && cm > (hasMajorFork ? FORK_DRAG_MAX_CM : WOODPILE_MAX_CM);
+    const requiresCutting = !fromBranch && isThickStem && cm > (hasMajorFork ? FORK_DRAG_MAX_CM : WOODPILE_MAX_CM);
+    const canSaw = hasSawableGeometry(body, requiresCutting);
+    const tooHeavy = actualMass > MAX_DRAG_MASS_KG && canSaw;
+    const canRoll = !tooHeavy && canSaw && !requiresCutting && isLog && cm <= WOODPILE_MAX_CM && mass > 30;
     const canDrag = !tooHeavy && !canRoll &&
-      (cm > WOODPILE_MAX_CM || !isLog && cm > BRANCH_DRAG_LENGTH_CM || mass > 30);
+      (cm > WOODPILE_MAX_CM || !isLog && cm > BRANCH_DRAG_LENGTH_CM || mass > 30 || !canSaw);
+    assertDragWhenUncuttable(canSaw, canDrag, mass);
     const kind = !isLog || canDrag ? (cm <= 40 && mass < 2.5 ? 'twig' : 'branch') : 'log';
 
     const title = tooHeavy
-      ? (needsBranchTrim ? `Сдвоенное бревно / с сучьями (${cm} см, ${mass} кг)` : `Длинное бревно (${cm} см, ${mass} кг)`)
+      ? `Массивная древесина (${cm} см, ${mass} кг)`
       : canRoll
         ? `Тяжёлое бревно (${cm} см, ${mass} кг)`
         : kind === 'twig'
@@ -122,8 +234,9 @@ export function classifyLimbBody(body) {
               ? `Бревно с веточками (${cm} см, ${mass} кг)`
               : `Бревно (${cm} см, ${mass} кг)`;
 
-    const verdict = canDrag ? 'Можно тащить по земле прямо к костру' : tooHeavy
-      ? (needsBranchTrim ? 'Сначала отпили крупные боковые ветки / развилку!' : `Бревно длиннее ${WOODPILE_MAX_CM} см — распили на части!`)
+    const verdict = tooHeavy
+      ? `Масса превышает ${MAX_DRAG_MASS_KG} кг — распили древесину на части`
+      : canDrag ? 'Можно тащить по земле прямо к костру'
       : fitsPile
         ? (canRoll
           ? `В поленницу (${pileLengthText}) · тяжёлое — катим по земле как колесо`
@@ -138,7 +251,7 @@ export function classifyLimbBody(body) {
 
     body.wood = {
       kind, length, cm, radius, mass, cutDir,
-      twigs: minorTwigs, fitsPile, tooHeavy, canRoll, canDrag, needsBranchTrim,
+      twigs: minorTwigs, fitsPile, tooHeavy, canRoll, canDrag, canSaw, requiresCutting, needsBranchTrim,
       holdDist: canRoll || canDrag ? GROUND_DISTANCE : kind === 'branch' ? THREE.MathUtils.clamp(1.6 + body.reach * 0.45, 1.7, 2.45) : 1.65,
       title, verdict,
     };
@@ -163,31 +276,36 @@ export function classifyLimbBody(body) {
   const length = size.y;
   const { radius, cm, isTwinBase, fitsPile } = voxelWoodpile(size);
   const cutDir = new THREE.Vector3(0, 1, 0);
-  const mass = Math.round((1 / body.invMass) * 10) / 10;
-  const tooHeavy = isTwinBase || cm > WOODPILE_MAX_CM;
-  const canRoll = !tooHeavy && cm <= WOODPILE_MAX_CM && mass > 30;
+  const actualMass = 1 / body.invMass;
+  const mass = Math.round(actualMass * 10) / 10;
+  const requiresCutting = isTwinBase || cm > WOODPILE_MAX_CM;
+  const canSaw = hasSawableGeometry(body, requiresCutting);
+  const tooHeavy = actualMass > MAX_DRAG_MASS_KG && canSaw;
+  const canRoll = !tooHeavy && canSaw && !requiresCutting && cm <= WOODPILE_MAX_CM && mass > 30;
+  const canDrag = !tooHeavy && !canRoll && (cm > WOODPILE_MAX_CM || mass > 30 || !canSaw);
+  assertDragWhenUncuttable(canSaw, canDrag, mass);
   const kind = fitsPile ? 'log' : 'chunk';
   const title = isTwinBase
     ? `Сдвоенный комель (${cm} см, ${mass} кг)`
     : tooHeavy
-      ? `Длинный комель (${cm} см, ${mass} кг)`
+      ? `Массивный комель (${cm} см, ${mass} кг)`
       : canRoll
         ? `Тяжёлый комель (${cm} см, ${mass} кг)`
         : fitsPile
           ? `Бревно комля (${cm} см, ${mass} кг)`
           : `Обрезок ствола (${cm} см, ${mass} кг)`;
-  const verdict = isTwinBase
-    ? 'Сдвоенное бревно — сначала раздели стволы пилой!'
-    : tooHeavy
-      ? `Бревно длиннее ${WOODPILE_MAX_CM} см — распили на части!`
+  const verdict = tooHeavy
+    ? `Масса превышает ${MAX_DRAG_MASS_KG} кг — распили древесину на части`
+    : canDrag
+      ? 'Можно тащить по земле прямо к костру'
       : fitsPile
         ? (canRoll ? `В поленницу (${pileLengthText}) · тяжёлое — катим как колесо` : `Подходит в поленницу (${pileLengthText})`)
         : `Короткий кусок (${cm} см < ${WOODPILE_MIN_CM} см) → пойдёт в костёр`;
 
   body.wood = {
     kind, length, cm, radius, mass, cutDir,
-    twigs: 0, fitsPile, tooHeavy, canRoll,
-    holdDist: canRoll ? GROUND_DISTANCE : 1.65,
+    twigs: 0, fitsPile, tooHeavy, canRoll, canDrag, canSaw, requiresCutting,
+    holdDist: canRoll || canDrag ? GROUND_DISTANCE : 1.65,
     title, verdict,
   };
   return body;
