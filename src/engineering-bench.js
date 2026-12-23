@@ -313,15 +313,13 @@ function settledWood(body) {
   return !body.settlingGroup && (body.asleep || body.fixedPose);
 }
 
-export function nextFallenCut(nodes, player, parts) {
-  let latest=null, earlier=null;
+export function nextFallenCut(nodes, player) {
+  let best=null;
   for(const node of nodes) {
-    const sameCut=parts.includes(node.station.body);
-    const best=sameCut?latest:earlier;
     if(best && best.point.world.distanceToSquared(player)<=node.point.world.distanceToSquared(player)) continue;
-    if(sameCut)latest=node;else earlier=node;
+    best=node;
   }
-  return latest??earlier;
+  return best;
 }
 
 function contact(tree, station, row, side, offset=0) {
@@ -1161,14 +1159,13 @@ export function engineeringBench({game,camera,canvas,scene,reset,obstacles,resum
           return;
         }
         settling=seatedSaw.separatedParts;
-        game.holdEngineeringForSettling();
         arrows.hide();stop();
         if(mobile){drag=mobile.control.preview=null;spots=[];dots.hidden=true;canvas.classList.remove('at-saw');}
         $('message').textContent='Древесина оседает.';sync();read(true);
       }
       if(settling.some(body=>tree.world.bodies.includes(body) && !settledWood(body)))return;
       const choices=nodes().filter(n=>accessibleFallen(n.station.body,n.point.world,player.pos));
-      const next=nextFallenCut(choices,player.pos,settling);
+      const next=nextFallenCut(choices,player.pos);
       if(!next) {leave('Доступных точек разделки больше нет.');return;}
       settling=null;
       beginAt(next);
