@@ -10,6 +10,15 @@ export async function loadCrownSample(key) {
   return data;
 }
 
+export function crownSiteBounds({ fragments }) {
+  const point = new THREE.Vector3();
+  return Object.values(fragments).flatMap(cards => cards.filter(card => card.corners).map(({ corners }) => {
+    const box = new THREE.Box3();
+    for (let i = 0; i < corners.length; i += 3) box.expandByPoint(point.fromArray(corners, i));
+    return box;
+  }));
+}
+
 // Оси принадлежат общему ресурсу формы. Два дерева одного образца читают одну расстановку.
 export async function mixedYardCrowns(choice = 'grouped', { lightweight = false } = {}) {
   const axisPlacements = new WeakMap(), samples = new Map();
@@ -24,6 +33,7 @@ export async function mixedYardCrowns(choice = 'grouped', { lightweight = false 
         const load = loadCrownSample(key).then(sample => {
           for (const [id,list] of Map.groupBy(sample.placements,p=>p.axis))
             axisPlacements.set(resource.skeleton.axes[id],list);
+          if (lightweight) return crownSiteBounds(sample);
         });
         samples.set(key,load.catch(error => { samples.delete(key); throw error; }));
       }

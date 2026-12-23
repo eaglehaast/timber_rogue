@@ -29,3 +29,17 @@ export function trunkSurfacePoint(stem, y, azimuth, offset = 0) {
     z: center.z + Math.sin(azimuth) * radius,
   };
 }
+
+export function blocksStandingTrunk(shape, dx, dz, feet, eye, bodyRadius, zone, stumps) {
+  const { mid, reach, stems } = shape;
+  if (Math.abs(dx - mid.x) > reach.x + bodyRadius || Math.abs(dz - mid.z) > reach.z + bodyRadius) return false;
+  for (const [i, stem] of stems.entries()) {
+    const high = Math.min(feet + eye, zone, stumps?.[i] ?? zone);
+    for (let y = Math.max(0, feet); y <= high; y += 0.1) {
+      const center = stem.center(y);
+      const sx = dx - center.x, sz = dz - center.z;
+      if (Math.hypot(sx, sz) < stem.outline(Math.atan2(sz, sx), y) + bodyRadius) return true;
+    }
+  }
+  return false;
+}
