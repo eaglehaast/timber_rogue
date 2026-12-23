@@ -67,7 +67,6 @@ globalThis.fetch = async path => new Response(await readFile(new URL(path, impor
 
 const { attachGame } = await import('./src/main.js');
 const { engineeringBench, spatialNodes, chooseSpatialNeighbor } = await import('./src/engineering-bench.js');
-const { blocksPlayerWood } = await import('./src/player-wood.js');
 const { makeAxis } = await import('./src/axis.js');
 const { Limb } = await import('./src/limbs.js');
 const { Body } = await import('./src/bodies.js');
@@ -339,6 +338,15 @@ assert.equal(falls,1,'разделение ветви не запускает в
 assertPlayerCamera();
 const remaining = tree.world.bodies.find(item => item.limbs?.includes(oldLimb));
 assert.ok(remaining?.lockOnSleep && pieceBranch.lockOnSleep, 'затронутые тела запущены на оседание');
+function assertWalkThroughFragments() {
+  for (const body of [remaining, pieceBranch]) {
+    const cap = body.capsules.find(c => Math.hypot(c.A.x, c.A.z) > 2);
+    assert.ok(cap, 'есть древесина вне зоны пня');
+    assert.ok(game.canStand(tree.base.x + cap.A.x, tree.base.z + cap.A.z),
+      'оседающие и улёгшиеся фрагменты не мешают игроку');
+  }
+}
+assertWalkThroughFragments();
 const pieceStart=pieceBranch.position.clone();
 for (let i=0;i<1000 && (!remaining.asleep || !pieceBranch.asleep);i++) game.tick(now+=40,.04);
 assert.ok(remaining.asleep && remaining.fixedPose && pieceBranch.asleep && pieceBranch.fixedPose,
@@ -351,13 +359,7 @@ assert.ok(pieceBranch.limb.kerfs.includes(oldCut.kerf) && oldCut.kerf.mark.paren
 assert.ok(spatialNodes(tree,game.engineeringAccessRange())
   .some(node=>node.station.limb===pieceBranch.limb && node.point.s===oldS),
   'точка незавершённого пропила следует за древесиной');
-const wood = remaining.playerWood.find(c=>c.a.distanceTo(c.b)>0.1);
-assert.ok(wood, 'у оставшейся древесины сохранена форма для игрока');
-const contact = wood.a.clone().lerp(wood.b, .5).applyQuaternion(remaining.quaternion)
-  .add(remaining.position).add(tree.root.position);
-const target = contact.clone().add(new THREE.Vector3(0,-.2,0));
-const from = target.clone().add(new THREE.Vector3(wood.r + .5,0,0));
-assert.ok(blocksPlayerWood([tree],from,target,.4,.1), 'столкновение игрока следует за осевшей древесиной');
+assertWalkThroughFragments();
 const restingPosition=remaining.position.clone(), restingRotation=remaining.quaternion.clone();
 for(let i=0;i<250;i++) game.tick(now+=40,.04);
 assert.ok(remaining.asleep && remaining.position.equals(restingPosition) && remaining.quaternion.equals(restingRotation),

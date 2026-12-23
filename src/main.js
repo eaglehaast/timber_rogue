@@ -19,7 +19,6 @@ import { animateFall, coarseCapsules, loadBearingCapsules, FALL_BRANCH_MIN_RADIU
 import { makeFallLeaves } from './fall-leaves.js';
 import { AUTO_BREAK_MIN_LENGTH, Kerf, combine, detachedAxisLength } from './limbs.js';
 import { Body, World, Grip, rayHit } from './bodies.js';
-import { blocksPlayerWood, limbPlayerWood, setPlayerWood, voxelPlayerWood } from './player-wood.js';
 import { eligibleFallenTrees as findEligibleFallenTrees, harvestFallenTreeBodies } from './fallen-wood-cleanup.js';
 import { autoHarvestDiscardBudget, occupiedAutoLogLayerRanges, partitionAutoHarvestWithBudget, planAutoLogLayerRanges } from './auto-harvest.js';
 import { enterFirstPerson } from './stand-view.js';
@@ -1681,7 +1680,6 @@ function dropPiece(part, frame = new THREE.Matrix4(), previous = null, group = n
     if (group) startSettling(body, group);
   }
   body.voxels = part;
-  if (engineeringEnabled) setPlayerWood(body, voxelPlayerWood(body));
   round.world.add(body);
   return body;
 }
@@ -1927,7 +1925,6 @@ function limbBody(limb, frame, simple = false) {
   });
   body.limb = limb;
   body.fallBranch = simple;
-  if (engineeringEnabled) setPlayerWood(body, limbPlayerWood(limb, new THREE.Matrix4(), com));
   round.world.add(body);
   return body;
 }
@@ -2003,11 +2000,6 @@ function lyingBody(upper, limbs, logs, simple = false) {
   const body = new Body(object, { mass, inertia, position: com, quaternion: new THREE.Quaternion(), capsules });
   Object.assign(body, { upper, limbs: placed.map((l) => l.limb), logs });
   if (simple && engineeringEnabled) body.fallBranch = true;
-  if (engineeringEnabled) {
-    const wood = placed.flatMap(({ limb, m: lm }) => limbPlayerWood(limb, lm, com));
-    wood.push(...body.capsules.filter((c) => c.src?.log && c.r >= 0.05));
-    setPlayerWood(body, wood);
-  }
   if (simple) {
     body.fixedPose = true;
     body.park();
@@ -2364,7 +2356,6 @@ function canStand(x, z) {
   if (!walkable(x, z)) return false;
   if (woodyard && !woodyard.canWalk(x, z)) return false;
   const floor = ground(x, z);
-  if (engineeringEnabled && blocksPlayerWood(trees, player.pos, new THREE.Vector3(x, floor, z), player.eye, BODY_RADIUS)) return false;
   for (const { base, shape, stumps } of trees) {
     if (blocksStandingTrunk(shape, x - base.x, z - base.z, floor - base.y, player.eye, BODY_RADIUS, ZONE_H, stumps)) return false;
   }
