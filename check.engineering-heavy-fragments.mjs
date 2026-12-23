@@ -318,22 +318,20 @@ if (process.argv[2] === '--voxel') {
   game.release();
   assert.ok(game.probe().saw && part.sums[row * 16] < initial, 'первый проход удаляет древесину');
   game.clearEngineeringCut();
-  game.setEngineeringCut({ ...target.node.point, tilt: 45 }, tree);
-  game.press();
-  for (let i = 0; i < 600 && game.probe().saw; i++) tick();
-  game.release();
-  assert.ok(game.probe().saw && part.sums[row * 16] > 0, 'после второго прохода остаётся древесина');
-  game.clearEngineeringCut();
   const remaining = spatialNodes(tree, wide, body).find(node => node.row === row);
   assert.ok(remaining, 'начатый пропил остаётся доступен');
   game.setEngineeringCut({ ...remaining.point, tilt: 0 }, tree);
+  const rotation = game.probe().saw.q.clone();
+  game.clearEngineeringCut();
+  game.setEngineeringCut({ ...remaining.point, tilt: 45 }, tree);
+  assert.deepEqual(game.probe().saw.q, rotation, 'второй проход остаётся на штатных 0°');
   game.press();
   for (let i = 0; i < 600 && game.probe().saw; i++) tick();
   game.release();
-  assert.ok(!game.probe().saw, 'третий проход полностью разделяет комель');
+  assert.ok(!game.probe().saw, 'второй проход полностью разделяет комель');
   const pieces = tree.world.bodies.filter(piece => !previous.has(piece) && piece.voxels);
   assert.ok(pieces.length >= 2 && pieces.every(piece => 1 / piece.invMass < wood.mass));
-  console.log(`Короткий сдвоенный комель из геометрии дерева: ${wood.mass} кг, разделён тремя проходами.`);
+  console.log(`Короткий сдвоенный комель из геометрии дерева: ${wood.mass} кг, разделён двумя проходами.`);
 }
 
 if (process.argv[2] === '--detached') {
@@ -376,7 +374,7 @@ if (process.argv[2] === '--detached') {
   const detachedRotation = game.probe().saw.q.clone();
   game.clearEngineeringCut();
   game.setEngineeringCut({ ...target.node.point, tilt: 45 }, tree);
-  assert.notDeepEqual(game.probe().saw.q, detachedRotation);
+  assert.deepEqual(game.probe().saw.q, detachedRotation, 'наклон самостоятельного фрагмента фиксирован');
   game.press();
   for (let i = 0; i < 8; i++) tick();
   game.release();
