@@ -173,11 +173,14 @@ for (let i = 0; i < 12; i++) game.tick(now += 20, .02);
 game.release();
 assert.ok(game.probe().saw.depth > 0, 'комель начал пилиться');
 const partial = game.probe().saw, depth = partial.depth, row = partial.kerf.row;
+const savedLength = partial.barLength;
+assert.ok(savedLength > 0 && !partial.kerf.through);
 assert.ok(log.cutRows.has(row));
 get('eng-back').onclick();
 get('eng-approach').onclick();
 assert.ok(game.probe().saw === partial, 'повторный подход возвращает пилу в незавершённый пропил');
 assert.equal(game.probe().saw.depth, depth);
+assert.equal(game.probe().saw.barLength, savedLength);
 const lower=nodes.find(node=>node.row<row-15);
 assert.ok(lower,'найден другой участок того же комля');
 const countRow=(wood,j)=>wood.data.subarray(j*wood.n*wood.m,(j+1)*wood.n*wood.m).reduce((sum,value)=>sum+value,0);
@@ -490,6 +493,8 @@ function cutTestBranch(axis) {
   const before=testLimb.group.localToWorld(v(0,1.3,0)), point=pointAt(axis,.25), radial=point.n.clone();
   game.setEngineeringCut({kind:'branch',limb:testLimb,axis,s:.25,
     contact:point.p.clone().addScaledVector(radial,point.r),radial,tilt:0});
+  const length = game.probe().saw.barLength;
+  assert.ok(length > 0 && length < .4, "для тонкой ветви нужна короткая шина");
   game.press();
   for(let i=0;i<500 && game.probe().saw;i++) game.tick(now+=40,.04);
   game.release();
