@@ -378,7 +378,8 @@ if (process.argv[2] === '--detached') {
   game.press();
   for (let i = 0; i < 8; i++) tick();
   game.release();
-  assert.ok(control.pressureTurns > 0, 'нажим отделённой ветви применяется');
+  assert.equal(control.pressureTurns, 0, 'боковой нажим на отделённой ветви не применяется');
+  assert.ok(game.probe().saw?.depth > 0, 'отделённая ветвь пилится нажимом всей шиной');
   game.clearEngineeringCut();
   game.setEngineeringControl(null);
   console.log('Реальная ветвь: одна точка до отделения, поперечные точки и обычное управление после него.');
