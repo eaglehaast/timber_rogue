@@ -28,7 +28,7 @@ function wash(tone, strong) {
 }
 
 // Подкрашиваем только существующие поверхности древесины. Крона и невидимая сторона остаются нетронутыми.
-function surfaces({tree, body}, visit) {
+export function surfaces({tree, body}, visit) {
   function part(group) {
     group.updateWorldMatrix(true, true);
     group.traverseVisible(m => {
