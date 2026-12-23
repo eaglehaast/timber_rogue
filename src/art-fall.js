@@ -8,6 +8,10 @@ const smooth = THREE.MathUtils.smoothstep;
 const clamp = THREE.MathUtils.clamp;
 const BRANCHES = 3;
 export const FALL_BRANCH_MIN_RADIUS = 0.05;
+// Максимальное отклонение от исходного направления падения за всё падение, радианы (15°).
+const MAX_YAW_DEVIATION = THREE.MathUtils.degToRad(15);
+// Прирост увода за один контакт — небольшой, чтобы отклонение было плавным.
+const FALL_DEFLECT_STEP = THREE.MathUtils.degToRad(7.5);
 
 // Разбираем несколько крупных боковых ветвей ещё при посадке. На ударе меняется только
 // положение готовых рисунков. Игра по-прежнему пилит их по исходным осям и волокнам.
@@ -314,36 +318,18 @@ export function animateFall(tree, fall, { floor, query, supports, supportVersion
     }
     return result;
   }
-  function chooseHeading(contact, angle, bounds) {
+  function chooseHeading(contact, angle) {
     const currentYaw = yawAt(angle);
-    const heading = direction.clone().applyAxisAngle(UP, currentYaw).setY(0).normalize();
+    // Сторона отклонения постоянна на всё падение: при первом контакте выбирается
+    // по касательной к стволу-препятствию (в полушарии текущего курса), далее —
+    // по уже набранному уводу. Так исключаются развороты до 180° и боковые отскоки.
     const normal = contact.normal.clone().setY(0);
-    if (normal.lengthSq() < 1e-8) normal.set(-heading.z, 0, heading.x);
-    normal.normalize();
-    let tangent = heading.clone().addScaledVector(normal, -heading.dot(normal)).normalize();
-    if (tangent.lengthSq() < 1e-8) tangent.set(-normal.z, 0, normal.x).normalize();
-    const options = [tangent, tangent.clone().negate()];
-    const nearby = supports(bounds.expandByVector(new THREE.Vector3(reach, 0, reach)));
-    const treesNear = [...new Set(nearby.map(support => support.tree).filter(other => other && other !== contact.support.tree))];
-    const clearance = candidate => {
-      let nearest = Infinity;
-      const length = Math.max(1, fall.len);
-      for (const other of treesNear) {
-        const offset = other.base.clone().sub(at).setY(0);
-        const along = clamp(offset.dot(candidate), 0, length);
-        const distance = offset.addScaledVector(candidate, -along).length();
-        nearest = Math.min(nearest, distance - tree.voxels.radius - other.voxels.radius);
-      }
-      return nearest;
-    };
-    const left = clearance(options[0]), right = clearance(options[1]);
-    let desired = left === right
-      ? ((tree.seed & 1) ? options[0] : options[1])
-      : left > right ? options[0] : options[1];
-    const crossY = heading.z * desired.x - heading.x * desired.z;
-    const delta = Math.atan2(crossY, heading.dot(desired));
+    let side;
+    if (Math.abs(currentYaw) > 1e-6) side = Math.sign(currentYaw);
+    else if (normal.lengthSq() >= 1e-8) side = Math.sign(normal.z) || ((tree.seed & 1) ? 1 : -1);
+    else side = (tree.seed & 1) ? 1 : -1;
     yawFrom = currentYaw;
-    yawTo = currentYaw + delta;
+    yawTo = clamp(currentYaw + side * FALL_DEFLECT_STEP, -MAX_YAW_DEVIATION, MAX_YAW_DEVIATION);
     yawStart = angle;
     yawEnd = Math.min(target, angle + Math.min(0.22, Math.max(0.01, (target - angle) * 0.45)));
   }
@@ -374,7 +360,7 @@ export function animateFall(tree, fall, { floor, query, supports, supportVersion
         bounds.max.x += margin; bounds.max.z += margin;
         bounds.min.y = -Infinity; bounds.max.y = Infinity;
         if (!search || version !== supportVersion() || !searchBounds.containsBox(bounds)) {
-          searchBounds = bounds.clone().expandByVector(new THREE.Vector3(0.5, 0, 0.5));
+          searchBounds = new THREE.Box3().copy(bounds).expandByVector(new THREE.Vector3(0.5, 0, 0.5));
           search = collisionSearch(supports(searchBounds));
           version = supportVersion();
         }
@@ -394,7 +380,7 @@ export function animateFall(tree, fall, { floor, query, supports, supportVersion
         }
         if (trunkCollision && contact.support.tree) {
           ignoredTrunks.add(contact.support.tree);
-          chooseHeading(contact, contact.angle, bounds.clone());
+          chooseHeading(contact, contact.angle);
           plan.hit = null;
           floorLimit ??= planFall(origin, direction, tree.voxels.radius, chains, floor, undefined, undefined, groundSupports()).angle;
           prepare(contact.angle, floorLimit);

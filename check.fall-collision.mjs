@@ -2,6 +2,16 @@ import assert from 'node:assert/strict';
 import * as THREE from 'three';
 import { makeAxis } from './src/axis.js';
 
+// Временная совместимость с Node 20: Map.groupBy появился в Node 21.
+Map.groupBy ??= (items, keyFn) => {
+  const result = new Map();
+  for (const item of items) {
+    const key = keyFn(item);
+    if (!result.has(key)) result.set(key, []);
+    result.get(key).push(item);
+  }
+  return result;
+};
 Object.defineProperty(globalThis, 'navigator', { value: { userAgent: '', maxTouchPoints: 0 }, configurable: true });
 globalThis.location = { search: '' };
 globalThis.matchMedia = () => ({ matches: true });
@@ -58,29 +68,66 @@ const makeTree = () => {
 function runFall(shapes, { breakBranch = () => null, supportVersion = () => 0 } = {}) {
   const { tree, fall } = makeTree();
   let impacts = 0;
+  const track = []; // [угол, отклонение курса в градусах со знаком] на протяжении всего падения
   const motion = animateFall(tree, fall, {
     floor: () => 0,
     query: () => [],
     supports: () => shapes,
     supportVersion,
-    moved() {},
+    moved() { track.push([fall.angle, THREE.MathUtils.radToDeg(Math.atan2(fall.u.z, fall.u.x))]); },
     hit(count) { impacts = count; },
     effects: { burst() {} },
     breakBranch,
   });
   assert.equal(motion.waiting, undefined, 'механика ожидания опоры удалена');
   for (let frame = 0; frame < 160; frame++) if (motion.step(0.04)) {
-    return { fall, impacts, frame };
+    return { fall, impacts, frame, track };
   }
   assert.fail('падение должно завершиться без зависания');
 }
 
+const maxDeviation = ({ track }) => {
+  let peak = 0;
+  for (const [angle, deviation] of track) if (angle > 1e-6) peak = Math.max(peak, Math.abs(deviation));
+  return peak;
+};
+const noSideReversal = ({ track }) => {
+  let side = 0;
+  for (const [angle, deviation] of track) if (angle > 1e-6 && Math.abs(deviation) > 0.5) {
+    const s = Math.sign(deviation);
+    if (side === 0) side = s;
+    else if (s !== side) return false;
+  }
+  return true;
+};
+assert.ok(maxDeviation(runFall([])) <= 15 + 1e-6,
+  'без препятствий курс не отклоняется от исходного направления');
+
 const neighbor = { base: v(4, 0, 0), voxels: { radius: 0.3 }, seed: 4 };
 const trunkAxis = { level: 0 };
+
+// Второй створ смещён в сторону первого увода так, что гарантирован второй
+// последовательный контакт ствола со стволом — проверка лимита 15° на серии столкновений.
+const leftNeighbor = { base: v(4, 0, 0), voxels: { radius: 0.3 }, seed: 6 };
+const rightNeighbor = { base: v(4, 0, -0.7), voxels: { radius: 0.3 }, seed: 7 };
+const doubleTrunk = [
+  { a: v(4, 0, 0), b: v(4, 8, 0), r: 0.3, from: 0, to: 8, axis: trunkAxis, tree: leftNeighbor },
+  { a: v(4, 0, -0.7), b: v(4, 8, -0.7), r: 0.3, from: 0, to: 8, axis: trunkAxis, tree: rightNeighbor },
+];
+const repeatedContacts = runFall(doubleTrunk);
+assert.ok(repeatedContacts.impacts === 0 && maxDeviation(repeatedContacts) > 7.5 + 0.5,
+  'серия контактов стволов даёт два плавных прироста увода, падение завершается без валки соседей');
+assert.ok(maxDeviation(repeatedContacts) <= 15 + 1e-6,
+  `отклонение от первоначального направления за всё падение не превышает 15°: пик=${maxDeviation(repeatedContacts).toFixed(1)}°`);
+assert.ok(noSideReversal(repeatedContacts),
+  'нет резких бросков из стороны в сторону: увод только в одну сторону');
+
 const trunk = { a: v(4, 0, 0), b: v(4, 8, 0), r: 0.3, from: 0, to: 8, axis: trunkAxis, tree: neighbor };
 const trunkFall = runFall([trunk]);
-assert.ok(Math.abs(trunkFall.fall.u.z) > 0.5,
-  `контакт стволов отклоняет падающее дерево: угол=${trunkFall.fall.angle}, направление=${trunkFall.fall.u.toArray()}`);
+assert.ok(trunkFall.fall.u.z !== 0,
+  `контакт стволов плавно отклоняет падающее дерево: угол=${trunkFall.fall.angle}, направление=${trunkFall.fall.u.toArray()}`);
+assert.ok(maxDeviation(trunkFall) > 0 && maxDeviation(trunkFall) <= 15 + 1e-6,
+  `отклонение от первоначального направления не превышает 15°: пик=${maxDeviation(trunkFall).toFixed(1)}°`);
 assert.equal(trunkFall.impacts, 0, 'контакт стволов сам по себе не валит соседнее дерево');
 
 const secondNeighbor = { base: v(4, 0, 1), voxels: { radius: 0.3 }, seed: 5 };
@@ -89,8 +136,10 @@ const secondTrunk = {
   axis: trunkAxis, tree: secondNeighbor,
 };
 const crowdedFall = runFall([trunk, secondTrunk]);
-assert.ok(Math.abs(crowdedFall.fall.u.z) > 0.5,
+assert.ok(crowdedFall.fall.u.z !== 0,
   'при нескольких соседних стволах падение меняет направление и завершается');
+assert.ok(maxDeviation(crowdedFall) <= 15 + 1e-6,
+  `суммарное отклонение при нескольких столкновениях не превышает 15°: пик=${maxDeviation(crowdedFall).toFixed(1)}°`);
 
 let structureHits = 0;
 const structure = {
