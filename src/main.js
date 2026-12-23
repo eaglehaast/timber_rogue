@@ -189,7 +189,7 @@ const player = makePlayer();
 // Осмотр с летающей камерой: игрок и пила замирают, камера летает сама по себе.
 let fly = null;
 const keys = new Set();
-// free — ходим и смотрим; aim — пила приставлена, мышь крутит полотно; cut — пилим.
+// free — ходьба; aim — пила приставлена; cut — пиление; settling — древесина оседает.
 let mode = 'free';
 let saw = null;
 const limbCuts = new WeakMap();
@@ -199,7 +199,7 @@ let cutAfter = 0;
 let engineeringControl = null;
 let trigger = false; // курок пилы — левая кнопка мыши — нажат
 let engineeringEnabled = false;
-let engineeringSettling = false;
+let engineeringSettling = null;
 // Деревья делянки и то, с которым сейчас имеем дело: у которого пила, а без пилы — ближайшее.
 // Координаты пропилов, пилы в стволе и всего, что считает физика, — от основания своего дерева (round.base).
 const trees = [];
@@ -1687,8 +1687,14 @@ function startFall(lean, hinge) {
 function dropSaw() {
   if (saw?.tree !== round) return;
   cutAfter = 0;
-  mode = 'free';
+  mode = engineeringSettling ? 'settling' : 'free';
   saw = null;
+}
+
+function holdFallenCut(cut) {
+  if (!engineeringEnabled || !cut?.fallenWoodCut) return;
+  releaseSaw();
+  engineeringSettling = cut;
 }
 
 // Отпиленный кусок — твёрдое тело: вес и момент инерции — по его кубикам, форма — вписанные в него шары.
@@ -1724,6 +1730,7 @@ function dropPiece(part, frame = new THREE.Matrix4(), previous = null, group = n
 function splitLog(log, row) {
   const body = round.world.bodies.find(b => b.voxels === log || b.logs?.includes(log));
   if (!body) throw new Error('splitLog: комель отсутствует в мире текущего дерева');
+  holdFallenCut(saw);
   releaseSaw();
   dropSaw();
   const parts = [];
@@ -1779,7 +1786,8 @@ function part(limb, kerf, chair = null) {
   const parts = sever(limb, kerf.axis, kerf.s, chair);
   if (saw?.kerf === kerf) {
     if (saw.fallenWoodCut) saw.separatedParts = parts;
-    mode = 'free';
+    holdFallenCut(saw);
+    mode = engineeringSettling ? 'settling' : 'free';
     saw = null;
   }
 }
@@ -2604,7 +2612,7 @@ function update(dt) {
   if (fly) flyCamera(dt, shift);
   else frame(dt);
 
-  updateSawVisibility(shown);
+  updateSawVisibility(shown ?? engineeringSettling);
   // При переноске предметов в режиме рук предмет парит перед игроком (без прыгающих 3D-рук в кадре)
   arms.group.visible = false;
   if (woodyard?.pad) {
@@ -3090,7 +3098,7 @@ function touchWalk(side, ahead) {
 
 function enter({ x, z }, yaw, byTouch, capture = !byTouch) {
   playing = true;
-  engineeringSettling = false;
+  engineeringSettling = null;
   touch = byTouch || screenMode === 'game';
   keys.clear();
   if (engineeringEnabled) stick.reset();
@@ -3130,7 +3138,7 @@ function leave() {
   ladderPreview = null;
   if (!ladderState) ladderModel.visible = false;
   playing = false;
-  engineeringSettling = false;
+  engineeringSettling = null;
   if (sawPointer !== null) {
     if (touchSaw.hasPointerCapture(sawPointer)) touchSaw.releasePointerCapture(sawPointer);
     sawPointer = null;
@@ -3209,7 +3217,7 @@ function tick(now, dt) {
 export async function attachGame({ scene: yard, camera: eyes, ground: floor, groundNormal: normal, walkable: free, createWoodyard, treePlots = MAPLES, placeTrees, study, crowns, cameraObstacles, woodyardOptions }) {
   if (study?.fallLeavesTexture === undefined) await loadLeafAtlas();
   engineeringEnabled = Boolean(study?.engineering);
-  engineeringSettling = false;
+  engineeringSettling = null;
   yardCrowns = crowns;
   plots = treePlots;
   placeTreePlots = placeTrees;
@@ -3350,7 +3358,7 @@ export async function attachGame({ scene: yard, camera: eyes, ground: floor, gro
     // Угловой пропил, начатый на стоящей ветви, остаётся в древесине; шина входит в него штатно с новой стороны.
     saw = target.resume && (!fresh.fallenWoodCut || target.resume.fallenWoodCut) ? target.resume : fresh;
     if (target.kind === 'branch') saw.fallenBranchCut = fresh.fallenBranchCut;
-    engineeringSettling = false;
+    engineeringSettling = null;
     round = tree;
     held = 0;
     mode = 'aim';
@@ -3360,13 +3368,14 @@ export async function attachGame({ scene: yard, camera: eyes, ground: floor, gro
     if (!engineeringEnabled) throw new Error('clearEngineeringCut: доступно только на стенде инженерного пиления');
     if (saw?.pinched) throw new Error('clearEngineeringCut: пила зажата в пропиле');
     releaseSaw();
-    engineeringSettling = false;
+    engineeringSettling = null;
     saw = null;
     mode = 'free';
     trigger = false;
   };
   const selectEngineeringTool = (index) => {
     if (!engineeringEnabled || !playing) throw new Error('selectEngineeringTool: стенд не активен');
+    if (engineeringSettling && index === 2) clearEngineeringCut();
     take(index);
   };
   const tiltEngineeringCut = (degrees) => {
@@ -3386,7 +3395,6 @@ export async function attachGame({ scene: yard, camera: eyes, ground: floor, gro
     hasFallenWood: () => eligibleFallenTrees().length > 0,
     cleanFallenWood: cleanAllFallenTrees,
     setEngineeringPose, engineeringCameraHeight, engineeringAccessRange, setEngineeringCut, clearEngineeringCut, tiltEngineeringCut,
-    holdEngineeringForSettling() { engineeringSettling = true; },
     selectEngineeringHands: () => selectEngineeringTool(2), selectEngineeringSaw: () => selectEngineeringTool(0),
     reachableWood,
     handleEngineeringWood(target) {
