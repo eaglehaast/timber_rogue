@@ -5,13 +5,11 @@ import { collisionSearch } from './fall-contact.js';
 
 const UP = new THREE.Vector3(0, 1, 0);
 const smooth = THREE.MathUtils.smoothstep;
-const clamp = THREE.MathUtils.clamp;
 const BRANCHES = 3;
 export const FALL_BRANCH_MIN_RADIUS = 0.05;
-// Максимальное отклонение от исходного направления падения за всё падение, радианы (15°).
-const MAX_YAW_DEVIATION = THREE.MathUtils.degToRad(15);
-// Прирост увода за один контакт — небольшой, чтобы отклонение было плавным.
-const FALL_DEFLECT_STEP = THREE.MathUtils.degToRad(7.5);
+// Максимальное отклонение от исходного направления падения за всё падение.
+const MAX_YAW_DEGREES = 15;
+const heelTravel = radius => 2 * radius + 0.28;
 
 // Разбираем несколько крупных боковых ветвей ещё при посадке. На ударе меняется только
 // положение готовых рисунков. Игра по-прежнему пилит их по исходным осям и волокнам.
@@ -97,7 +95,7 @@ export function planFall(origin, direction, radius, chains, floor, query = () =>
     section(support.axis, support.from).r,
     section(support.axis, support.to).r,
   ) >= FALL_BRANCH_MIN_RADIUS);
-  const advance = 2 * radius + 0.28;
+  const advance = heelTravel(radius);
   const heel = new THREE.Vector3(), q = new THREE.Quaternion(), triangle = new THREE.Triangle(), box = new THREE.Box3();
   const supportPoint = new THREE.Vector3();
   function pose(angle, at, orientation) {
@@ -160,7 +158,7 @@ export function planFall(origin, direction, radius, chains, floor, query = () =>
     angle = lo;
     break;
   }
-  return { angle, hit, pose };
+  return { angle, hit, pose, obstacles };
 }
 
 function trunkChains(tree, fall) {
@@ -214,35 +212,94 @@ function fallingCapsules(tree, fall) {
   return capsules;
 }
 
-export function animateFall(tree, fall, { floor, query, supports, supportVersion, moved, hit, effects, breakBranch }) {
-  const pivot = fall.pivot, origin = pivot.getWorldPosition(new THREE.Vector3()), direction = fall.u.clone();
+// Проекция основных стволов в конце падения. Выбираем ближайший свободный
+// курс один раз, пока дерево ещё вертикально и изменение курса незаметно.
+function clearHeading(origin, heading, radius, chains, neighbours) {
+  const trunks = neighbours.map(t => ({ base: t.base, r: t.voxels.radius }));
+  if (!trunks.length) return heading;
+  const line = new THREE.Line3(), q = new THREE.Quaternion(), closest = new THREE.Vector3();
+  let best = heading, bestGap = -Infinity;
+  for (let i = 0; i <= 2 * MAX_YAW_DEGREES; i++) {
+    const yaw = THREE.MathUtils.degToRad(Math.ceil(i / 2) * (i % 2 ? 1 : -1));
+    const dir = heading.clone().applyAxisAngle(UP, yaw);
+    q.setFromAxisAngle(UP.clone().cross(dir).normalize(), Math.PI / 2);
+    const heel = origin.clone().addScaledVector(dir, heelTravel(radius));
+    let gap = Infinity;
+    for (const chain of chains) {
+      for (let j = 0; j < chain.length; j++) {
+        line.end.copy(chain[j].p).sub(origin).applyQuaternion(q).add(heel).setY(0);
+        if (j && !line.start.equals(line.end)) for (const { base, r } of trunks) {
+          line.closestPointToPoint(base, true, closest);
+          gap = Math.min(gap, Math.hypot(closest.x - base.x, closest.z - base.z)
+            - r - Math.max(chain[j - 1].r, chain[j].r));
+        }
+        line.start.copy(line.end);
+      }
+    }
+    if (gap >= 0.06) return dir;
+    if (gap > bestGap) { best = dir; bestGap = gap; }
+  }
+  return best;
+}
+
+// Несколько десятков точек листвы задают приблизительный объём кроны.
+// Пересечение даёт только визуальный толчок, никогда не меняет ход падения.
+function crownVolume(tree, mask) {
+  const box = new THREE.Box3(), point = new THREE.Vector3();
+  tree.stems.forEach(({ crown, lows }, i) => {
+    if (!(mask & (1 << i))) return;
+    for (const limb of [crown, ...lows.map(low => low.limb)]) {
+      limb.group.updateWorldMatrix(true, false);
+      const step = Math.ceil(limb.cards.length / 48);
+      for (let j = 0; j < limb.cards.length; j += step)
+        box.expandByPoint(point.copy(limb.cards[j].center).applyMatrix4(limb.group.matrixWorld));
+    }
+  });
+  if (box.isEmpty()) return null;
+  const size = box.getSize(point);
+  const radius = (size.x + size.z) * 0.23;
+  return radius > 0 ? new THREE.Sphere(box.getCenter(new THREE.Vector3()), radius) : null;
+}
+
+export function animateFall(tree, fall, { floor, query, neighbours = [], shake, hit, effects, breakBranch }) {
+  const pivot = fall.pivot, origin = pivot.getWorldPosition(new THREE.Vector3());
   const chains = trunkChains(tree, fall);
+  const direction = clearHeading(origin, fall.u, tree.voxels.radius, chains, neighbours);
+  fall.u.copy(direction);
+  const crown = neighbours.length > 0 && crownVolume(tree, tree.body);
+  const pending = new Map();
+  if (crown) {
+    pivot.worldToLocal(crown.center);
+    for (const other of neighbours) {
+      const volume = crownVolume(other, other.standing);
+      if (volume && volume.center.clone().sub(origin).dot(direction) > 0) pending.set(other, volume);
+    }
+  }
+  const center = new THREE.Vector3();
+  let snapped = 0;
+  function brushCrowns(angle) {
+    if (!pending.size || angle < 0.06) return;
+    center.copy(crown.center).applyMatrix4(pivot.matrixWorld);
+    for (const [other, volume] of pending) {
+      if (other.top) { pending.delete(other); continue; }
+      const distance = center.distanceTo(volume.center);
+      const span = crown.radius + volume.radius;
+      if (distance > span) continue;
+      pending.delete(other);
+      const point = center.clone().lerp(volume.center, crown.radius / span);
+      const offset = other.base.clone().sub(origin).cross(direction).y;
+      const strength = Math.min(1, 0.45 + angle * 0.65 + 0.35 * Math.max(0, 1 - Math.abs(offset) / crown.radius));
+      if (shake(other, point, direction, strength, snapped < 2)) snapped++;
+    }
+  }
   let moving = fallingCapsules(tree, fall);
   const groundSupports = () => moving.filter(capsule => capsule.kind === 'branch');
   let plan = planFall(origin, direction, tree.voxels.radius, chains, floor, query, tree.root, groundSupports());
-  const at = new THREE.Vector3(), rotation = new THREE.Quaternion(), yawRotation = new THREE.Quaternion();
-  let reach = Math.max(...moving.flatMap(c => [c.a.length(), c.b.length()]));
+  const at = new THREE.Vector3(), rotation = new THREE.Quaternion();
   let age = 0, struck = false, start = 0, target = plan.angle, duration;
-  let floorLimit;
-  let yawFrom = 0, yawTo = 0, yawStart = 0, yawEnd = 0, broken = 0, energy = 0;
-  let search = null, searchBounds = null, version;
-  let energyBaseline;
-  const ignoredTrunks = new Set(), ignoredSupportBranches = new Map(), ignoredMovingBranches = new Map();
+  let broken = 0, energy = 0, energyBaseline;
   fall.replans = 0;
-
-  function yawAt(angle) {
-    if (angle <= yawStart) return yawFrom;
-    if (angle >= yawEnd || yawEnd <= yawStart) return yawTo;
-    return THREE.MathUtils.lerp(yawFrom, yawTo, smooth(angle, yawStart, yawEnd));
-  }
-  function pose(angle, position, orientation) {
-    plan.pose(angle, position, orientation);
-    const yaw = yawAt(angle);
-    if (!yaw) return;
-    yawRotation.setFromAxisAngle(UP, yaw);
-    position.sub(origin).applyQuaternion(yawRotation).add(origin);
-    orientation.premultiply(yawRotation);
-  }
+  const search = plan.obstacles.length ? collisionSearch(plan.obstacles) : null;
   function comHeight() {
     tree.root.updateWorldMatrix(true, true);
     return tree.upper.localToWorld(tree.com.clone()).y;
@@ -252,23 +309,12 @@ export function animateFall(tree, fall, { floor, query, supports, supportVersion
   }
   function prepare(angle, nextTarget = plan.angle, quick = false) {
     start = angle;
-    search = null;
-    searchBounds = null;
     target = nextTarget;
     duration = quick
       ? 0.18 + 0.42 * Math.sqrt((target - start) / (Math.PI / 2))
       : 0.45 + 1.65 * Math.sqrt((target - start) / (Math.PI / 2));
     age = 0;
     fall.replans++;
-  }
-  function ignore(movingPart, support) {
-    if (support.tree && (support.voxel || support.axis?.level === 0) && ignoredTrunks.has(support.tree)) return true;
-    if (support.limb && support.axis?.level > 0 && ignoredSupportBranches.get(support.limb)?.has(support.axis)) return true;
-    return movingPart.limb && movingPart.axis && ignoredMovingBranches.get(movingPart.limb)?.has(movingPart.axis);
-  }
-  function ignoreBranch(map, limb, axis) {
-    if (!map.has(limb)) map.set(limb, new Set());
-    map.get(limb).add(axis);
   }
   function impact() {
     struck = true;
@@ -281,57 +327,14 @@ export function animateFall(tree, fall, { floor, query, supports, supportVersion
   function place(angle) {
     const previousHeight = energyBaseline;
     fall.angle = angle;
-    pose(angle, at, rotation);
+    plan.pose(angle, at, rotation);
     pivot.position.copy(at).sub(tree.base);
     pivot.quaternion.copy(rotation);
     tree.root.updateWorldMatrix(true, true);
     const height = tree.upper.localToWorld(tree.com.clone()).y;
     if (previousHeight !== undefined) energy += tree.weight * Math.max(0, previousHeight - height);
     energyBaseline = height;
-    fall.u.copy(direction).applyAxisAngle(UP, yawAt(angle)).setY(0).normalize();
-    moved();
-  }
-  function branchCandidates(contact) {
-    const result = [];
-    if (contact.support.axis?.level > 0 && contact.support.limb && Number.isFinite(contact.s)) {
-      result.push({
-        tree: contact.support.tree,
-        limb: contact.support.limb,
-        axis: contact.support.axis,
-        s: contact.s,
-        point: contact.point,
-        force: contact.normal.clone().negate(),
-        support: true,
-      });
-    }
-    if (contact.moving.kind === 'branch' && contact.moving.limb && contact.moving.axis
-      && Number.isFinite(contact.movingS)) {
-      result.push({
-        tree,
-        limb: contact.moving.limb,
-        axis: contact.moving.axis,
-        s: contact.movingS,
-        point: contact.movingPoint,
-        force: contact.normal.clone(),
-        support: false,
-      });
-    }
-    return result;
-  }
-  function chooseHeading(contact, angle) {
-    const currentYaw = yawAt(angle);
-    // Сторона отклонения постоянна на всё падение: при первом контакте выбирается
-    // по касательной к стволу-препятствию (в полушарии текущего курса), далее —
-    // по уже набранному уводу. Так исключаются развороты до 180° и боковые отскоки.
-    const normal = contact.normal.clone().setY(0);
-    let side;
-    if (Math.abs(currentYaw) > 1e-6) side = Math.sign(currentYaw);
-    else if (normal.lengthSq() >= 1e-8) side = Math.sign(normal.z) || ((tree.seed & 1) ? 1 : -1);
-    else side = (tree.seed & 1) ? 1 : -1;
-    yawFrom = currentYaw;
-    yawTo = clamp(currentYaw + side * FALL_DEFLECT_STEP, -MAX_YAW_DEVIATION, MAX_YAW_DEVIATION);
-    yawStart = angle;
-    yawEnd = Math.min(target, angle + Math.min(0.22, Math.max(0.01, (target - angle) * 0.45)));
+    brushCrowns(angle);
   }
 
   syncEnergyBaseline();
@@ -341,84 +344,15 @@ export function animateFall(tree, fall, { floor, query, supports, supportVersion
       age += dt;
       const t = Math.min(1, age / duration);
       const angle = THREE.MathUtils.lerp(start, target, 0.09 * t + 0.91 * t ** 2.35);
-      let from = fall.angle;
-      while (!struck && angle > from) {
-        const bounds = new THREE.Box3();
-        const point = new THREE.Vector3();
-        for (const a of [from, angle]) {
-          pose(a, at, rotation);
-          for (const capsule of moving) {
-            for (const endpoint of [capsule.a, capsule.b]) {
-              point.copy(endpoint).applyQuaternion(rotation).add(at);
-              bounds.expandByPoint(point.clone().addScalar(capsule.r));
-              bounds.expandByPoint(point.clone().addScalar(-capsule.r));
-            }
-          }
-        }
-        const margin = reach * (angle - from);
-        bounds.min.x -= margin; bounds.min.z -= margin;
-        bounds.max.x += margin; bounds.max.z += margin;
-        bounds.min.y = -Infinity; bounds.max.y = Infinity;
-        if (!search || version !== supportVersion() || !searchBounds.containsBox(bounds)) {
-          searchBounds = new THREE.Box3().copy(bounds).expandByVector(new THREE.Vector3(0.5, 0, 0.5));
-          search = collisionSearch(supports(searchBounds));
-          version = supportVersion();
-        }
-        const contact = search(pose, moving, from, angle, ignore);
-        fall.replans++;
-        if (!contact) break;
+      const contact = !struck && search && angle > fall.angle && search(plan.pose, moving, fall.angle, angle);
+      if (contact) {
         place(contact.angle);
-        const trunkCollision = contact.moving.kind === 'trunk'
-          && (contact.support.voxel || contact.support.axis?.level === 0);
-        if (contact.support.box && !contact.support.tree && !contact.support.limb) {
-          plan.hit = { obstacle: contact.support, point: contact.point };
-          target = start = contact.angle;
-          duration = 0.45;
-          age = 0;
-          impact();
-          return false;
-        }
-        if (trunkCollision && contact.support.tree) {
-          ignoredTrunks.add(contact.support.tree);
-          chooseHeading(contact, contact.angle);
-          plan.hit = null;
-          floorLimit ??= planFall(origin, direction, tree.voxels.radius, chains, floor, undefined, undefined, groundSupports()).angle;
-          prepare(contact.angle, floorLimit);
-          return false;
-        } else {
-          let detached = false;
-          const candidates = branchCandidates(contact);
-          if (!candidates.length && contact.support.axis?.level > 0 && contact.support.limb)
-            ignoreBranch(ignoredSupportBranches, contact.support.limb, contact.support.axis);
-          if (!candidates.length && contact.moving.kind === 'branch' && contact.moving.limb && contact.moving.axis)
-            ignoreBranch(ignoredMovingBranches, contact.moving.limb, contact.moving.axis);
-          if (broken < BRANCHES) {
-            for (const candidate of candidates) {
-              const used = breakBranch({ ...candidate, energy });
-              if (used === null) continue;
-              if (!Number.isFinite(used) || used < 0 || used > energy + 1e-8)
-                throw new Error(`animateFall: недопустимые затраты энергии излома ${used} Дж при запасе ${energy} Дж`);
-              energy = Math.max(0, energy - used);
-              broken++;
-              detached = true;
-              if (candidate.support) ignoreBranch(ignoredSupportBranches, candidate.limb, candidate.axis);
-              else ignoreBranch(ignoredMovingBranches, candidate.limb, candidate.axis);
-              syncEnergyBaseline();
-              moving = fallingCapsules(tree, fall);
-              reach = Math.max(...moving.flatMap(c => [c.a.length(), c.b.length()]));
-              plan = planFall(origin, direction, tree.voxels.radius, chains, floor, query, tree.root, groundSupports(), contact.angle);
-              search = null;
-              break;
-            }
-          }
-          for (const candidate of candidates) {
-            if (candidate.support) ignoreBranch(ignoredSupportBranches, candidate.limb, candidate.axis);
-            else ignoreBranch(ignoredMovingBranches, candidate.limb, candidate.axis);
-          }
-          if (!candidates.length && contact.support.tree && !contact.support.limb) ignoredTrunks.add(contact.support.tree);
-          if (detached) version = undefined;
-        }
-        from = contact.angle;
+        plan.hit = { obstacle: contact.support, point: contact.point };
+        target = start = contact.angle;
+        duration = 0.45;
+        age = 0;
+        impact();
+        return false;
       }
       place(angle);
       if (t < 1) return false;
@@ -435,10 +369,8 @@ export function animateFall(tree, fall, { floor, query, supports, supportVersion
         energy = Math.max(0, energy - used);
         broken++;
         detached = true;
-        ignoreBranch(ignoredMovingBranches, branch.limb, branch.axis);
         syncEnergyBaseline();
         moving = fallingCapsules(tree, fall);
-        reach = Math.max(...moving.flatMap(c => [c.a.length(), c.b.length()]));
         plan = planFall(origin, direction, tree.voxels.radius, chains, floor, query, tree.root, groundSupports(), fall.angle);
         groundContact = plan.hit?.groundSupport;
         if (plan.angle > fall.angle + 1e-6) break;
@@ -452,7 +384,6 @@ export function animateFall(tree, fall, { floor, query, supports, supportVersion
       const settle = Math.min(1, elapsed / 0.56);
       const restingAngle = target - Math.min(target * 0.12, 0.054) * Math.sin(Math.PI * settle) * (1 - settle) ** 2;
       place(restingAngle);
-      if (settle === 1) fall.u.copy(direction).applyAxisAngle(UP, yawAt(target)).setY(0).normalize();
       return settle === 1;
     },
   };

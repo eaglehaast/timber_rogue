@@ -204,8 +204,6 @@ let engineeringCutComplete = false;
 // Координаты пропилов, пилы в стволе и всего, что считает физика, — от основания своего дерева (round.base).
 const trees = [];
 let round = null;
-let supportRevision = 0;
-let treeFrame = 0;
 const local = (p) => p.clone().sub(round.base);
 // Глаза игрока в мире: player.pos — где он стоит на земле, player.eye — высота глаз над ней.
 const eyeOf = () => new THREE.Vector3(player.pos.x, player.pos.y + player.eye, player.pos.z);
@@ -373,7 +371,7 @@ function newRound(slot, treeSeed, resource, legacyLeaves) {
     seed: treeSeed, shedStems: 0,
     time: 0,
     stumps: [], // на какой высоте спилен ствол (по номеру ствола)
-    cuts: [], supportRevision: 0,
+    cuts: [],
   };
   // Ствол для тел — тот, что сейчас у дерева: нетронутый или кубики, когда его начали пилить.
   const tree0 = round;
@@ -462,7 +460,7 @@ function regroup(tree) {
 }
 
 function nearTree(tree) {
-  return Math.hypot(player.pos.x - tree.base.x, player.pos.z - tree.base.z) < tree.spread + STILL_NEAR;
+  return Boolean(tree.shake) || Math.hypot(player.pos.x - tree.base.x, player.pos.z - tree.base.z) < tree.spread + STILL_NEAR;
 }
 
 function clearStillLeaves() {
@@ -517,7 +515,6 @@ function lift() {
 // Ниже развилки подпилен один ствол — держит оба, выше — только его. Остальные стоят на месте.
 function hold(mask) {
   const { stems, upper } = round;
-  round.branchImpactFallVersion = null;
   round.body = round.voxels.body = mask;
   stems.forEach((s, i) => {
     if (round.standing & (1 << i)) (mask & (1 << i) ? upper : round.root).attach(s.bend);
@@ -839,7 +836,6 @@ function cutProgress(voxels, cut, step, oldDepth, event) {
       }
       round.stumps[i] = Math.min(round.stumps[i], (highest + 1) * VOXEL);
     }
-    supportTreeMoved(round);
   }
   if (!body) return null;
   round.weightVersion = voxels.version;
@@ -884,10 +880,7 @@ function bite(from, step, oldDepth, chipTime = 0) {
     }).volume;
     voxels.remesh();
   } else volume = cut.kerf.carve(basis(cut), from, 0, barL());
-  if (volume) {
-    if (voxels) supportTreeMoved(round);
-    spray(cut, volume, chipTime);
-  }
+  if (volume) spray(cut, volume, chipTime);
   return critical;
 }
 
@@ -920,7 +913,6 @@ function leaveSaw() {
     mode = 'aim';
     cutAfter = 0;
     trigger = false;
-    supportTreeMoved(round);
     unsay('warn');
     unsay('chew');
     unsay('pinch');
@@ -1444,11 +1436,9 @@ function poseUpper(sec, lean) {
   const y = (round.voxels.middle + 0.5) * VOXEL;
   const q = new THREE.Quaternion().setFromAxisAngle(UP.clone().cross(lean.u).normalize(), lean.tilt);
   const at = lean.u.clone().multiplyScalar(lean.p).setY(y);
-  const oldPosition = round.upper.position.clone(), oldRotation = round.upper.quaternion.clone();
   round.upper.quaternion.copy(q);
   round.upper.position.copy(at).negate().applyQuaternion(q).add(at);
   round.upper.position.y -= sec.sink;
-  if (!round.upper.position.equals(oldPosition) || !round.upper.quaternion.equals(oldRotation)) supportTreeMoved(round);
 }
 
 // Стоящее дерево: качает ветром, а когда в нём есть пропил — обновляем сечение и устойчивость.
@@ -1460,13 +1450,19 @@ function stand(dt) {
   const sway = new THREE.Quaternion().setFromAxisAngle(
     UP.clone().cross(wind.dir), (g * wind.max) / (round.com.y - ZONE_H),
   );
-  let moved = false;
+  const shake = round.shake;
+  if (shake) {
+    shake.age += dt;
+    const t = shake.age;
+    if (t >= 4) round.shake = null;
+    else {
+      const tilt = 0.085 * shake.strength * Math.sin(5.5 * t) * Math.exp(-1.1 * t) * (1 - t / 4);
+      sway.premultiply(new THREE.Quaternion().setFromAxisAngle(shake.axis, tilt));
+    }
+  }
   round.stems.forEach((s, i) => {
-    if (!(round.standing & (1 << i))) return;
-    if (!s.bend.quaternion.equals(sway)) moved = true;
-    s.bend.quaternion.copy(sway);
+    if (round.standing & (1 << i)) s.bend.quaternion.copy(sway);
   });
-  if (moved) supportTreeMoved(round);
   const v = round.voxels;
   if (v.cutHigh < 0) return;
   if (round.secVersion !== v.version) {
@@ -1509,12 +1505,7 @@ function stand(dt) {
     const s = slope(sec);
     if (s.tilt > Math.atan(FRICTION)) return startSlide(s);
   }
-  if (!lean.balanced && lean.load >= 1) {
-    if (round.branchImpactFallVersion !== v.version) {
-      round.branchImpactFallVersion = null;
-      return startFall(lean, sec.intact.length > 0);
-    }
-  }
+  if (!lean.balanced && lean.load >= 1) return startFall(lean, sec.intact.length > 0);
 
   if (!sec.intact.length) say('free', 'Ствол перерезан насквозь, но стоит: вес пока над пнём');
   else if (lean.load > 0.8) {
@@ -1562,6 +1553,7 @@ function separate(h, tongue = new Set(), split = 0) {
   log.group.userData.log = log;
   log.set = round.world.fix(round.upper, { solids: [log] });
   round.voxels.breakLoose().forEach(part => dropPiece(part));
+  round.shake = null;
   round.top = true;
 }
 
@@ -1589,61 +1581,35 @@ function slideTop(dt) {
   startFall(round.lean, false);
 }
 
-const supportBounds = new WeakMap();
-const supportShapes = new WeakMap();
-function supportCapsules(owner, bounds) {
-  const capsules = [];
-  for (const tree of trees) {
-    if (tree === owner || tree.top) continue;
-    capsules.push({ tree, voxelQuery: true, voxelSize: VOXEL });
-    for (const stem of tree.stems) {
-      if (!(tree.standing & (1 << stem.crown.stem))) continue;
-      for (const limb of [stem.crown, ...stem.lows.map(low => low.limb)]) {
-        limb.group.updateWorldMatrix(true, false);
-        const largeAxes = new Set(limb.parts.filter(part => part.axis.level === 1
-          && branchSection(part.axis, Math.max(part.from, limb.root(part.axis))).r >= FALL_BRANCH_MIN_RADIUS)
-          .map(part => part.axis));
-        let shape = supportShapes.get(limb.shape);
-        if (!shape) {
-          shape = loadBearingCapsules(limb);
-          supportShapes.set(limb.shape, shape);
-        }
-        let localBounds = supportBounds.get(limb.shape);
-        if (!localBounds) {
-          localBounds = new THREE.Box3();
-          for (const capsule of shape) {
-            if (capsule.axis.level !== 0 && !largeAxes.has(capsule.axis)) continue;
-            localBounds.expandByPoint(capsule.a.clone().addScalar(capsule.r));
-            localBounds.expandByPoint(capsule.a.clone().addScalar(-capsule.r));
-            localBounds.expandByPoint(capsule.b.clone().addScalar(capsule.r));
-            localBounds.expandByPoint(capsule.b.clone().addScalar(-capsule.r));
-          }
-          supportBounds.set(limb.shape, localBounds);
-        }
-        if (!bounds.intersectsBox(localBounds.clone().applyMatrix4(limb.group.matrixWorld))) continue;
-        for (const capsule of shape) {
-          if (capsule.axis.level !== 0 && !largeAxes.has(capsule.axis)) continue;
-          const a = limb.group.localToWorld(capsule.a.clone());
-          const b = limb.group.localToWorld(capsule.b.clone());
-          const box = new THREE.Box3(a.clone().min(b).addScalar(-capsule.r), a.clone().max(b).addScalar(capsule.r));
-          if (!bounds.intersectsBox(box)) continue;
-          capsules.push({ a, b, r: capsule.r, axis: capsule.axis, from: capsule.from, to: capsule.to, tree, limb });
-        }
-      }
-    }
+// Кроны могут пройти друг сквозь друга. Сосед получает один толчок за падение.
+function shakeCrown(tree, point, direction, strength, canSnap) {
+  if (tree.still) unglue(tree);
+  tree.shake = { age: 0, axis: UP.clone().cross(direction).normalize(), strength };
+  const crowns = tree.stems.filter((_, i) => tree.standing & (1 << i)).map(s => s.crown);
+  fallLeaves.scatter(point, direction, tree.seed, ground);
+  fallLeaves.shed(crowns, tree.base, tree.seed, ground);
+  crack(0.25 * strength);
+  // Для сильного удара берём одну из уже выделенных боковых ветвей рядом с касанием.
+  if (!canSnap || strength < 0.78 || tree.voxels.cutHigh >= 0) return false;
+  let nearest = null, distance = 3.5;
+  for (const stem of tree.stems) for (const { crownBranch, limb } of stem.lows) {
+    if (!crownBranch || !crowns.includes(stem.crown) || limb.kerfs.length) continue;
+    const part = limb.parts[0];
+    if (!part || part.to - part.from < AUTO_BREAK_MIN_LENGTH + 0.3) continue;
+    const tip = limb.group.localToWorld(pointAt(part.axis, part.to).p.clone());
+    const d = tip.distanceTo(point);
+    if (d < distance) { nearest = { limb, part }; distance = d; }
   }
-  if (fallStand?.query) capsules.push(...fallStand.query(bounds, owner));
-  return capsules;
-}
-
-function supportChanged(tree) {
-  tree.supportRevision++;
-  supportRevision++;
-}
-
-function supportTreeMoved(tree) {
-  tree.supportRevision++;
-  supportRevision++;
+  if (!nearest) return false;
+  const previous = round;
+  round = tree;
+  try {
+    const [piece] = sever(nearest.limb, nearest.part.axis, nearest.part.from + 0.3);
+    piece.fallBranch = true;
+  } finally {
+    round = previous;
+  }
+  return true;
 }
 
 // Дерево пошло туда, куда клонилось (lean.u). Недопил (если цел — hinge) рвётся: его волокна позади
@@ -1670,13 +1636,13 @@ function startFall(lean, hinge) {
   round.fall = { pivot, u: direction, angle: 0, len: TREE_H - h };
   const fallingTree = round;
   round.fall.motion = animateFall(round, round.fall, {
-    floor: ground, query: fallStand?.query, supports: bounds => supportCapsules(fallingTree, bounds), effects: fallLeaves,
-    supportVersion: () => supportRevision - fallingTree.supportRevision,
-    moved: () => supportTreeMoved(fallingTree),
+    floor: ground, query: fallStand?.query, effects: fallLeaves,
+    neighbours: trees.filter(other => other !== fallingTree && !other.top && other.standing),
+    shake: shakeCrown,
     hit(count) { fallStand?.onImpact(count); crack(0.85); },
     breakBranch: breakBranchOnImpact,
   });
-  fallStand?.onFall(lean.u, performance.now() - began);
+  fallStand?.onFall(round.fall.u.clone(), performance.now() - began);
   if (playing) fallObserver?.start(fallingTree);
   dropSaw();
   crackTrunk(1);
@@ -1896,7 +1862,6 @@ function sever(limb, axis, s, chair) {
     pieceBody.velocity.copy(body.velocity).add(body.spin.clone().cross(pieceBody.position.clone().sub(body.position)));
   }
   if (group) startSettling(pieceBody, group);
-  supportChanged(round);
   if (isHeld) regrip();
   return remaining ? [remaining, pieceBody] : [pieceBody];
 }
@@ -1940,7 +1905,6 @@ function breakBranchOnImpact({ tree, limb, axis, s, point, force, energy }) {
     if (!Number.isFinite(work)) throw new Error(`breakBranchOnImpact: некорректная работа излома ${work}`);
     if (energy < work) return null;
     sever(limb, axis, cut, null);
-    if (tree !== previous) tree.branchImpactFallVersion = tree.voxels.version;
     return work;
   } finally {
     round = previous;
@@ -2632,7 +2596,6 @@ function updateSawVisibility(target = saw) {
 
 // Все деревья продолжают падать, а куски — двигаться, когда игрок переключается в облёт.
 function updateTrees(dt) {
-  treeFrame++;
   chips.step(dt, ground);
   woodyard?.tick(dt);
   const here = round;
