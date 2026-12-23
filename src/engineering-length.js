@@ -1,7 +1,7 @@
-import { pointAt } from './maple.js';
+import { DENSITY, pointAt, segments } from './maple.js';
 import { beyond } from './limbs.js';
 import { VOXEL } from './trunk.js';
-import { limbWoodpile, voxelWoodpile } from './wood-handling.js';
+import { limbWoodpile, voxelWoodpile, MAX_DRAG_MASS_KG, isFallenSideBranch } from './wood-handling.js';
 
 function logBounds(log) {
   let low = log.ny, high = -1;
@@ -16,16 +16,18 @@ function logBounds(log) {
 }
 
 function logSize(log, first, last) {
+  let count = 0;
   let minX = Infinity, maxX = -Infinity, minZ = Infinity, maxZ = -Infinity;
   for (let row = first; row <= last; row++) {
     for (let k = 0; k < log.m; k++) for (let i = 0; i < log.n; i++) {
       if (!log.at(i, row, k)) continue;
+      count++;
       minX = Math.min(minX, i); maxX = Math.max(maxX, i);
       minZ = Math.min(minZ, k); maxZ = Math.max(maxZ, k);
     }
   }
   if (!Number.isFinite(minX)) return null;
-  return { x: (maxX - minX + 1) * VOXEL, y: (last - first + 1) * VOXEL, z: (maxZ - minZ + 1) * VOXEL };
+  return { mass: count * VOXEL ** 3 * DENSITY, x: (maxX - minX + 1) * VOXEL, y: (last - first + 1) * VOXEL, z: (maxZ - minZ + 1) * VOXEL };
 }
 
 function axisSAtHeight(axis, y) {
@@ -95,34 +97,56 @@ export function woodLengths(station, row) {
     });
     const nearAssessment = below ? voxelWoodpile(below) : { fitsPile: false, needsCutting: false };
     const farAssessment = above ? voxelWoodpile(above) : { fitsPile: false, needsCutting: false };
-    if (body.limbs) Object.assign(farAssessment, { fitsPile: false, needsCutting: true });
+    if (body.limbs?.length) Object.assign(farAssessment, { fitsPile: false, needsCutting: true });
     const near = result(below ? below.y : 0, nearAssessment);
     // Без осей ствола в теле выше комля есть только боковые ветви, не его продолжение.
     const far = result(stems.length ? ends[0].cm / 100 : above ? above.y : 0, farAssessment);
     if (ends.length > 1) far.ends = ends;
-    return [near, far];
+    return handling(body, near, far, below?.mass ?? 0);
   }
-  if (station.kind !== 'branch' || station.axis.stem === undefined) return null;
+  if (station.kind !== 'branch' || !station.part) return null;
   const { limb, part, axis, body } = station;
   const first = Math.max(part.from, limb.root(axis)), past = beyond(axis, row);
   const other = limb.parts.filter(piece => piece !== part);
   const near = { ...part, from: first, to: row }, far = { ...part, from: row, to: part.to };
   const nearParts = other.filter(piece => !past(piece.axis));
   const farParts = other.filter(piece => past(piece.axis));
-  const attachedLogs = (body.logs ?? []).filter(log =>
+  const side = isFallenSideBranch(body, limb, axis);
+  const attachedLogs = axis.stem === undefined ? [] : (body.logs ?? []).filter(log =>
     connectedStems(log, body, logBounds(log).high).some(stem => stem.part === part));
-  if ((body.logs?.length && !attachedLogs.length) || attachedLogs.length > 1)
+  if ((axis.stem !== undefined && body.logs?.length && !attachedLogs.length) || attachedLogs.length > 1)
     throw new Error(`engineering-length: для оси ствола ${axis.stem} найдено комлей: ${attachedLogs.length}`);
   const attached = attachedLogs[0];
   const start = attached ? axisSAtHeight(axis, (attached.floor + logBounds(attached).low) * VOXEL) : first;
-  const moved = (body.limbs ?? []).some(otherLimb => {
+  const moved = (body.limbs ?? []).filter(otherLimb => {
     if (otherLimb === limb || !past(otherLimb.parts[0].axis)) return false;
     let parent = otherLimb.group.parent;
     while (parent && parent !== limb.group) parent = parent.parent;
     return Boolean(parent);
   });
   const nearAssessment = limbWoodpile(near, nearParts), farAssessment = limbWoodpile(far, farParts);
-  if (body.limbs) Object.assign(nearAssessment, { fitsPile: false, needsCutting: true });
-  if (moved) Object.assign(farAssessment, { fitsPile: false, needsCutting: true });
-  return [result(row - start, nearAssessment), result(part.to - row, farAssessment)];
+  if (attached || body.limbs?.some(l => l !== limb && !moved.includes(l))) Object.assign(nearAssessment, { fitsPile: false, needsCutting: true });
+  if (moved.length) Object.assign(farAssessment, { fitsPile: false, needsCutting: true });
+  // У бокового сучка на ближней стороне остаётся родитель, а не отдельное полено.
+  const base = result(row - start, nearAssessment);
+  if (side) Object.assign(base, { attached: true, fitsPile: false, needsCutting: true });
+  const tip = result(part.to - row, farAssessment);
+  const total = 1 / body.invMass;
+  let tipMass = 0;
+  // Если всё дерево легче предела, взвешивать будущие части по отдельности незачем.
+  if (total > MAX_DRAG_MASS_KG) {
+    for (const piece of [far, ...farParts]) segments(piece, limb.zone, mass => { tipMass += mass; });
+    for (const card of limb.cards) if (past(card.axis, card.s)) tipMass += card.mass;
+    for (const other of moved) tipMass += other.weight.mass;
+  }
+  return handling(body, base, tip, total - tipMass);
+}
+
+function handling(body, base, tip, baseMass) {
+  const total = 1 / body.invMass;
+  for (const fragment of [base, tip]) {
+    const mass = fragment === base ? baseMass : total - baseMass;
+    fragment.movable = !fragment.attached && !(mass > MAX_DRAG_MASS_KG && fragment.needsCutting);
+  }
+  return [base, tip];
 }

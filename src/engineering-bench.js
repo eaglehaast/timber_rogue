@@ -17,6 +17,7 @@ import { crownEnvelope, fallPlan, paintDrawing, drawPlan, drawSection } from './
 import { engineeringMassShadow } from './engineering-mass-shadow.js';
 import { gapSides } from './engineering-gap.js';
 import { updateCleanupVisibility } from './stand-view.js';
+import { woodDrawing } from './wood-drawing.js';
 import { formatWoodLength, woodLengths } from './engineering-length.js';
 
 const $ = name => document.getElementById('eng-' + name);
@@ -471,7 +472,8 @@ export function engineeringBench({game,camera,canvas,scene,reset,obstacles,resum
   let tree, landedTree, envelope, standingMask, station, row, side, point, tilt=0;
   let seatedSaw=null;
   let phase='survey', orbit=null, owner=null, look=null, clock=0, previousDrawing='', forecast, leftAt=null, leftKey=null;
-  let lengthStamp='', lengths=null;
+  const diagram = mobile ? stand.querySelector('.ms-lengths') : $('lengths');
+  let lengths = null, reversed = null;
   let stickDirection='', repeatIn=0, approachIn=0, resumedAtTree=false;
   const state=()=>game.probe();
   const yard=buildings && yardTargets((owner,object)=>spatialNodes(owner,game.engineeringAccessRange(),object),buildings,game.reachableWood);
@@ -558,6 +560,10 @@ export function engineeringBench({game,camera,canvas,scene,reset,obstacles,resum
     const saved=useSaved && history.get(key())?.at(-1);
     tilt=s.body ? 0 : saved?.saw ? saved.tilt : preferredTilt;
     setCut(saved);
+    // Размеры фиксируем до подачи, пока сам пропил ещё не удалил слой древесины.
+    lengths = station.body ? woodLengths(station,row) : null;
+    if (lengths) for (const piece of lengths) piece.display = formatWoodLength(piece);
+    reversed = null;
     phase='work';
     if(mobile)available=nodes().map(n=>({...n,id:keyOf(n.station,n.row,n.side,n.point)}));
     else grid.draw(tree,s,r,index);
@@ -1015,23 +1021,20 @@ export function engineeringBench({game,camera,canvas,scene,reset,obstacles,resum
     const surveying=yard && phase==='survey';
     const hasStandingTarget=!surveying || (focus && !focus.body && !tree.done);
     const fallen=phase==='work' && Boolean(station.body);
-    const lengthTarget=fallen && (station.kind==='log' || station.kind==='branch' && station.axis.stem!==undefined);
-    const stamp=lengthTarget ? [key(),station.log?.version,station.part?.from,station.part?.to,
-      ...(station.body.logs??[]).map(log=>log.version)].join('|') : '';
-    if(stamp!==lengthStamp) {
-      lengths=lengthTarget ? woodLengths(station,row) : null;
-      lengthStamp=stamp;
-      if(lengths) for(const [index,name] of ['near','far'].entries()) {
-        lengths[index].display=formatWoodLength(lengths[index]);
-        $(`length-${name}`).textContent=lengths[index].display;
-        $(`length-${name}-group`).dataset.multiple=String(Boolean(lengths[index].ends));
-        $(`fit-${name}`).textContent=lengths[index].fitsPile?'Подходит в поленницу':
-          lengths[index].needsCutting?'Нужна разделка':'Не подходит в поленницу';
+    diagram.hidden = !fallen || !lengths;
+    if (!diagram.hidden) {
+      const log = station.kind === 'log';
+      const axis = log ? V(0,1,0) : pointAt(station.axis,row).t.clone();
+      axis.transformDirection((station.log ?? station.limb).group.matrixWorld)
+        .transformDirection(camera.matrixWorldInverse);
+      // Вблизи вертикали не меняем стороны от малейшего колебания.
+      if (reversed === null || (Math.abs(axis.x) > .12 && reversed !== (axis.x < 0))) {
+        reversed = axis.x < 0;
+        diagram.innerHTML = woodDrawing(lengths, reversed, !log && station.axis.stem === undefined);
       }
     }
     $('plan-figure').hidden=fallen;
     $('tree-values').hidden=fallen;
-    $('lengths').hidden=!lengths;
     if(standingMask!==tree.standing) {envelope=crownEnvelope(tree);standingMask=tree.standing;}
     const standingCut=phase==='work' && station.kind==='trunk' && Boolean(tree.standing & (1<<station.stemIndex));
     const show=hasStandingTarget && !fallen && (phase!=='work' || standingCut);
@@ -1068,7 +1071,7 @@ export function engineeringBench({game,camera,canvas,scene,reset,obstacles,resum
     }
     if(cutting) {
       mobile.read(strength,formatTreeTilt(tree.lean?.tilt??0),saw?.pinched?'Шина зажата':
-        saw?.narrow || saw?.branchStopped || (!saw?.kerf && tree.squeeze)?'Щель сжимается':'',lengths,fallen,tree);
+        saw?.narrow || saw?.branchStopped || (!saw?.kerf && tree.squeeze)?'Щель сжимается':'',fallen,tree);
       return;
     }
     const drawingStamp=section?[key(),tree.voxels.version,saw.kerf?.left,saw.depth,tilt].join('|'):'';

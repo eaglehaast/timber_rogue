@@ -82,8 +82,8 @@ kbd { font: 11px ui-monospace,Menlo,monospace; color: var(--muted); }
 .eng-values[hidden] { display: none; }
 .eng-values dt,.eng-label { font-size: 12px; color: var(--muted); }
 .eng-values dd { margin: 3px 0 0; font: bold clamp(21px,2vw,30px)/1 Georgia,serif; }
-.eng-lengths [data-multiple="true"] dd { font-size: clamp(15px,1.3vw,20px); line-height: 1.2; overflow-wrap: anywhere; }
-.eng-lengths small { display: block; margin-top: 4px; font-size: 11px; }
+#eng-lengths svg,.ms-lengths svg { display:block; width:100%; height:100%; }
+#eng-lengths { margin: 10px 0; border-block: 1px solid var(--edge); padding: 5px 0; }
 #eng-strength[data-color=green] dd { color: #2e6943; }
 #eng-strength[data-color=ochre] dd { color: #805c0a; }
 #eng-strength[data-color=red] dd { color: #a52e25; }

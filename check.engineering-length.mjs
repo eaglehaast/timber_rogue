@@ -46,3 +46,23 @@ assert.deepEqual(lengths.map(({ cm, fitsPile }) => [cm, fitsPile]), [[30, false]
 assert.equal(lengths[1].needsCutting, true);
 assert.equal(woodLengths({ kind: 'branch', body: {}, axis: {} }, 0), null);
 console.log('Длины: торцы после разделения и критерий поленницы проверены.');
+
+const { woodDrawing } = await import('./src/wood-drawing.js');
+const { formatWoodLength } = await import('./src/engineering-length.js');
+const render = (pieces, reverse) => woodDrawing(pieces.map(p => ({ ...p, display: formatWoodLength(p) })), reverse, false);
+const normal = render(lengths, false), flipped = render(lengths, true);
+assert.ok(normal.indexOf('30 см') < normal.indexOf('228 см'));
+assert.ok(flipped.indexOf('30 см') > flipped.indexOf('228 см'));
+assert.match(normal, /Костёр/);
+assert.match(normal, /Разделать/);
+const heavy = woodLengths({ ...attached, body: { ...attached.body, invMass: 1/1600 } }, 35);
+assert.deepEqual(heavy.map(p => p.movable), [true, false]);
+assert.equal((render(heavy, false).match(/tool-gloves/g) ?? []).length, 1);
+const twig = makeAxis([new THREE.Vector3(),new THREE.Vector3(1,0,0)], () => .04, {});
+const side = {axis:twig,from:0,to:1};
+const parent = {...limb,parts:[part,side],root:()=>0};
+const branch = woodLengths({kind:'branch',axis:twig,part:side,limb:parent,body:{limb:parent}},0);
+assert.equal(branch[0].attached,true);
+assert.equal(branch[1].cm,100);
+assert.equal(branch[1].fitsPile,false);
+assert.equal(branch[1].needsCutting,false);
