@@ -64,6 +64,13 @@ assert.equal(
   'поиск исключает короткое сечение и допускает ровно 1,5 м',
 );
 
+candidates.parts[0].cutFrom = true;
+assert.equal(
+  candidates.weakest([{ axis: candidatesAxis, s: AUTO_BREAK_MIN_LENGTH }], () => new THREE.Vector3(), AUTO_BREAK_MIN_LENGTH),
+  null,
+  'повторный излом по свободному торцу создал бы пустой обломок',
+);
+
 const bytes = gunzipSync(await readFile('assets/maples/12-1.bin.gz'));
 const maple = decodeMaple(bytes.buffer.slice(bytes.byteOffset, bytes.byteOffset + bytes.byteLength));
 const source = maple.stems[0].lows[2].limb;
