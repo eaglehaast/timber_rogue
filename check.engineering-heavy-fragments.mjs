@@ -257,7 +257,7 @@ execFileSync(process.execPath, [fileURLToPath(import.meta.url), '--detached'], {
   const rotation = game.probe().saw.q.clone();
   game.clearEngineeringCut();
   game.setEngineeringCut({ ...target.node.point, tilt: 45 }, neighbor);
-  assert.notDeepEqual(game.probe().saw.q, rotation, 'наклон самостоятельного фрагмента работает');
+  assert.deepEqual(game.probe().saw.q, rotation, 'наклон самостоятельного фрагмента остаётся штатным');
   const control = {
     bias: 1, pressureTurns: 0, advance: () => 1,
     pressureTurn() { this.pressureTurns++; return .01; },
@@ -267,7 +267,8 @@ execFileSync(process.execPath, [fileURLToPath(import.meta.url), '--detached'], {
   game.press();
   for (let i = 0; i < 8; i++) tick();
   game.release();
-  assert.ok(control.pressureTurns > 0, 'нажим самостоятельного фрагмента работает');
+  assert.equal(control.pressureTurns, 0, 'боковой нажим на самостоятельном фрагменте не применяется');
+  assert.ok(game.probe().saw?.depth > 0, 'самостоятельный фрагмент пилится нажимом всей шиной');
   game.clearEngineeringCut();
   game.setEngineeringControl(null);
   console.log(`Удар соседа: ${wood.mass} кг, пила выбирает ветвь.`);
