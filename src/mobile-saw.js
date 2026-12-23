@@ -84,7 +84,12 @@ export function mobileSaw(stand, {begin, release, withdraw, changeTilt}) {
           <div class="ms-mouse"><i></i>Зажми у реза<i></i>Отойти</div>
         </div>
         <div class="ms-track" data-tilt="0">
-          <div class="ms-bar" aria-hidden="true"><div class="ms-roll"><canvas class="ms-plate" width="804" height="136"></canvas><canvas class="ms-chain" width="804" height="136"></canvas></div></div>
+          <div class="ms-bar" aria-hidden="true"><div class="ms-roll">
+            <div class="ms-art ms-nose"><div class="ms-original"><i></i><i></i><i></i></div></div>
+            <div class="ms-art ms-middle"><div class="ms-original"><i></i><i></i><i></i></div></div>
+            <div class="ms-art ms-heel"><div class="ms-original"><i></i><i></i><i></i></div></div>
+            <canvas class="ms-chain" width="804" height="136"></canvas>
+          </div></div>
           <label for="ms-bias">Нажим</label>
           <div class="ms-stops"><span>Левый</span><span>Вся шина</span><span>Правый</span></div>
           <input type="range" id="ms-bias" min="-1" max="1" step="1" value="0">

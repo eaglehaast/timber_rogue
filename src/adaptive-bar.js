@@ -1,26 +1,35 @@
 export const BAR_RESERVE = 0.1;
 
-const SECTION_SAMPLES = 96;
-const WIDTH_DIRECTIONS = 180;
 const treeBarCache = new WeakMap();
+const treeStartCache = new WeakMap();
 
-function projectedWidth(points) {
+function hull(points) {
   if (!points.length) throw new Error('projectedWidth: геометрия сечения пуста');
-  let width = 0;
-  for (let i = 0; i < WIDTH_DIRECTIONS; i++) {
-    const angle = (i * Math.PI) / WIDTH_DIRECTIONS;
-    const x = Math.cos(angle), z = Math.sin(angle);
-    let low = Infinity, high = -Infinity;
-    for (const point of points) {
-      if (!Number.isFinite(point.x) || !Number.isFinite(point.z))
-        throw new Error(`projectedWidth: некорректная точка (${point.x}, ${point.z})`);
-      const projection = point.x * x + point.z * z;
-      low = Math.min(low, projection);
-      high = Math.max(high, projection);
+  const sorted = points.slice().sort((a, b) => a.x - b.x || a.z - b.z);
+  const cross = (a, b, c) => (b.x - a.x) * (c.z - a.z) - (b.z - a.z) * (c.x - a.x);
+  const half = (input) => {
+    const result = [];
+    for (const p of input) {
+      if (!Number.isFinite(p.x) || !Number.isFinite(p.z))
+        throw new Error(`hull: некорректная точка (${p.x}, ${p.z})`);
+      while (result.length > 1 && cross(result[result.length - 2], result[result.length - 1], p) <= 0) result.pop();
+      result.push(p);
     }
-    width = Math.max(width, high - low);
+    result.pop();
+    return result;
+  };
+  if (sorted.length === 1) return sorted;
+  return [...half(sorted), ...half(sorted.slice().reverse())];
+}
+
+function diameter(points) {
+  let squared = 0;
+  for (let i = 0; i < points.length; i++) {
+    for (let j = 0; j < i; j++) {
+      squared = Math.max(squared, (points[i].x - points[j].x) ** 2 + (points[i].z - points[j].z) ** 2);
+    }
   }
-  return width;
+  return Math.sqrt(squared);
 }
 
 function barLength(width) {
@@ -32,7 +41,7 @@ function barLength(width) {
 export function adaptiveOutlineBar(outline) {
   if (!Array.isArray(outline) || outline.length < 3)
     throw new Error('adaptiveOutlineBar: нужно не менее трёх точек обвода');
-  return barLength(projectedWidth(outline.map(([x, z]) => ({ x, z }))));
+  return barLength(diameter(hull(outline.map(([x, z]) => ({ x, z })))));
 }
 
 export function adaptiveLogBar(cut, cell) {
@@ -47,42 +56,45 @@ export function adaptiveLogBar(cut, cell) {
       });
     }
   }
-  return barLength(projectedWidth(points));
+  return barLength(diameter(hull(points)));
 }
 
-export function adaptiveTrunkBar(shape, stemIndex, y, height, maxTilt, cell) {
+function trunkBarGeometry(shape, stemIndex, y, height, maxTilt, cell) {
   if (!shape?.stems?.length || !Number.isInteger(stemIndex) && stemIndex !== null
     || stemIndex !== null && !shape.stems[stemIndex]
     || ![y, height, maxTilt, cell].every(Number.isFinite) || height <= 0 || maxTilt < 0 || maxTilt >= Math.PI / 2 || cell <= 0)
     throw new Error('adaptiveTrunkBar: некорректная форма, точка или диапазон наклона');
 
   const layer = Math.floor(y / cell);
-  const key = `${stemIndex ?? 'all'}/${layer}/${height}/${maxTilt}/${cell}`;
+  const mask = stemIndex !== null && shape.fork !== undefined && y >= shape.fork ? 1 << stemIndex : 0;
+  const key = `${stemIndex ?? 'all'}/${mask}/${layer}/${height}/${maxTilt}/${cell}`;
   let cache = treeBarCache.get(shape);
   if (!cache) treeBarCache.set(shape, cache = new Map());
   if (cache.has(key)) return cache.get(key);
 
   const centerY = Math.max(cell / 2, Math.min(height - cell / 2, (layer + 0.5) * cell));
-  const stems = stemIndex !== null && shape.fork !== undefined && y >= shape.fork
-    ? [shape.stems[stemIndex]]
-    : shape.stems;
+  const n = Math.ceil(2 * shape.reach.x / cell), m = Math.ceil(2 * shape.reach.z / cell);
+  const x0 = shape.mid.x - n * cell / 2, z0 = shape.mid.z - m * cell / 2;
   const appendSection = (points, sectionY) => {
-    for (const stem of stems) {
-      const center = stem.center(sectionY);
-      for (let i = 0; i < SECTION_SAMPLES; i++) {
-        const angle = (i * Math.PI * 2) / SECTION_SAMPLES;
-        const radius = stem.outline(angle, sectionY);
-        points.push({
-          x: center.x + Math.cos(angle) * radius,
-          z: center.z + Math.sin(angle) * radius,
-        });
+    for (let k = 0; k < m; k++) {
+      const z = z0 + (k + 0.5) * cell;
+      let first = -1, last = -1;
+      for (let i = 0; i < n; i++) {
+        const x = x0 + (i + 0.5) * cell;
+        if (!shape.contains(x, sectionY, z) || (mask && !(shape.inside(x, sectionY, z) & mask))) continue;
+        if (first < 0) first = i;
+        last = i;
+      }
+      if (first >= 0) {
+        points.push({ x: x0 + (first + 0.5) * cell, z });
+        if (last !== first) points.push({ x: x0 + (last + 0.5) * cell, z });
       }
     }
   };
 
   let low = Math.floor(centerY / cell), high = low, points = [];
   appendSection(points, centerY);
-  let width = projectedWidth(points);
+  let outline = hull(points), width = diameter(outline);
   const tangent = Math.tan(maxTilt);
   while (true) {
     const reach = width * tangent + cell;
@@ -93,12 +105,56 @@ export function adaptiveTrunkBar(shape, stemIndex, y, height, maxTilt, cell) {
       appendSection(points, (row + 0.5) * cell);
     for (let row = high + 1; row <= nextHigh; row++)
       appendSection(points, (row + 0.5) * cell);
-    width = projectedWidth(points);
+    outline = hull(points);
+    width = diameter(outline);
     low = nextLow;
     high = nextHigh;
   }
 
-  const length = barLength(width);
-  cache.set(key, length);
-  return length;
+  const geometry = { length: barLength(width), outline };
+  cache.set(key, geometry);
+  return geometry;
+}
+
+export function adaptiveTrunkBar(shape, stemIndex, y, height, maxTilt, cell) {
+  return trunkBarGeometry(shape, stemIndex, y, height, maxTilt, cell).length;
+}
+
+export function trunkBarOffset(shape, stemIndex, y, height, maxTilt, cell, origin, side) {
+  const { outline, length } = trunkBarGeometry(shape, stemIndex, y, height, maxTilt, cell);
+  let low = 0, high = 0;
+  for (const point of outline) {
+    const w = (point.x - origin.x) * side.x + (point.z - origin.z) * side.z;
+    low = Math.min(low, w);
+    high = Math.max(high, w);
+  }
+  if (high - low > length) throw new Error(`trunkBarOffset: ширина ${high - low} превышает длину ${length}`);
+  return (low + high) / 2;
+}
+
+export function trunkBarStart(shape, stemIndex, y, height, cell, origin, along, normal) {
+  const key = [stemIndex, y, height, cell, origin.x, origin.y, origin.z,
+    along.x, along.y, along.z, normal.x, normal.y, normal.z].join('/');
+  const cached = treeStartCache.get(shape);
+  if (cached?.key === key) return cached.value;
+  const mask = stemIndex !== null && shape.fork !== undefined && y >= shape.fork ? 1 << stemIndex : 0;
+  const n = Math.ceil(2 * shape.reach.x / cell), m = Math.ceil(2 * shape.reach.z / cell);
+  const x0 = shape.mid.x - n * cell / 2, z0 = shape.mid.z - m * cell / 2;
+  const halfT = cell / 2 * (Math.abs(normal.x) + Math.abs(normal.y) + Math.abs(normal.z));
+  const up = normal.y < 0 ? -1 : 1, nx = normal.x * up, ny = normal.y * up, nz = normal.z * up;
+  const layers = 2 * halfT / (ny * cell), rows = Math.round(height / cell);
+  let first = 0;
+  for (let k = 0; k < m; k++) for (let i = 0; i < n; i++) {
+    const x = x0 + (i + 0.5) * cell, z = z0 + (k + 0.5) * cell;
+    const dx = x - origin.x, dz = z - origin.z;
+    const t = (origin.y - (halfT + dx * nx + dz * nz) / ny) / cell - 0.5;
+    const low = Math.max(0, Math.ceil(t)), high = Math.min(rows - 1, Math.ceil(t + layers) - 1);
+    for (let j = low; j <= high; j++) {
+      const yy = (j + 0.5) * cell;
+      if (!shape.contains(x, yy, z) || (mask && !(shape.inside(x, yy, z) & mask))) continue;
+      first = Math.min(first, dx * along.x + (yy - origin.y) * along.y + dz * along.z);
+    }
+  }
+  treeStartCache.set(shape, { key, value: first });
+  return first;
 }

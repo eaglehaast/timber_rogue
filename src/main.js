@@ -10,7 +10,7 @@ import { section, sectionSummary, leaning, fallDirection, kerfGap, torn, slope, 
 import { EYE, MOUSE, FOV_MIN, FOV_MAX, PITCH_LIMIT, fieldOfView, makePlayer, forwardOf, turnHead, walkInput, walkSpeed, stepEyes, eyeCamera, bindStick } from './player.js';
 import { mode as screenMode, PHONE } from './device.js';
 import { makeSaw, dressSaw, lamp, runChain, PACKS, BAR_W } from './saw.js';
-import { adaptiveLogBar, adaptiveOutlineBar, adaptiveTrunkBar } from './adaptive-bar.js';
+import { adaptiveLogBar, adaptiveOutlineBar, adaptiveTrunkBar, trunkBarOffset, trunkBarStart } from './adaptive-bar.js';
 import { Arms } from './arms.js';
 import { Chips } from './chips.js';
 import { loadMaple, mapleKey, mapleRadii, variantsPerRadius, plantLimb, mapleZone as ZONE_H } from './maple-library.js';
@@ -655,7 +655,7 @@ function acrossBar(origin, along, side, limit, stemMask, length = barL()) {
 // входит в кору и где выходит; band — то же для всей кромки шины.
 const TRUNK = {
   pass: (from, dir, limit) => throughTrunk((t) => from.clone().addScaledVector(dir, t), limit),
-  band: (origin, along, side, limit, halfBar, stemMask) => acrossBar(origin, along, side, limit, stemMask),
+  band: (origin, along, side, limit, halfBar, stemMask) => acrossBar(origin, along, side, limit, stemMask, 2 * halfBar),
 };
 const woodOf = (cut) => cut.kerf ?? TRUNK;
 
@@ -706,6 +706,7 @@ function sawCandidate(forward) {
   const side = new THREE.Vector3(-forward.z, 0, forward.x);
   const q = facing(player.yaw);
   const barLength = adaptiveTrunkBar(round.shape, null, from.y, round.plain.height, MAX_TILT, VOXEL);
+  from.addScaledVector(side, trunkBarOffset(round.shape, null, from.y, round.plain.height, MAX_TILT, VOXEL, from, side));
   showBarLength(barLength);
   // Корпус — сбоку, на конце шины. Ствол шире того, что шина перекрывает, — и корпус, стоящий против середины,
   // упрётся в кору, едва кромка войдёт в древесину. Вальщик ставит пилу так, чтобы корпус прошёл мимо ствола:
@@ -801,6 +802,10 @@ function mount({ tree, limb, log, kerf, radial }, eye, forward) {
   const edge = kerf.center.clone().addScaledVector(side, -w).addScaledVector(along, -kerf.r);
   const q = new THREE.Quaternion().setFromRotationMatrix(new THREE.Matrix4().makeBasis(side, along, normal));
   const cut = { tree, limb, log, kerf, origin: edge.clone(), edge, q, depth: 0, under, barLength };
+  if (!log) {
+    cut.contact = edge.clone();
+    positionBranchCut(cut);
+  }
   rest(cut);
   return cut;
 }
@@ -2477,9 +2482,36 @@ function trunkCut(tree,stemIndex,y,azimuth,tilt) {
   const q = new THREE.Quaternion().setFromRotationMatrix(new THREE.Matrix4().makeBasis(side, along, normal));
   // Выше развилки длинная шина может пройти через оба ствола. Выбран только один.
   const stemMask = y >= tree.shape.fork ? 1 << stemIndex : 0;
-  const cut = { tree, stemIndex, stemMask, origin: edge.clone(), edge: edge.clone(), q, depth: 0, under: false };
+  const cut = { tree, stemIndex, stemMask, contact: edge.clone(), origin: edge.clone(), edge: edge.clone(), q, depth: 0, under: false };
   lockBarLength(cut);
+  positionTrunkCut(cut);
   return cut;
+}
+
+function positionBranchCut(cut) {
+  const { kerf, contact } = cut;
+  cut.edge.copy(contact);
+  const { side, along } = basis(cut);
+  const [ex, ey] = kerf.flat(contact), [sx, sy] = kerf.flat(side, true), [ax, ay] = kerf.flat(along, true);
+  let low = 0, high = 0, first = 0;
+  for (const [x, y] of kerf.outline) {
+    const dx = x - ex, dy = y - ey, w = dx * sx + dy * sy;
+    low = Math.min(low, w);
+    high = Math.max(high, w);
+    first = Math.min(first, dx * ax + dy * ay);
+  }
+  cut.edge.addScaledVector(side, (low + high) / 2).addScaledVector(along, first);
+  cut.origin.copy(cut.edge);
+}
+
+function positionTrunkCut(cut) {
+  const { tree, stemIndex, contact } = cut;
+  cut.edge.copy(contact);
+  const { side, along, normal } = basis(cut), y = contact.y, height = tree.plain.height;
+  const maxTilt = engineeringEnabled ? THREE.MathUtils.degToRad(45) : MAX_TILT;
+  cut.edge.addScaledVector(side, trunkBarOffset(tree.shape, stemIndex, y, height, maxTilt, VOXEL, cut.edge, side));
+  cut.edge.addScaledVector(along, trunkBarStart(tree.shape, stemIndex, y, height, VOXEL, cut.edge, along, normal));
+  cut.origin.copy(cut.edge);
 }
 
 // Тонкая опора теряет целый ряд волокон за долю секунды. Плавно уменьшаем
@@ -3381,9 +3413,10 @@ export async function attachGame({ scene: yard, camera: eyes, ground: floor, gro
       const q = new THREE.Quaternion().setFromRotationMatrix(new THREE.Matrix4().makeBasis(side, along, kerf.normal));
       const fallenBranchCut = isFallenSideBranch(body, limb, axis);
       if (!body) q.multiply(new THREE.Quaternion().setFromAxisAngle(TURN, THREE.MathUtils.degToRad(tilt)));
-      fresh = { tree, limb, kerf, origin: contact.clone(), edge: contact.clone(), q, depth: 0, under: false,
+      fresh = { tree, limb, kerf, contact: contact.clone(), origin: contact.clone(), edge: contact.clone(), q, depth: 0, under: false,
         fallenBranchCut, fallenWoodCut: Boolean(body) };
       lockBarLength(fresh);
+      positionBranchCut(fresh);
     } else fresh = trunkCut(tree,stemIndex,y,azimuth,tilt);
     // Угловой пропил, начатый на стоящей ветви, остаётся в древесине; шина входит в него штатно с новой стороны.
     saw = target.resume && (!fresh.fallenWoodCut || target.resume.fallenWoodCut) ? target.resume : fresh;
@@ -3419,6 +3452,10 @@ export async function attachGame({ scene: yard, camera: eyes, ground: floor, gro
     const axis = saw.kerf ? TURN : TILT;
     // Угол сохраняем по выполненным шагам, без обратного пересчёта из поворота в градусы.
     const fraction = steer(axis, THREE.MathUtils.degToRad(degrees));
+    if (!saw.depth && saw.contact) {
+      if (saw.kerf) positionBranchCut(saw);
+      else positionTrunkCut(saw);
+    }
     saw.loose = false;
     return degrees * fraction;
   };
