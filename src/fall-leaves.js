@@ -94,6 +94,25 @@ export function makeFallLeaves(scene, artisticTexture) {
     draw(batch);
   }
 
+  // В воздухе нет облака наземной пыли. Два веера из точки контакта.
+  function scatter(point, direction, seed, floor) {
+    const rnd = generator(seed ^ 0xfade);
+    for (const sign of [-1, 1]) {
+      const batch = begin(false, floor);
+      const side = new THREE.Vector3(-direction.z, 0, direction.x);
+      for (let i = 0; i < FIRST_LEAVES; i++) {
+        const start = point.clone().addScaledVector(side, sign * rnd());
+        const velocity = direction.clone().multiplyScalar(0.5 + 2 * rnd())
+          .addScaledVector(side, sign * (0.6 + 2.5 * rnd())).setY(rnd() * 2 - 1.5);
+        const delay = rnd() * 0.18, life = 3 + rnd() * 2;
+        batch.particles.push({ start, velocity, side, delay, life, size: 0.24 + rnd() * 0.15,
+          phase: rnd() * 6.28, spin: sign * (2 + rnd() * 3) });
+        batch.duration = Math.max(batch.duration, delay + life);
+      }
+      draw(batch);
+    }
+  }
+
   function burst(limbs, point, direction, seed, floor) {
     const sources = limbs.filter(l => l.cards.length);
     if (!sources.length) return;
@@ -153,7 +172,7 @@ export function makeFallLeaves(scene, artisticTexture) {
   makeBatch(false);
   makeBatch(true);
   return {
-    shed, burst,
+    shed, scatter, burst,
     clear() { batches.forEach(finish); },
     tick(dt) {
       for (const batch of batches) {

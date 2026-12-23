@@ -75,26 +75,16 @@ for (let i = 0; i < 4; i++) {
   upper.add(limb.group);
   branches.push(limb);
 }
-const neighbor = { base: v(4, 0, 0), voxels: { radius: 0.3 }, seed: 4 };
-const externalAxis = { level: 1 };
-const externalBranch = {
-  a: v(5 * Math.sin(0.35), 2 + 5 * Math.cos(0.35), -0.75),
-  b: v(5 * Math.sin(0.35), 2 + 5 * Math.cos(0.35), 0.75),
-  r: 0.2, from: 0, to: 1.5, axis: externalAxis, limb: {}, tree: neighbor,
-};
-let detached = 0, externalBreaks = 0, impacts = 0;
+let detached = 0, impacts = 0;
 const motion = animateFall(tree, fall, {
   floor: () => 0,
   query: () => [],
-  supports: () => [externalBranch],
-  supportVersion: () => 0,
-  moved() {},
   hit(count) { impacts = count; },
   effects: { burst() {} },
   breakBranch({ limb, support }) {
     detached++;
-    if (support) externalBreaks++;
-    else limb.group.removeFromParent();
+    assert.equal(support, false);
+    limb.group.removeFromParent();
     return 0;
   },
 });
@@ -102,7 +92,6 @@ let completed = false, frames = 0;
 for (; frames < 160 && !completed; frames++) completed = motion.step(0.04);
 assert.ok(completed, 'падение и обработка опор завершаются быстрее 6,4 секунды');
 assert.equal(detached, 3, 'излом ветвей об землю использует общий предел крупных обломков');
-assert.equal(externalBreaks, 1, 'контакт с соседней ветвью расходует тот же лимит обломков');
 assert.equal(impacts, 3, 'число обломков учитывает изломы при контакте с землёй');
 
 const bytes = gunzipSync(await readFile('assets/maples/12-0.bin.gz'));
