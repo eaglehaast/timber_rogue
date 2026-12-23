@@ -207,6 +207,12 @@ if(fivePieces) {
   for(let cut=0;cut<4;cut++) {
     const saw=game.probe().saw;
     assert.ok(saw?.fallenWoodCut,`перед пропилом ${cut+1} выбрана настоящая точка`);
+    const drawing = mobile ? stand.querySelector('.ms-lengths') : get('eng-lengths');
+    assert.equal(drawing.hidden,false);
+    assert.match(drawing.innerHTML,/К КОМЛЮ/);
+    assert.match(drawing.innerHTML,/К ВЕРШИНЕ/);
+    assert.match(drawing.innerHTML,/tool-gloves/);
+    assert.equal((drawing.innerHTML.match(/ см</g) ?? []).length, 2);
     const before=logPieceCount();
     key('keydown','Space');
     for(let i=0;i<1000&&game.probe().saw===saw;i++) tick();
@@ -351,8 +357,23 @@ for(let cut=0;cut<4&&game.probe().saw;cut++) {
     }
     const beforeBody=targetBody.position.clone(),beforePlayer=game.probe().player.pos.clone();
     const beforeSaw=scene.getObjectByName('saw').position.clone(),beforeCamera=camera.position.clone();
-    targetBody.velocity.set(.2,0,0);targetBody.wake();
-    for(let i=0;i<4;i++)tick();
+    const blade = scene.getObjectByName('saw');
+    const relativePose = () => {
+      const group = (next.log ?? next.limb).group;
+      return group.matrixWorld.clone().invert().multiply(blade.matrix);
+    };
+    blade.updateMatrix();
+    const relative = relativePose();
+    targetBody.velocity.set(.2,0,0);
+    targetBody.spin.set(0,.35,0);
+    targetBody.wake();
+    for(let i=0;i<4;i++) {
+      tick();
+      blade.updateMatrix();
+      const current = relativePose();
+      assert.ok(current.elements.every((x,j)=>Math.abs(x-relative.elements[j])<1e-6),
+        'пила сохраняет положение и угол в пропиле при переносе и повороте оседающего фрагмента');
+    }
     assert.ok(targetBody.position.distanceTo(beforeBody)>.001,'выбранный фрагмент продолжает двигаться');
     assert.equal(game.probe().saw,next,'движение фрагмента не заменяет выбранный пропил');
     assert.ok(game.probe().player.pos.distanceTo(beforePlayer)>.001,'камера следует за движущимся фрагментом');

@@ -2556,7 +2556,8 @@ function update(dt) {
   if (shown) {
     // При первом наведении шина сразу совпадает с разметкой, в том числе у лежащей ветки.
     const preview = engineeringControl?.preview;
-    if (preview || !sawModel.visible || !saw) {
+    // На оседающем теле камера и пила должны следовать за одной и той же точкой в одном кадре.
+    if (preview || !sawModel.visible || !saw || saw.fallenWoodCut) {
       const at = preview ? place(trunkCut(round,preview.stemIndex,preview.y,preview.azimuth,preview.tilt),-.06) : place(shown);
       sawModel.position.copy(at.position);
       sawModel.quaternion.copy(at.quaternion);

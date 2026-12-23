@@ -204,13 +204,10 @@ export function mobileSaw(stand, {begin, release, withdraw, changeTilt}) {
       el('track').dataset.tilt=value;
     },
     fallenWoodCut,
-    read(strength,angle,warning,lengths,fallen,tree){
+    read(strength,angle,warning,fallen,tree){
       el('strength').hidden=fallen;
       el('map').hidden=fallen;
       el('angle').hidden=fallen;
-      el('lengths').hidden=!lengths;
-      if(lengths) el('lengths').textContent=lengths.map((fragment,index)=>
-        `${index ? 'К вершине' : 'К комлю'}: ${fragment.display} · ${fragment.fitsPile ? 'в поленницу' : fragment.needsCutting ? 'разделать' : 'не подходит'}`).join(' / ');
       if(fallen) ruler.reset();
       else ruler.update(tree,strength);
       const degrees=parseFloat(angle), magnitude=Math.abs(degrees);

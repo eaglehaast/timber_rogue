@@ -6,8 +6,8 @@
   <meta name="theme-color" content="#18231f">
   <title>Sviyaga Legacy: Tree Cutting Simulator</title>
   <link rel="stylesheet" href="style.css?v=sviyaga-ink-1">
-  <link rel="stylesheet" href="engineering.css?v=held-saw-2">
-  <link rel="stylesheet" href="mobile-saw.css?v=yard-panel-1">
+  <link rel="stylesheet" href="engineering.css?v=wood-drawing-1">
+  <link rel="stylesheet" href="mobile-saw.css?v=wood-drawing-1">
   <script type="importmap">
     { "imports": {
       "three": "./vendor/three.module.min.js",
@@ -35,8 +35,8 @@
       "./src/maple-library.js": "./src/maple-library.js?v=yard-loading-1",
       "./src/chips.js": "./src/chips.js?v=029-1",
       "./src/saw.js": "./src/saw.js?v=029-1",
-      "./src/mobile-saw.js": "./src/mobile-saw.js?v=continuous-bucking",
-      "./src/main.js": "./src/main.js?v=crown-brush-1",
+      "./src/mobile-saw.js": "./src/mobile-saw.js?v=wood-drawing-1",
+      "./src/main.js": "./src/main.js?v=wood-drawing-1",
       "./src/art-fall.js": "./src/art-fall.js?v=crown-brush-1",
       "./src/fall-leaves.js": "./src/fall-leaves.js?v=crown-brush-1",
       "./src/ember-bed.js": "./src/ember-bed.js?v=drop-marks-1",
@@ -56,12 +56,12 @@
       "./src/engineering-yard.js": "./src/engineering-yard.js?v=saw-fork-1",
       "./src/trunk.js": "./src/trunk.js?v=saw-fork-1",
       "./src/engineering-fork.js": "./src/engineering-fork.js?v=saw-fork-1",
-      "./src/engineering-bench.js": "./src/engineering-bench.js?v=continuous-bucking",
+      "./src/engineering-bench.js": "./src/engineering-bench.js?v=wood-drawing-1",
       "./src/yard-targets.js": "./src/yard-targets.js?v=close-wood",
       "./src/yard-marks.js": "./src/yard-marks.js?v=close-wood",
       "./src/mobile-walk.js": "./src/mobile-walk.js?v=yard-panel-1",
       "./src/engineering-drawing.js": "./src/engineering-drawing.js?v=yard-panel-1",
-      "./src/engineering-length.js": "./src/engineering-length.js?v=027-3-links",
+      "./src/engineering-length.js": "./src/engineering-length.js?v=wood-drawing-1",
       "./src/limbs.js": "./src/limbs.js?v=027-3",
       "./src/wood-handling.js": "./src/wood-handling.js?v=haul-1",
       "./src/crown-study.js": "./src/crown-study.js?v=grouped-engineering"
@@ -221,7 +221,7 @@
           <div class="eng-readings">
             <figure class="eng-figure" id="eng-section" hidden><canvas id="eng-drawing" width="640" height="312" role="img" aria-label="Разрез выбранного участка с существующими пропилами"></canvas><figcaption>Стрелка — подача шины · разрывы — пропилы</figcaption></figure>
             <dl class="eng-values" id="eng-tree-values"><div><dt>Расчётная масса</dt><dd id="eng-value-a"></dd></div><div id="eng-strength" hidden><dt>Запас прочности</dt><dd id="eng-value-b"></dd></div></dl>
-            <dl class="eng-values eng-lengths" id="eng-lengths" hidden aria-label="Длина будущих фрагментов"><div id="eng-length-near-group"><dt>К комлю</dt><dd id="eng-length-near"></dd><small id="eng-fit-near"></small></div><div id="eng-length-far-group"><dt>К вершине</dt><dd id="eng-length-far"></dd><small id="eng-fit-far"></small></div></dl>
+            <div id="eng-lengths" hidden></div>
           </div>
           <div class="eng-tools">
             <div id="eng-survey"><button id="eng-approach" class="eng-primary">Подойти к стволу <span>→</span></button></div>
