@@ -1,8 +1,12 @@
 export const isWoodBody = (body) => Boolean(body.limb || body.limbs?.length || body.logs?.length || body.voxels);
 
 export function eligibleFallenTrees(trees, grasp) {
-  return trees.filter((tree) => tree.done && tree.fall && !(tree.standing & ~tree.body)
-    && (tree.world.bodies.some(isWoodBody) || grasp?.tree === tree && isWoodBody(grasp.body)));
+  return trees.filter((tree) => {
+    // После падения одного ствола standUp сбрасывает fall и done для второго.
+    // Отделённая древесина остаётся в мире и доступна вне активной валки.
+    if ((tree.top || tree.fall) && !tree.done) return false;
+    return tree.world.bodies.some(isWoodBody) || (grasp?.tree === tree && isWoodBody(grasp.body));
+  });
 }
 
 export function harvestFallenTreeBodies(tree, harvestBody, disposeOwnedGeometry) {

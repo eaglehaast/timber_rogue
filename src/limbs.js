@@ -128,8 +128,9 @@ export class Limb {
       for (let a = l.axis, s = l.s; a && parts.has(a); s = a.attach, a = a.parent) {
         const from = this.root(a);
         const part = parts.get(a);
+        // На свободном торце уже нет соединения, которое могло бы сломаться.
         for (const q of a.points) {
-          if (q.s > s || q.s < from || part.to - Math.max(part.from, q.s) < minTailLength || seen.has(q)) continue;
+          if (q.s > s || q.s < from || (part.cutFrom && q.s === part.from) || part.to - q.s < minTailLength || seen.has(q)) continue;
           seen.add(q);
           const { F, M } = this.forces(a, q.s, loads, g);
           const ratio = strain(F.dot(q.t), M.addScaledVector(q.t, -M.dot(q.t)).length(), q.r);
