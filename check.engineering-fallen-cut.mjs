@@ -172,15 +172,20 @@ game.press();
 for (let i = 0; i < 12; i++) game.tick(now += 20, .02);
 game.release();
 assert.ok(game.probe().saw.depth > 0, 'комель начал пилиться');
+const countRow=(wood,j)=>wood.data.subarray(j*wood.n*wood.m,(j+1)*wood.n*wood.m).reduce((sum,value)=>sum+value,0);
 const partial = game.probe().saw, depth = partial.depth, row = partial.kerf.row;
+const bridgeCells=countRow(log,row);
 assert.ok(log.cutRows.has(row));
+assert.ok(bridgeCells>0 && partial.barLength > 0 && !partial.kerf.through && !partial.separated,
+  'незавершённый пропил сохраняет физическую перемычку и свою длину шины');
+console.log(`Диагностика комля: ряд ${row}, остаток до возобновления — ${bridgeCells} клеток, пропил сквозной — ${partial.kerf.through}.`);
 get('eng-back').onclick();
 get('eng-approach').onclick();
 assert.ok(game.probe().saw === partial, 'повторный подход возвращает пилу в незавершённый пропил');
 assert.equal(game.probe().saw.depth, depth);
+assert.equal(game.probe().saw.barLength, partial.barLength, 'возобновление не пересчитывает длину шины');
 const lower=nodes.find(node=>node.row<row-15);
 assert.ok(lower,'найден другой участок того же комля');
-const countRow=(wood,j)=>wood.data.subarray(j*wood.n*wood.m,(j+1)*wood.n*wood.m).reduce((sum,value)=>sum+value,0);
 const lowerBefore=countRow(log,lower.row);
 game.clearEngineeringCut();
 game.setEngineeringCut({...lower.point,tilt:0});
@@ -196,6 +201,7 @@ game.press();
 for (let i = 0; i < 250 && game.probe().saw; i++) game.tick(now += 40, .04);
 game.release();
 assert.ok(game.probe().saw === null, 'комель распилен насквозь');
+assert.ok(partial.kerf.through, 'после завершения в плоскости пропила не осталось древесины');
 assert.ok(tree.world.bodies.length > beforeBodies, 'комель разделён на самостоятельные тела');
 const piece = tree.world.bodies.find(item => item.voxels && item.voxels !== log);
 assert.ok(piece?.voxels.group.children.length, 'отделённый комель содержит геометрию');
@@ -300,6 +306,8 @@ for(let i=0;i<12;i++) game.tick(now+=20,.02);
 game.release();
 const branchCut=game.probe().saw, branchDepth=branchCut.depth;
 assert.ok(branchDepth>0 && branchCut.limb.kerfs.includes(branchCut.kerf));
+assert.ok(branchCut.kerf.left>0 && branchCut.barLength > 0 && !branchCut.kerf.through,
+  'неполный пропил ветви сохраняет остаточную древесину');
 assert.ok(Math.abs(branchCut.kerf.normal.dot(pointAt(fork.station.axis,fork.point.s).t))>.999999,
   'плоскость пропила перпендикулярна оси ветви');
 get('eng-back').onclick();get('eng-approach').onclick();
@@ -317,6 +325,7 @@ game.press();
 for(let i=0;i<250 && game.probe().saw;i++) game.tick(now+=40,.04);
 game.release();
 assert.ok(game.probe().saw === null,'ветвь перепилена насквозь');
+assert.equal(branchCut.kerf.left,0,'после завершения пропила в древесине ветви не осталось');
 assert.ok(tree.world.bodies.length>beforeBranchBodies);
 const pieceBranch=tree.world.bodies.find(item=>item.limb && item.limb!==oldLimb && item.limb.parts.some(p=>p.axis===fork.station.axis));
 assert.ok(pieceBranch,'отделённая ветвь стала самостоятельным телом');
@@ -487,6 +496,8 @@ function cutTestBranch(axis) {
   const before=testLimb.group.localToWorld(v(0,1.3,0)), point=pointAt(axis,.25), radial=point.n.clone();
   game.setEngineeringCut({kind:'branch',limb:testLimb,axis,s:.25,
     contact:point.p.clone().addScaledVector(radial,point.r),radial,tilt:0});
+  const barLength=game.probe().saw.barLength;
+  assert.ok(barLength>0 && barLength<.4,`шина тонкой ветви остаётся короче стандартной: ${barLength}`);
   game.press();
   for(let i=0;i<500 && game.probe().saw;i++) game.tick(now+=40,.04);
   game.release();
@@ -496,7 +507,7 @@ function cutTestBranch(axis) {
   for(let i=0;i<1000 && !current.asleep;i++) game.tick(now+=40,.04);
   assert.ok(current.asleep && current.fixedPose,'все части пропила остановились');
   const after=testLimb.group.localToWorld(v(0,1.3,0));
-  return {distance:after.distanceTo(before),height:after.y};
+  return {distance:after.distanceTo(before),height:after.y,barLength};
 }
 const topResult=cutTestBranch(testTop);
 assert.ok(topResult.distance<.01,'удаление неопорной ветви не сдвигает устойчивое дерево');
@@ -505,4 +516,4 @@ assert.ok(rightResult.height<topResult.height-.05,'после первого о�
 const middleResult=cutTestBranch(testMiddle);
 assert.ok(middleResult.height<rightResult.height-.05,'после второго опорного пропила дерево осело ниже');
 assert.equal(falls,2,'последовательная разделка не запускает повторную валку');
-console.log('Наклонённый комель и крупная ветвь: подход, развилка, возобновление, разделение и листва проверены.');
+console.log(`Наклонённый комель и ветви проверены; тонкая ветвь: шина ${Math.round(topResult.barLength*100)} см.`);

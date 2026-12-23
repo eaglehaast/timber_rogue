@@ -10,6 +10,7 @@ import { section, sectionSummary, leaning, fallDirection, kerfGap, torn, slope, 
 import { EYE, MOUSE, FOV_MIN, FOV_MAX, PITCH_LIMIT, fieldOfView, makePlayer, forwardOf, turnHead, walkInput, walkSpeed, stepEyes, eyeCamera, bindStick } from './player.js';
 import { mode as screenMode, PHONE } from './device.js';
 import { makeSaw, dressSaw, lamp, runChain, PACKS, BAR_W } from './saw.js';
+import { adaptiveLogBar, adaptiveOutlineBar, adaptiveTrunkBar } from './adaptive-bar.js';
 import { Arms } from './arms.js';
 import { Chips } from './chips.js';
 import { loadMaple, mapleKey, mapleRadii, variantsPerRadius, plantLimb, mapleZone as ZONE_H } from './maple-library.js';
@@ -209,8 +210,29 @@ let treeFrame = 0;
 const local = (p) => p.clone().sub(round.base);
 // Глаза игрока в мире: player.pos — где он стоит на земле, player.eye — высота глаз над ней.
 const eyeOf = () => new THREE.Vector3(player.pos.x, player.pos.y + player.eye, player.pos.z);
-// Длина шины той пилы, что в руках.
-const barL = () => sawModel.userData.bar;
+// Длина шины фиксируется на точке пропила. Комплект пилы остаётся тем же, меняются только полотно и цепь.
+const barL = (cut = saw) => cut?.barLength ?? sawModel.userData.bar;
+function showBarLength(length) {
+  if (!Number.isFinite(length) || length <= 0)
+    throw new Error(`showBarLength: неверная длина шины ${length}`);
+  const pack = kit[held].pack;
+  if (sawModel.userData.bar !== length || sawModel.userData.pack !== pack)
+    dressSaw(sawModel, pack, length);
+}
+function lockBarLength(cut) {
+  if (cut.barLength === undefined) {
+    if (cut.log) cut.barLength = adaptiveLogBar(cut.kerf, VOXEL);
+    else if (cut.limb) cut.barLength = adaptiveOutlineBar(cut.kerf.outline);
+    else {
+      const height = cut.tree.plain.height;
+      const maxTilt = engineeringEnabled ? THREE.MathUtils.degToRad(45) : MAX_TILT;
+      cut.barLength = adaptiveTrunkBar(cut.tree.shape, cut.stemIndex ?? null, cut.edge.y,
+        height, maxTilt, VOXEL);
+    }
+  }
+  showBarLength(cut.barLength);
+  return cut.barLength;
+}
 
 // Выше зоны пиления — клён (maple.js): скелет из осей, стволы ниже зоны идут по форме кубиков (trunkShape)
 // и выше продолжают её же сечением; кора чуть заходит в кубики, чтобы на стыке не было щели.
@@ -617,9 +639,9 @@ function throughTrunk(at, limit, stemMask) {
 
 // То же для всей кромки шины: она прямая, а ствол круглый и не по центру, поэтому в кору первой
 // упирается та точка кромки, что к ней ближе, и выходит из коры последней та, за которой древесины больше.
-function acrossBar(origin, along, side, limit, stemMask) {
+function acrossBar(origin, along, side, limit, stemMask, length = barL()) {
   let enter = Infinity, exit = 0;
-  for (let w = -barL() / 2; w <= barL() / 2; w += 2 * VOXEL) {
+  for (let w = -length / 2; w <= length / 2; w += 2 * VOXEL) {
     const from = origin.clone().addScaledVector(side, w);
     const hit = throughTrunk((t) => from.clone().addScaledVector(along, t), limit, stemMask);
     if (!hit) continue;
@@ -658,7 +680,7 @@ function bodyRoom(cut, limit, wood = TRUNK) {
 // Сколько древесины впереди кромки по ходу пилы — до коры на той стороне ствола или ветки.
 function ahead(cut) {
   const { origin, along, side } = basis(cut);
-  return Math.max(0, woodOf(cut).band(origin, along, side, 2 * REACH, barL() / 2, cut.stemMask)?.exit ?? 0);
+  return Math.max(0, woodOf(cut).band(origin, along, side, 2 * REACH, barL(cut) / 2, cut.stemMask)?.exit ?? 0);
 }
 
 // Высота, на которой пила войдёт в кору, если кора по горизонтали в bark от игрока.
@@ -683,15 +705,18 @@ function sawCandidate(forward) {
   const from = local(player.pos).setY(entryHeight(bark));
   const side = new THREE.Vector3(-forward.z, 0, forward.x);
   const q = facing(player.yaw);
+  const barLength = adaptiveTrunkBar(round.shape, null, from.y, round.plain.height, MAX_TILT, VOXEL);
+  showBarLength(barLength);
   // Корпус — сбоку, на конце шины. Ствол шире того, что шина перекрывает, — и корпус, стоящий против середины,
   // упрётся в кору, едва кромка войдёт в древесину. Вальщик ставит пилу так, чтобы корпус прошёл мимо ствола:
   // сдвигает её к мотору настолько, чтобы корпусу хватило места на весь путь кромки сквозь ствол, но не дальше
   // полшины — точка под прицелом остаётся под кромкой.
   const clear = (x) => {
-    const edge = from.clone().addScaledVector(side, x), through = acrossBar(edge, forward, side, 2 * REACH)?.exit ?? 0;
-    return bodyRoom({ edge, q }, through) >= through;
+    const edge = from.clone().addScaledVector(side, x);
+    const through = acrossBar(edge, forward, side, 2 * REACH, 0, barLength)?.exit ?? 0;
+    return bodyRoom({ edge, q, barLength }, through) >= through;
   };
-  let lo = 0, hi = barL() / 2;
+  let lo = 0, hi = barLength / 2;
   if (!clear(lo)) {
     for (let k = 0; k < 6; k++) {
       const mid = (lo + hi) / 2;
@@ -700,10 +725,13 @@ function sawCandidate(forward) {
     }
     from.addScaledVector(side, hi);
   }
-  const touch = Math.min(acrossBar(from, forward, side, bark)?.enter ?? bark, bodyRoom({ edge: from, q }, bark));
+  const touch = Math.min(acrossBar(from, forward, side, bark, 0, barLength)?.enter ?? bark,
+    bodyRoom({ edge: from, q, barLength }, bark));
   const origin = from.addScaledVector(forward, touch);
-  const fresh = { tree: round, origin, edge: origin.clone(), q, depth: 0 };
-  return findResumableCut(round.cuts, fresh, basis, SNAP_COS, SNAP_DIST);
+  const fresh = { tree: round, origin, edge: origin.clone(), q, depth: 0, barLength };
+  const cut = findResumableCut(round.cuts, fresh, basis, SNAP_COS, SNAP_DIST);
+  lockBarLength(cut);
+  return cut;
 }
 
 // Ищем первый поперечный рез под прицелом среди ветвей и отпилов всех деревьев.
@@ -733,13 +761,14 @@ function crosscutCandidate(eye, look, forward) {
   if (!best) return null;
   const { tree, limb, axis, s, t, log } = best;
   const at = eye.clone().addScaledVector(look, t);
-  const reach = at.y < player.pos.y + 0.8 ? REACH + barL() / 2 : REACH;
-  if (Math.hypot(at.x - player.pos.x, at.z - player.pos.z) > reach || at.y - player.pos.y > MAX_ENTRY) return null;
   const kerf = log ? LogCut.at(log, best.row, SNAP_DIST)
     : limb.kerfs.find((k) => k.axis === axis && Math.abs(k.s - s) < SNAP_DIST) ?? Kerf.preview(axis, s);
   const fresh = mount({ tree, limb, log, kerf }, eye, forward);
+  const reach = at.y < player.pos.y + 0.8 ? REACH + barL(fresh) / 2 : REACH;
+  if (Math.hypot(at.x - player.pos.x, at.z - player.pos.z) > reach || at.y - player.pos.y > MAX_ENTRY) return null;
   const previous = limb ? limbCuts.get(kerf) : null;
   const cut = previous ? findResumableCut(previous, fresh, basis, SNAP_COS, SNAP_DIST) : fresh;
+  lockBarLength(cut);
   cut.aimDistance = t;
   return cut;
 }
@@ -765,11 +794,13 @@ function mount({ tree, limb, log, kerf, radial }, eye, forward) {
     side.negate();
     normal.negate();
   }
+  const barLength = log ? adaptiveLogBar(kerf, VOXEL) : adaptiveOutlineBar(kerf.outline);
+  showBarLength(barLength);
   // Ветка — посередине шины; толстую, что шире шины, шина берёт с ближнего края: он в 2 см от мотора.
-  const w = Math.min(0, barL() / 2 - 0.02 - (log ? kerf.extent(side) : kerf.r));
+  const w = Math.min(0, barLength / 2 - 0.02 - (log ? kerf.extent(side) : kerf.r));
   const edge = kerf.center.clone().addScaledVector(side, -w).addScaledVector(along, -kerf.r);
   const q = new THREE.Quaternion().setFromRotationMatrix(new THREE.Matrix4().makeBasis(side, along, normal));
-  const cut = { tree, limb, log, kerf, origin: edge.clone(), edge, q, depth: 0, under };
+  const cut = { tree, limb, log, kerf, origin: edge.clone(), edge, q, depth: 0, under, barLength };
   rest(cut);
   return cut;
 }
@@ -878,12 +909,12 @@ function bite(from, step, oldDepth, chipTime = 0) {
   const voxels = cut.kerf ? null : carveable(round);
   let critical = null, volume;
   if (voxels) {
-    volume = voxels.carveSweep(basis(cut), from, 0, barL(), (event) => {
+    volume = voxels.carveSweep(basis(cut), from, 0, barL(cut), (event) => {
       critical = cutProgress(voxels, cut, step, oldDepth, event);
       return critical ? false : true;
     }).volume;
     voxels.remesh();
-  } else volume = cut.kerf.carve(basis(cut), from, 0, barL());
+  } else volume = cut.kerf.carve(basis(cut), from, 0, barL(cut));
   if (volume) {
     if (voxels) supportTreeMoved(round);
     spray(cut, volume, chipTime);
@@ -896,14 +927,14 @@ function bite(from, step, oldDepth, chipTime = 0) {
 // чуть впереди кромки, где ещё не выпилено) упирается в кору. Если конец кромки сам в древесине, шина там
 // сидит в щели, и цепь выносит щепки из её устья — на коре позади кромки.
 function spray(cut, volume, chipTime) {
-  const { origin, along, side } = basis(cut), run = cut.under ? -1 : 1, wood = woodOf(cut);
-  const end = origin.clone().addScaledVector(along, VOXEL).addScaledVector(side, (run * barL()) / 2);
-  const hit = wood.pass(end, side.clone().multiplyScalar(-run), barL());
+  const { origin, along, side } = basis(cut), run = cut.under ? -1 : 1, wood = woodOf(cut), length = barL(cut);
+  const end = origin.clone().addScaledVector(along, VOXEL).addScaledVector(side, (run * length) / 2);
+  const hit = wood.pass(end, side.clone().multiplyScalar(-run), length);
   if (!hit) return;
   const enter = Math.max(0, hit.enter);
   const back = enter ? 0 : (wood.pass(end, along.clone().negate(), REACH)?.exit ?? 0);
   const w = inWorld(cut);
-  const at = w.origin.addScaledVector(w.along, VOXEL - back).addScaledVector(w.side, run * (barL() / 2 - enter));
+  const at = w.origin.addScaledVector(w.along, VOXEL - back).addScaledVector(w.side, run * (length / 2 - enter));
   chips.spray(at, w.side.multiplyScalar(run), volume, chipTime);
 }
 
@@ -1526,7 +1557,7 @@ function stand(dt) {
   round.gap = null;
   if (saw?.tree !== round || saw.kerf || saw.depth < 0.05) return;
   const b = basis(saw);
-  for (let w = -barL() / 2; w <= barL() / 2; w += VOXEL) {
+  for (let w = -barL(saw) / 2; w <= barL(saw) / 2; w += VOXEL) {
     const p = b.origin.clone().addScaledVector(b.side, w);
     if (!v.shape.contains(p.x, p.y, p.z)) continue;
     const mm = kerfGap(sec, lean, p) * 1000;
@@ -1793,7 +1824,7 @@ function bear(limb, kerf, loads, g, minTailLength) {
   const { F, M } = limb.forces(kerf.axis, kerf.s, loads, g);
   for (;;) {
     const { ratio, closing, pulled, d } = kerf.strain(F, M);
-    const pressingBlade = saw?.kerf === kerf && closing.length && kerf.onBlade(closing, basis(saw), barL(), BAR_W);
+    const pressingBlade = saw?.kerf === kerf && closing.length && kerf.onBlade(closing, basis(saw), barL(saw), BAR_W);
     if (ratio < 1) {
       if (saw?.kerf === kerf) saw.narrow = ratio > STRAIN && Boolean(pressingBlade);
       if (ratio > STRAIN && saw?.kerf === kerf && mode === 'cut') {
@@ -2446,7 +2477,9 @@ function trunkCut(tree,stemIndex,y,azimuth,tilt) {
   const q = new THREE.Quaternion().setFromRotationMatrix(new THREE.Matrix4().makeBasis(side, along, normal));
   // Выше развилки длинная шина может пройти через оба ствола. Выбран только один.
   const stemMask = y >= tree.shape.fork ? 1 << stemIndex : 0;
-  return { tree, stemIndex, stemMask, origin: edge.clone(), edge: edge.clone(), q, depth: 0, under: false };
+  const cut = { tree, stemIndex, stemMask, origin: edge.clone(), edge: edge.clone(), q, depth: 0, under: false };
+  lockBarLength(cut);
+  return cut;
 }
 
 // Тонкая опора теряет целый ряд волокон за долю секунды. Плавно уменьшаем
@@ -2490,7 +2523,7 @@ function update(dt) {
   showKit();
 
   if (mode === 'cut' && !saw.fallenBranchCut && saw.limb && saw.kerf.closed.length
-    && saw.kerf.onBlade(saw.kerf.closed, basis(saw), barL(), BAR_W)) stopCrosscut();
+    && saw.kerf.onBlade(saw.kerf.closed, basis(saw), barL(saw), BAR_W)) stopCrosscut();
   const feed = engineeringControl ? (mode === 'cut' ? engineeringControl.advance(dt) : 0) : 1;
   if (mode === 'cut' && feed) {
     const cut = saw, { kerf, limb } = cut;
@@ -2509,7 +2542,7 @@ function update(dt) {
     if (!cut.fallenWoodCut && engineeringControl && step && (engineeringControl.bias || cut.pressureAngle)) {
       const current = cut.pressureAngle ?? 0;
       const side = engineeringControl.bias * orientation;
-      const delta = engineeringControl.pressureTurn(current, side, step, barL(), VOXEL);
+      const delta = engineeringControl.pressureTurn(current, side, step, barL(cut), VOXEL);
       if (delta) {
         const q = cut.q.clone().multiply(new THREE.Quaternion().setFromAxisAngle(TURN, delta));
         const room = bodyRoom({ ...cut, q }, step, woodOf(cut));
@@ -2575,7 +2608,7 @@ function update(dt) {
     const plane = place(shown, r);
     aimPlane.position.copy(plane.position);
     aimPlane.quaternion.copy(plane.quaternion);
-    aimPlane.scale.set(barL(), (shown.under ? -2 : 2) * r, 1);
+    aimPlane.scale.set(barL(shown), (shown.under ? -2 : 2) * r, 1);
   }
 
   if (saw?.limb) saw.warningTime = saw.narrow || saw.branchStopped ? (saw.warningTime ?? 0) + dt : 0;
@@ -2730,7 +2763,7 @@ function steer(axis, angle) {
   if (saw.fallenWoodCut || saw.pinched || ((mode === 'cut' || saw.kerf) && axis !== TURN)) return 0;
   // Шагами, чтобы конец шины за шаг сдвигался не больше чем на полкубика: так цепь не оставит
   // недопиленных клиньев, а шина не проскочит сквозь стенку щели.
-  const steps = saw.depth > 0 ? Math.ceil((Math.abs(angle) * barL()) / VOXEL) : 1;
+  const steps = saw.depth > 0 ? Math.ceil((Math.abs(angle) * barL(saw)) / VOXEL) : 1;
   for (let i = 0; i < steps; i++) {
     const q = saw.q.clone().multiply(new THREE.Quaternion().setFromAxisAngle(axis, angle / steps));
     saw.stuck = (!saw.kerf && (!aimable(q) || !fitsKerf(q))) || (saw.depth > 0 && bodyRoom({ ...saw, q }, 0, woodOf(saw)) < 0);
@@ -2751,7 +2784,7 @@ function rest(cut) {
   const { along, side } = basis(cut);
   const from = cut.edge.clone().addScaledVector(along, -REACH);
   const wood = woodOf(cut);
-  const hit = wood.band(from, along, side, 2 * REACH, barL() / 2);
+  const hit = wood.band(from, along, side, 2 * REACH, barL(cut) / 2);
   if (hit) cut.origin.copy(cut.edge.copy(from.addScaledVector(along, Math.min(hit.enter, bodyRoom({ ...cut, edge: from }, hit.enter, wood)))));
 }
 
@@ -2774,7 +2807,7 @@ function fitsKerf(q) {
   const inKerf = (x) => !v.solid(x) || !v.solid(probe.copy(x).addScaledVector(n, PLAY))
     || !v.solid(probe.copy(x).addScaledVector(n, -PLAY));
   for (let s = -VOXEL; s >= -BAR_W; s -= VOXEL / 2) {
-    for (let w = -barL() / 2; w <= barL() / 2; w += VOXEL / 2) {
+    for (let w = -barL(saw) / 2; w <= barL(saw) / 2; w += VOXEL / 2) {
       if (!inKerf(at(now, s, w, p))) continue;
       const off = at(next, s, w, moved).sub(p).dot(n);
       if (!inKerf(p.addScaledVector(n, off))) return false;
@@ -2885,7 +2918,7 @@ addEventListener('keydown', (e) => {
   if (e.code === 'KeyV' && kit[held].bar) {
     const item = kit[held];
     item.pack = PACKS[(PACKS.indexOf(item.pack) + 1) % PACKS.length];
-    dressSaw(sawModel, item.pack, item.bar);
+    dressSaw(sawModel, item.pack, saw?.barLength ?? item.bar);
     keep(held ? 'pack-short' : 'pack-long', item.pack);
   }
   if (e.code === 'KeyU' && !e.repeat) changeCutSide();
@@ -3350,9 +3383,11 @@ export async function attachGame({ scene: yard, camera: eyes, ground: floor, gro
       if (!body) q.multiply(new THREE.Quaternion().setFromAxisAngle(TURN, THREE.MathUtils.degToRad(tilt)));
       fresh = { tree, limb, kerf, origin: contact.clone(), edge: contact.clone(), q, depth: 0, under: false,
         fallenBranchCut, fallenWoodCut: Boolean(body) };
+      lockBarLength(fresh);
     } else fresh = trunkCut(tree,stemIndex,y,azimuth,tilt);
     // Угловой пропил, начатый на стоящей ветви, остаётся в древесине; шина входит в него штатно с новой стороны.
     saw = target.resume && (!fresh.fallenWoodCut || target.resume.fallenWoodCut) ? target.resume : fresh;
+    lockBarLength(saw);
     if (target.kind === 'branch') saw.fallenBranchCut = fresh.fallenBranchCut;
     engineeringCutComplete = false;
     round = tree;
@@ -3405,9 +3440,9 @@ export async function attachGame({ scene: yard, camera: eyes, ground: floor, gro
     engineeringBarEnd(side) {
       const axis = new THREE.Vector3(1,0,0).applyQuaternion(sawModel.quaternion);
       const right = new THREE.Vector3(Math.cos(player.yaw),0,-Math.sin(player.yaw));
-      return sawModel.position.clone().addScaledVector(axis,side*Math.sign(axis.dot(right))*barL()*.46);
+      return sawModel.position.clone().addScaledVector(axis,side*Math.sign(axis.dot(right))*barL(saw)*.46);
     },
-    engineeringBar: () => ({ length: barL(), width: BAR_W }),
+    engineeringBar: () => ({ length: barL(saw), width: BAR_W }),
     get engineeringStick() { return stick; },
     // Для сценариев на стенде (files/scenario.mjs): нажать и отпустить курок, посмотреть внутреннее состояние.
     press: pressSaw, release: releaseSaw, probe: () => ({ round, saw, mode, player, trees, held, grasp, woodyard }) };

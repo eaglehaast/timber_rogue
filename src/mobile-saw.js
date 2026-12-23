@@ -84,7 +84,7 @@ export function mobileSaw(stand, {begin, release, withdraw, changeTilt}) {
           <div class="ms-mouse"><i></i>Зажми у реза<i></i>Отойти</div>
         </div>
         <div class="ms-track" data-tilt="0">
-          <div class="ms-bar" aria-hidden="true"><div class="ms-roll"><i></i><i></i><i></i><canvas class="ms-chain" width="804" height="136"></canvas></div></div>
+          <div class="ms-bar" aria-hidden="true"><div class="ms-roll"><canvas class="ms-plate" width="804" height="136"></canvas><canvas class="ms-chain" width="804" height="136"></canvas></div></div>
           <label for="ms-bias">Нажим</label>
           <div class="ms-stops"><span>Левый</span><span>Вся шина</span><span>Правый</span></div>
           <input type="range" id="ms-bias" min="-1" max="1" step="1" value="0">
@@ -181,7 +181,7 @@ export function mobileSaw(stand, {begin, release, withdraw, changeTilt}) {
   for(const event of ['pointerup','pointercancel','lostpointercapture'])
     trigger.addEventListener(event,e=>{if(pointer===e.pointerId)release();});
   return {
-    control, plan:map.querySelector('canvas'),
+    control, plan:map.querySelector('canvas'), setLength:display.setLength,
     forkLegend(forecast){
       const label=forecast.tips?'Общее основание':forecast.other?'Раздельные стволы':'';
       if(legend.textContent!==label)legend.textContent=label;

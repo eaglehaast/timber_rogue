@@ -521,6 +521,7 @@ export function engineeringBench({game,camera,canvas,scene,reset,obstacles,resum
     if(mobile) {
       mobile.fallenWoodCut(fallenWoodCut);
       if(cutting)mobile.tilt(tilt,fallenWoodCut || Boolean(saw?.depth || owner!==null || drag));
+      if(saw)mobile.setLength(game.engineeringBar().length);
     }
     grid.group.visible=working&&!cutting;
     syncCleanup();

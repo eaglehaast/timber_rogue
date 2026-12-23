@@ -4,8 +4,8 @@ import { pillow } from './pillow.js';
 // Аккумуляторная пила. Оси: x — вдоль шины (мотор на +x), y — куда шина идёт в древесину,
 // z — перпендикуляр к полотну (при горизонтальном резе — вверх). Начало координат — середина шины.
 // Рукояти лежат в плоскости шины, на −y: при горизонтальном резе пила лежит на боку, как в жизни.
-// Длина шины — столько она перекрывает поперёк пропила: у короткой пилы настоящая, 30 см (12", 45 звеньев
-// цепи), у длинной — 70 см. Корпус от длины не зависит, полотно и цепь строятся под неё.
+// Длина шины — столько она перекрывает поперёк пропила. Комплекты длиной 30 и 70 см остаются
+// длинами по умолчанию в инвентаре; рабочее полотно и цепь строятся под длину текущей точки.
 export const BARS = [0.3, 0.7];
 export const BAR_W = 0.05; // ширина шины: столько её позади режущей кромки сидит в щели
 const RIM_STEP = 0.01; // м: шаг точек обвода корпуса
@@ -125,19 +125,27 @@ async function loadPack(name) {
   const movingMaterial = new THREE.MeshStandardMaterial({ map: movingMap, ...onPlate, ...flat });
   const blurMap = blurred(chainMap.image);
   const blurMaterial = new THREE.MeshStandardMaterial({ map: blurMap, ...onPlate, side: THREE.DoubleSide, transparent: true });
-  return {
-    body: new THREE.Mesh(body.geometry, [frontMap, backMap].map((map) => new THREE.MeshStandardMaterial({ map, roughness: 0.6 }))),
-    handle: new THREE.Mesh(handle.geometry, new THREE.MeshStandardMaterial({ map: load('handle'), roughness: 0.6 })),
-    chainTile: CHAIN.tile,
-    bars: Object.fromEntries(BARS.map((bar) => {
+  const bars = new Map();
+  const barMeshes = (length) => {
+    const bar = Math.round(length * 100) / 100;
+    if (!Number.isFinite(bar) || bar <= 0) throw new Error(`barMeshes: неверная длина шины ${length}`);
+    if (!bars.has(bar)) {
       const chain = chainGeometry(bar);
-      return [bar, {
+      bars.set(bar, {
         plate: new THREE.Mesh(plateGeometry(bar), plateMaterial),
         chain: new THREE.Mesh(chain, chainMaterial),
         moving: new THREE.Mesh(chain, movingMaterial),
         blur: new THREE.Mesh(chain, blurMaterial),
-      }];
-    })),
+      });
+    }
+    return bars.get(bar);
+  };
+  BARS.forEach(barMeshes);
+  return {
+    body: new THREE.Mesh(body.geometry, [frontMap, backMap].map((map) => new THREE.MeshStandardMaterial({ map, roughness: 0.6 }))),
+    handle: new THREE.Mesh(handle.geometry, new THREE.MeshStandardMaterial({ map: load('handle'), roughness: 0.6 })),
+    chainTile: CHAIN.tile,
+    barMeshes,
     // Рукояти: точка на оси, где лежит рука, ось от большого пальца к мизинцу и радиус (tools/saw.py).
     // На передней трубе большой палец — к лицевой стороне (+z), туда же идёт труба от задней ноги к передней.
     grips: BODY.grips.map(({ at, to, r, finger, handle: k }) => {
@@ -204,7 +212,7 @@ export function dressSaw(saw, name, bar) {
   light.position.copy(pack.lamp);
   light.name = 'lamp';
   body.add(pack.body.clone(), pack.handle.clone(), light);
-  const { plate, chain, moving, blur } = pack.bars[bar];
+  const { plate, chain, moving, blur } = pack.barMeshes(bar);
   const links = chain.clone(), motion = moving.clone(), streaks = blur.clone();
   links.name = 'chain';
   motion.name = 'moving-chain';

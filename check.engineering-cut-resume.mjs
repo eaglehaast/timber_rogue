@@ -91,15 +91,17 @@ for (const sign of [-1, 1]) for (let side = 0; side < 8; side++) {
   const button = get(sign < 0 ? 'eng-minus' : 'eng-plus');
   button.onclick(); button.onclick();
   game.press(); tick(8); game.release();
-  const saved = game.probe().saw, depth = saved.depth, rotation = saved.q.clone();
+  const saved = game.probe().saw, depth = saved.depth, rotation = saved.q.clone(), barLength = saved.barLength;
   const version = game.probe().round.voxels.version;
-  assert.ok(depth > 0);
+  assert.ok(depth > 0 && barLength > 0);
   const check = () => {
     assert.equal(get('engineering-stand').dataset.phase, 'work');
     assert.equal(game.probe().mode, 'aim');
     assert.strictEqual(game.probe().saw, saved);
     assert.equal(restoredTilt, sign * 45, `точный угол, сторона ${side}`);
     assert.equal(saved.depth, depth);
+    assert.equal(saved.barLength, barLength, 'длина шины сохраняется при обходе и возобновлении');
+    assert.equal(game.engineeringBar().length, barLength, 'измеритель показывает длину текущего пропила');
     assert.deepEqual(saved.q, rotation);
     assert.equal(game.probe().round.voxels.version, version);
     assert.notEqual(get('eng-message').textContent, 'Участок отделился.');
@@ -117,12 +119,13 @@ for (const sign of [-1, 1]) for (let side = 0; side < 8; side++) {
 // Возвращаемая доля должна сохранять реальное ограничение стенками глубокой щели.
 await reset(); bench.start(); get('eng-approach').onclick(); tick(50);
 game.press(); tick(50); game.release();
-const saved = game.probe().saw, before = saved.q.clone();
+const saved = game.probe().saw, before = saved.q.clone(), barLength = saved.barLength;
 const moved = game.tiltEngineeringCut(45);
 const change = before.invert().multiply(saved.q);
 const measured = THREE.MathUtils.radToDeg(2 * Math.atan2(change.x, change.w));
 assert.ok(moved >= 0 && moved < 45, 'стенки ограничивают поворот');
 assert.ok(Math.abs(moved - measured) < 1e-10, 'сообщённый угол совпадает с поворотом шины');
+assert.equal(saved.barLength, barLength, 'наклон вокруг дерева не пересчитывает длину шины');
 game.press();
 assert.equal(game.tiltEngineeringCut(15), 0, 'во время реза наклон не меняется');
 game.release();
