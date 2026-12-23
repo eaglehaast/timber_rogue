@@ -485,7 +485,7 @@ export async function startWoodStand() {
     if (aimed) {
       crosshair.style.background = aimed.wood.tooHeavy ? '#ff6b6b' : '#ffd15c';
       el('hint').textContent = aimed.wood.tooHeavy
-        ? `${aimed.wood.title} — Бревно тяжёлое, распили на части!`
+        ? `${aimed.wood.title} — ${aimed.wood.verdict}`
         : `${aimed.wood.title} · ${aimed.wood.canDrag ? 'Тащить' : aimed.wood.canRoll ? 'Катить' : 'Взять'}`;
       el('log').textContent = activeNotice || aimed.wood.verdict;
     } else {

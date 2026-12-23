@@ -8,7 +8,8 @@ globalThis.document = { createElementNS: () => ({ addEventListener() {}, removeE
 globalThis.matchMedia = () => ({ matches: true });
 globalThis.fetch = async file => ({ ok: true, json: async () => JSON.parse(await readFile(file)) });
 
-const { fitsWoodpile, voxelWoodpile, classifyLimbBody } = await import('./src/wood-handling.js');
+const { MAX_DRAG_MASS_KG, fitsWoodpile, voxelWoodpile, classifyLimbBody } = await import('./src/wood-handling.js');
+const { woodAction } = await import('./src/yard-targets.js');
 const { woodLengths } = await import('./src/engineering-length.js');
 const { planAutoLogLengths, planAutoLogLayerRanges } = await import('./src/auto-harvest.js');
 const { createWoodyard } = await import('./src/campfire.js');
@@ -22,10 +23,10 @@ for (const [cm, fits] of cases) {
   assert.equal(voxelWoodpile({ x: 0.2, y: length, z: 0.2 }).fitsPile, fits, `${cm}: комель`);
 
   const part = { axis, from: 0, to: length };
-  const limb = { parts: [part], root: () => 0, weight: { mass: 10 } };
+  const limb = { parts: [part], root: () => 0, weight: { mass: 10 }, shape: [{ axis, from: 0, to: length, r: 0.1 }] };
   const body = classifyLimbBody({ limb });
   assert.equal(body.wood.fitsPile, fits, `${cm}: классификация ствола`);
-  assert.equal(body.wood.tooHeavy, cm > 150, `${cm}: ручная переноска`);
+  assert.equal(body.wood.tooHeavy, false, `${cm}: короткое полено массой 10 кг доступно рукам`);
   const indicatorPart = { ...part, to: length + 0.5 };
   const indicatorLimb = { ...limb, parts: [indicatorPart] };
   const station = { kind: 'branch', axis, part: indicatorPart, limb: indicatorLimb, body: { limb: indicatorLimb } };
@@ -40,13 +41,15 @@ for (const [cm, fits] of cases) {
   };
   classifyLimbBody(voxelBody);
   assert.equal(voxelBody.wood.fitsPile, fits, `${cm}: классификация комля`);
-  assert.equal(voxelBody.wood.tooHeavy, cm > 150, `${cm}: переноска комля`);
+  assert.equal(voxelBody.wood.tooHeavy, false, `${cm}: короткий комель массой 10 кг доступен рукам`);
 
   for (const mass of [30, 30.1]) {
     const heavyLimb = classifyLimbBody({ limb: { ...limb, weight: { mass } } });
     const heavyVoxel = classifyLimbBody({ ...voxelBody, invMass: 1 / mass });
-    assert.equal(heavyLimb.wood.canRoll, cm <= 150 && mass > 30, `${cm}: перекатывание ствола`);
-    assert.equal(heavyVoxel.wood.canRoll, cm <= 150 && mass > 30, `${cm}: перекатывание комля`);
+    assert.equal(heavyLimb.wood.canRoll, cm >= 100 && cm <= 150 && mass > 30, `${cm}: перекатывание ствола с допустимым пропилом`);
+    assert.equal(heavyVoxel.wood.canRoll, false, `${cm}: без геометрии пропила доступно ручное перемещение`);
+    assert.equal(heavyLimb.wood.tooHeavy, false, `${cm}: масса ${mass} кг ниже лимита ${MAX_DRAG_MASS_KG} кг`);
+    assert.equal(heavyVoxel.wood.tooHeavy, false, `${cm}: масса ${mass} кг ниже лимита ${MAX_DRAG_MASS_KG} кг`);
   }
 
   const lengths = planAutoLogLengths(length);
@@ -67,9 +70,47 @@ assert.deepEqual(planAutoLogLayerRanges(0, 160, 0.01), [[0, 80], [80, 160]]);
 
 const branchAxis = makeAxis([new THREE.Vector3(0, 0, 0), new THREE.Vector3(0, 2, 0)], () => 0.1, { level: 1 });
 for (const [cm, drag] of [[120, false], [151, true]]) {
-  const limb = { parts: [{ axis: branchAxis, from: 0, to: cm / 100 }], weight: { mass: 10 } };
+  const limb = { parts: [{ axis: branchAxis, from: 0, to: cm / 100 }], root: () => 0, weight: { mass: 10 } };
   assert.equal(classifyLimbBody({ limb }).wood.canDrag, drag, `${cm}: переноска древесины ветви`);
 }
+
+function branchBody(length, radius, mass, stem = false) {
+  const axis = makeAxis([new THREE.Vector3(), new THREE.Vector3(0, length, 0)], () => radius, { level: stem ? 0 : 1 });
+  if (stem) axis.stem = 0;
+  const part = { axis, from: 0, to: length };
+  return { limb: {
+    parts: [part], root: () => 0, weight: { mass }, kerfs: [],
+    shape: [{ axis, from: 0, to: length, r: radius }],
+  } };
+}
+
+const thinThreeMeterBranch = classifyLimbBody(branchBody(3, 0.02, 1500)).wood;
+assert.equal(thinThreeMeterBranch.canSaw, false, 'тонкая трёхметровая ветка не имеет геометрически допустимого пропила');
+assert.equal(thinThreeMeterBranch.canDrag, true, 'тонкая трёхметровая ветка перетаскивается независимо от массы');
+assert.equal(thinThreeMeterBranch.tooHeavy, false);
+assert.equal(woodAction(thinThreeMeterBranch), 'Тащить');
+
+const shortThickChunk = classifyLimbBody(branchBody(0.2, 0.1, 1500)).wood;
+assert.equal(shortThickChunk.canSaw, false, 'короткий чурбак не получает точки пропила');
+assert.equal(shortThickChunk.canDrag, true, 'короткий чурбак перетаскивается независимо от массы');
+assert.equal(woodAction(shortThickChunk), 'Тащить');
+
+const cuttableLogAtLimit = classifyLimbBody(branchBody(2, 0.1, MAX_DRAG_MASS_KG, true)).wood;
+assert.equal(cuttableLogAtLimit.canSaw, true);
+assert.equal(cuttableLogAtLimit.tooHeavy, false, 'ровно 1200 кг остаются доступны рукам');
+const cuttableLogAboveLimit = classifyLimbBody(branchBody(2, 0.1, MAX_DRAG_MASS_KG + 0.1, true)).wood;
+assert.equal(cuttableLogAboveLimit.canSaw, true);
+assert.equal(cuttableLogAboveLimit.tooHeavy, true, 'свыше 1200 кг разделываемый фрагмент требует разделки');
+assert.equal(woodAction(cuttableLogAboveLimit), 'Слишком тяжело');
+const cuttableLogJustAboveLimit = classifyLimbBody(branchBody(2, 0.1, MAX_DRAG_MASS_KG + 0.01, true)).wood;
+assert.equal(cuttableLogJustAboveLimit.tooHeavy, true, 'порог определяется точной массой, а не округлением');
+
+const largeTreeLimb = branchBody(4, 0.1, 1500, true).limb;
+const largeFallenTree = classifyLimbBody({
+  limbs: [largeTreeLimb], logs: [{}], invMass: 1 / 1500,
+}).wood;
+assert.equal(largeFallenTree.canSaw, true);
+assert.equal(largeFallenTree.tooHeavy, true, 'крупное поваленное дерево может требовать разделки');
 
 const yard = createWoodyard({ scene: new THREE.Scene(), withFence: false });
 const object = new THREE.Mesh(new THREE.BoxGeometry(0.2, 1.5, 0.2));

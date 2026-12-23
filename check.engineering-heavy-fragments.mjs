@@ -74,7 +74,7 @@ const { Body } = await import('./src/bodies.js');
 const { DENSITY } = await import('./src/maple.js');
 const { VOXEL } = await import('./src/trunk.js');
 
-async function setup(treePlots) {
+async function setup(treePlots, observe = () => {}) {
   const scene = new THREE.Scene(), camera = new THREE.PerspectiveCamera();
   const study = {
     engineering: true, artisticCrown: () => true, fallLeavesTexture: new THREE.Texture(),
@@ -88,7 +88,7 @@ async function setup(treePlots) {
   const bench = engineeringBench({ game, camera, scene, canvas: get('scene'), reset() {}, obstacles: [] });
   bench.start();
   let now = 0;
-  const tick = () => game.tick(now += 40, .04);
+  const tick = () => { game.tick(now += 40, .04); observe(game.probe().trees); };
   game.setEngineeringPose(new THREE.Vector3(-1, 0, 0), 0, 0);
   tick();
   const tree = game.probe().round;
@@ -97,6 +97,24 @@ async function setup(treePlots) {
   assert.ok(tree.done, 'дерево действительно упало');
   tree.root.updateWorldMatrix(true, true);
   return { game, camera, bench, tree, tick };
+}
+
+if (process.argv[2] === '--capsules') {
+  for (const radius of [.10, .12, .20, .30]) for (let seed = 0; seed < 3; seed++) {
+    const bodies = new Set();
+    const { tick } = await setup([{ x: 0, z: 0, r: radius, seed }], trees => {
+      for (const tree of trees) for (const body of tree.world.bodies) {
+        if (!(1 / body.invMass > 0) || bodies.has(body)) continue;
+        bodies.add(body);
+        assert.ok(body.capsules.length, `клён ${radius}/${seed}: тело древесины без формы столкновений`);
+        const wood = classifyLimbBody(body).wood;
+        assert.ok(wood.canSaw || wood.canDrag, `клён ${radius}/${seed}: древесину нельзя пилить и перетаскивать`);
+      }
+    });
+    for (let i = 0; i < 100; i++) tick();
+    assert.ok(bodies.size, `клён ${radius}/${seed}: нет физических тел древесины`);
+    console.log(`Клён ${radius}/${seed}: проверено тел древесины ${bodies.size}`);
+  }
 }
 
 const wide = { min: -100, max: 100 };
@@ -300,17 +318,20 @@ if (process.argv[2] === '--voxel') {
   body.park();
   tree.root.updateWorldMatrix(true, true);
   const wood = classifyLimbBody(body).wood;
-  assert.ok(wood.tooHeavy && wood.cm === 50 && wood.mass > 70);
+  assert.ok(!wood.tooHeavy && wood.canDrag && wood.canSaw && wood.cm === 50 && wood.mass > 70);
+  assert.match(wood.verdict, /можно тащить/i, 'карточка согласована с возможностью перемещения');
   const target = chooseSaw(game, camera, tree, body);
-  assert.ok(target.node.row > 0 && target.node.row < part.ny - 1, 'точка внутри древесины');
   game.selectEngineeringHands();
   const yard = yardTargets((owner, object) => spatialNodes(owner, game.engineeringAccessRange(), object),
     [], game.reachableWood);
   const hand = yard.scan(game.probe(), camera, 1280, 800).find(item => item.body === body);
-  assert.equal(hand?.type, 'heavy', 'комель доступен рукам, но слишком тяжёл');
+  assert.equal(hand?.type, 'hand', 'доступность рук не зависит от старого ограничения по длине');
   game.handleEngineeringWood(hand);
-  assert.equal(game.probe().grasp, null, 'игра отказывает в перемещении тяжёлого комля');
+  assert.strictEqual(game.probe().grasp?.body, body, 'комель действительно захвачен руками');
+  game.handleEngineeringWood(null);
+  assert.equal(game.probe().grasp, null, 'игрок отпускает комель');
   game.selectEngineeringSaw();
+  assert.ok(target.node.row > 0 && target.node.row < part.ny - 1, 'точка внутри древесины');
   const previous = new Set(tree.world.bodies), row = target.node.row;
   const initial = part.sums[row * 16];
   game.setEngineeringCut({ ...target.node.point, tilt: 0 }, tree);
