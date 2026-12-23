@@ -1,3 +1,4 @@
+import { surfaces } from './yard-marks.js';
 import * as THREE from 'three';
 import { closest } from './bodies.js';
 import { classifyLimbBody, PICK_RANGE } from './wood-handling.js';
@@ -55,6 +56,46 @@ function visible(eye, at, buildings, trees, owner) {
   return true;
 }
 
+// У самого ствола место реза часто ниже экрана. Для выноски ищем кору
+// у ближайшей к направлению взгляда части оси. Сам рез и хват не переносим.
+const pick = new THREE.Raycaster(), aim = new THREE.Vector2();
+const frustum = new THREE.Frustum(), projection = new THREE.Matrix4();
+function barkAnchor(tree, body, node, camera, direction) {
+  if (!body && !tree.voxels) return null;
+  const eye = camera.position;
+  end.copy(eye).addScaledVector(direction, camera.far);
+  let best = Infinity;
+  function axis(a,b,r) {
+    for (const plane of frustum.planes) {
+      if (plane.distanceToPoint(a) < -r && plane.distanceToPoint(b) < -r) return;
+    }
+    closest(eye,end,a,b,along,wood);
+    const p = screen.copy(wood).project(camera);
+    if (p.z < -1 || p.z > 1) return;
+    const d = p.x*p.x + p.y*p.y;
+    if (d < best) {
+      best = d;
+      aim.set(p.x,p.y).clampScalar(-.96,.96);
+    }
+  }
+  if (body) {
+    for (const c of body.capsules) axis(from.addVectors(tree.base,c.A),middle.addVectors(tree.base,c.B),c.r);
+  } else {
+    const index = node.point.stemIndex;
+    const stem = tree.shape.stems[index];
+    const height = tree.stumps[index] ?? 3;
+    const a = stem.center(0), b = stem.center(height);
+    axis(from.set(a.x,0,a.z).add(tree.base), middle.set(b.x,height,b.z).add(tree.base), tree.shape.radius);
+  }
+  if (!Number.isFinite(best)) return null;
+  pick.setFromCamera(aim,camera);
+  const hits = [];
+  surfaces({tree,body},mesh => mesh.raycast(pick,hits));
+  let anchor;
+  for (const h of hits) if (h.point.y < 3 && (!anchor || h.distance < anchor.distance)) anchor=h;
+  return anchor?.point;
+}
+
 const names = {tree:'Ствол', log:'Бревно', branch:'Ветка', twig:'Ветка', chunk:'Отпил'};
 export function yardTargets(nodes, buildings, reachableWood) {
   // Разметка неподвижной древесины действует до следующего пропила, переноса или смены двора.
@@ -73,9 +114,19 @@ export function yardTargets(nodes, buildings, reachableWood) {
   function scan({ trees, held, grasp }, camera, w, h) {
     if (grasp) return [];
     const eye = camera.position, direction = camera.getWorldDirection(new THREE.Vector3());
+    frustum.setFromProjectionMatrix(projection.multiplyMatrices(camera.projectionMatrix,camera.matrixWorldInverse));
     const found = [];
     function consider(tree, body, at, node, points) {
       screen.copy(at).project(camera);
+      if (Math.max(Math.abs(screen.x), Math.abs(screen.y), Math.abs(screen.z)) >= 1) {
+        const anchor = barkAnchor(tree,body,node,camera,direction);
+        if (!anchor || !visible(eye,anchor,buildings,trees,body ? null : tree)) return;
+        screen.copy(anchor).project(camera);
+        if (points) {
+          node = points.reduce((a,b)=>a.point.world.distanceToSquared(anchor)<b.point.world.distanceToSquared(anchor)?a:b);
+          at = node.point.world;
+        }
+      }
       if (Math.max(Math.abs(screen.x), Math.abs(screen.y), Math.abs(screen.z)) >= 1) return;
       const x = (screen.x + 1) * w / 2, y = (1 - screen.y) * h / 2;
       const distance = at.distanceTo(eye);
@@ -108,6 +159,7 @@ export function yardTargets(nodes, buildings, reachableWood) {
             const d = Math.hypot(p.x * w, p.y * h);
             if (d < score && visible(eye, n.point.world, buildings, trees, null)) { best = n; score = d; }
           }
+          best ??= points[0];
           if (best) consider(tree, body, best.point.world, best, points);
         } else cache.delete(body);
       }
