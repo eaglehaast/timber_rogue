@@ -2,7 +2,6 @@ import assert from 'node:assert/strict';
 import { readFile } from 'node:fs/promises';
 import * as THREE from 'three';
 import { Body } from './src/bodies.js';
-import { setPlayerWood } from './src/player-wood.js';
 import { harvestFallenTreeBodies } from './src/fallen-wood-cleanup.js';
 
 class Element extends EventTarget {
@@ -80,30 +79,33 @@ const game = await attachGame({
 });
 await game.regrow(() => 29 / 2 ** 32);
 const tree = game.probe().trees[0];
-const c = { a: new THREE.Vector3(-1, .1, 0), b: new THREE.Vector3(1, .1, 0), r: .1 };
-const body = new Body(new THREE.Group(), {
-  mass: 1, inertia: new THREE.Matrix3().identity(), position: new THREE.Vector3(8, 0, 0),
-  quaternion: new THREE.Quaternion(), capsules: [c],
+const base = tree.shape.stems[0].center(0);
+assert.equal(game.canStand(base.x, base.z), false, 'стоящий ствол остаётся препятствием');
+const pile = Array.from({length: 10}, (_, i) => {
+  const body = new Body(new THREE.Group(), {
+    mass: 500, inertia: new THREE.Matrix3().identity(), position: new THREE.Vector3(8, .2 + .36*i, 0),
+    quaternion: new THREE.Quaternion(),
+    capsules: [{ a: new THREE.Vector3(-1,0,0), b: new THREE.Vector3(1,0,0), r: .2 }],
+  });
+  tree.world.add(body);
+  return body;
 });
-setPlayerWood(body, [c]);
-tree.world.add(body);
-const walk = () => {
-  game.enter({ x: 8, z: -1 }, 0, false, false);
-  game.touchWalk(0, -2);
-  return game.probe().player.pos.z;
-};
-const stopped = walk();
-if (engineering) assert.ok(stopped < -.4, `игрок упирается в тело, z=${stopped}`);
-else assert.ok(stopped > .9, `другая сцена сохраняет прежний ход, z=${stopped}`);
-tree.world.remove(body);
-assert.ok(walk() > .9, 'после удаления игрок проходит');
+game.enter({ x: 8, z: -1 }, 0, false, false);
+const { player } = game.probe(), eye = player.eye;
+for (let i=1; i<=20; i++) {
+  game.touchWalk(0, -.1);
+  assert.ok(Math.abs(player.pos.z - (i*.1 - 1)) < 1e-6, 'игрок свободно проходит через кучу');
+  assert.equal(player.pos.y, 0);
+  assert.equal(player.eye, eye);
+}
+for (const body of pile) tree.world.remove(body);
 if (engineering) {
   study.fell(new THREE.Vector3(1, 0, 0));
   for (let i = 0; i < 180 && !tree.done; i++) game.tick(i * 40, .04);
   assert.ok(tree.done, 'дерево завершило падение');
   const fallen = tree.world.bodies.find(item => item.limbs?.length);
-  assert.ok(fallen?.playerWood.length, 'реальная упавшая крона создала препятствия');
-  const candidates = fallen.playerWood.map(cap => {
+  assert.ok(fallen?.capsules.length, 'физическая форма упавшей кроны сохранена');
+  const candidates = fallen.capsules.map(cap => {
     const point = cap.a.clone().add(cap.b).multiplyScalar(.5)
       .applyQuaternion(fallen.quaternion).add(fallen.position).add(tree.root.position);
     return { point, cap };
@@ -113,8 +115,11 @@ if (engineering) {
   assert.ok(sample, 'найден доступный участок упавшей древесины');
   const { point } = sample;
   game.setEngineeringPose({ x: point.x, z: point.z + 1 }, 0, 0);
-  assert.equal(game.canStand(point.x, point.z), false, 'реальная упавшая древесина препятствует');
+  assert.ok(game.canStand(point.x, point.z), 'через поваленный клён можно пройти');
+  game.touchWalk(0, 2);
+  assert.ok(Math.abs(player.pos.z - point.z + 1) < 1e-6);
+  assert.equal(game.canStand(base.x, base.z), false, 'пень остаётся препятствием');
   harvestFallenTreeBodies(tree, () => {}, () => {});
-  assert.equal(game.canStand(point.x, point.z), true, 'уборка реального упавшего дерева убирает препятствия');
+  assert.equal(game.canStand(point.x, point.z), true, 'после уборки проход остаётся свободным');
 }
 console.log(`Ход игрока: ${engineering ? 'инженерная' : 'другая'} сцена проверена с подставленным телом`);
