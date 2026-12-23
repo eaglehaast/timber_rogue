@@ -1,6 +1,6 @@
 import { recall, keep } from './preferences.js';
 import { makeCutGuide } from './cut-guide.js';
-import { trunkSurfacePoint } from './engineering-geometry.js';
+import { blocksStandingTrunk, trunkSurfacePoint } from './engineering-geometry.js';
 import { findResumableCut } from './cut-resume.js';
 import { showAction } from './hud-layout.js';
 import * as THREE from 'three';
@@ -67,7 +67,7 @@ function maplePlots(count) {
 // Сколько стоят клёны (мс) — для стенда и замеров: форма ствола, его нетронутая сетка, рост кроны;
 // carve — кубики стволов, которые начали пилить, carved — у скольких деревьев они сейчас есть.
 export const mapleCost = { shape: 0, plain: 0, grow: 0, trees: 0, carve: 0, carved: 0 };
-let plots = MAPLES, fallStand, fallLeaves, yardCrowns;
+let plots = MAPLES, fallStand, fallLeaves, yardCrowns, placeTreePlots;
 const TREE_H = 12;
 const BODY_RADIUS = 0.35;
 const REACH = 1.0;        // докуда достаёт пила от лица до коры
@@ -280,15 +280,21 @@ async function regrow(rnd = Math.random, progress, intro) {
     model?.(slot, 1);
     return resource;
   }));
+  let crownSamples;
   if (yardCrowns) {
     let ready = 0;
     intro?.foliage(0, plots.length);
-    await Promise.all(resources.map(async (resource, slot) => {
-      await yardCrowns.prepare(resource, mapleKey(plots[slot].r, seeds[slot]));
+    crownSamples = await Promise.all(resources.map(async (resource, slot) => {
+      const sample = await yardCrowns.prepare(resource, mapleKey(plots[slot].r, seeds[slot]));
       intro?.foliage(++ready, plots.length);
+      return sample;
     }));
   }
   if (request !== planting) return;
+  if (placeTreePlots) {
+    plots = placeTreePlots(woodyard, plots, resources, crownSamples);
+    placeTreePlots = null;
+  }
   fallObserver?.clear();
   fellingAttempt = null;
   if (yardCrowns) yardCrowns.update([],0,null,{far:new Map()});
@@ -337,10 +343,11 @@ async function regrow(rnd = Math.random, progress, intro) {
 // Вырастить заново дерево на месте slot делянки. treeSeed — зерно, из которого оно растёт
 // (по нему его можно вырастить заново из отчёта).
 function newRound(slot, treeSeed, resource, legacyLeaves) {
-  const { x, z } = plots[slot];
+  const { x, z, finishSeed } = plots[slot];
 
   const t0 = performance.now();
-  const { shape } = resource, bark = [dressBark(), dressWood()];
+  const finish = finishSeed === undefined ? undefined : generator(finishSeed);
+  const { shape } = resource, bark = [dressBark(finish), dressWood(finish)];
   const t1 = performance.now();
   const plain = new PlainTrunk(shape, ZONE_H, bark[0], resource.plain);
   const t2 = performance.now();
@@ -2387,18 +2394,7 @@ function canStand(x, z) {
   const floor = ground(x, z);
   if (engineeringEnabled && blocksPlayerWood(trees, player.pos, new THREE.Vector3(x, floor, z), player.eye, BODY_RADIUS)) return false;
   for (const { base, shape, stumps } of trees) {
-    const { mid, reach, stems } = shape;
-    const dx = x - base.x, dz = z - base.z;
-    if (Math.abs(dx - mid.x) > reach.x + BODY_RADIUS || Math.abs(dz - mid.z) > reach.z + BODY_RADIUS) continue;
-    const feet = floor - base.y;
-    for (const [i, stem] of stems.entries()) {
-      const high = Math.min(feet + player.eye, ZONE_H, stumps[i] ?? ZONE_H);
-      for (let y = Math.max(0, feet); y <= high; y += 0.1) {
-        const center = stem.center(y);
-        const sx = dx - center.x, sz = dz - center.z;
-        if (Math.hypot(sx, sz) < stem.outline(Math.atan2(sz, sx), y) + BODY_RADIUS) return false;
-      }
-    }
+    if (blocksStandingTrunk(shape, x - base.x, z - base.z, floor - base.y, player.eye, BODY_RADIUS, ZONE_H, stumps)) return false;
   }
   return true;
 }
@@ -3197,11 +3193,12 @@ function tick(now, dt) {
 }
 
 // Стенд владеет сценой, камерой и кадром. Игра добавляет в его двор клёны, пилу, хоздвор (поленницу и костёр) и управление.
-export async function attachGame({ scene: yard, camera: eyes, ground: floor, groundNormal: normal, walkable: free, createWoodyard, treePlots = MAPLES, study, crowns, cameraObstacles, woodyardOptions }) {
+export async function attachGame({ scene: yard, camera: eyes, ground: floor, groundNormal: normal, walkable: free, createWoodyard, treePlots = MAPLES, placeTrees, study, crowns, cameraObstacles, woodyardOptions }) {
   if (study?.fallLeavesTexture === undefined) await loadLeafAtlas();
   engineeringEnabled = Boolean(study?.engineering);
   yardCrowns = crowns;
   plots = treePlots;
+  placeTreePlots = placeTrees;
   fallStand = study;
   scene = yard;
   winch = createWinch(scene);

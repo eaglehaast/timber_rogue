@@ -10,23 +10,23 @@ export function yardBuildingKind(seed) {
   return kinds[Math.floor(generator(seed)() * kinds.length)];
 }
 
-export async function buildMainYardBuildings(seed) {
-  const toilet = buildOuthouse({ ...TOILET, seed });
+export async function buildMainYardBuildings(seed, { toilet: toiletSite = TOILET, utility = UTILITY } = {}) {
+  const toilet = buildOuthouse({ ...toiletSite, seed });
   let building, garage;
   const kind = yardBuildingKind(seed);
   if (kind === 'shed') {
     const { buildShed, planShed } = await import('./shed.js');
-    building = buildShed(planShed(40, UTILITY), seed);
+    building = buildShed(planShed(40, utility), seed);
   } else if (kind === 'banya') {
     const { buildYardBanya } = await import('./banya.js');
-    building = buildYardBanya({ seed, x: UTILITY.x, z: -9.2, angle: Math.PI });
+    building = buildYardBanya({ seed, x: utility.x, z: utility.z - .7, angle: Math.PI });
   } else if (kind === 'greenhouse') {
     const { buildGreenhouse } = await import('./greenhouse.js');
     building = buildGreenhouse(seed);
-    building.position.set(UTILITY.x, 0, UTILITY.z);
+    building.position.set(utility.x, 0, utility.z);
   } else if (kind === 'garage') {
     const { buildGarage, GAME_GARAGE } = await import('./garage.js');
-    garage = buildGarage({ ...UTILITY, angle: 0 }, GAME_GARAGE.variant, { ground: () => 0 });
+    garage = buildGarage({ ...utility, angle: 0 }, GAME_GARAGE.variant, { ground: () => 0 });
     garage.setColor(GAME_GARAGE.color);
     building = garage.group;
   } else {

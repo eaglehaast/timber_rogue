@@ -4,10 +4,8 @@ import { mapleKey, mapleRadii, variantsPerRadius } from './maple-library.js';
 import { attachGame } from './main.js';
 import { makeLawn } from './surface.js';
 import { blow, stepWind, wind } from './wind.js';
-import { BODY_RADIUS, createWoodyard } from './campfire.js';
+import { createWoodyard } from './campfire.js';
 import { enterFirstPerson, updateStandView } from './stand-view.js';
-import { engineeringYardPlots } from './engineering-yard.js';
-import { blocksUtilityPlayer } from './utility-collision.js';
 const $ = id => document.getElementById(id);
 const floor = () => 0;
 
@@ -62,15 +60,11 @@ export async function startFallStand({ engineering = false, intro } = {}) {
   const supportFixture = new URLSearchParams(location.search).has('support');
   const yardScene = engineering && !compareCrowns && !supportFixture;
   const query = new URLSearchParams(location.search);
+  const generation = yardScene ? await import('./engineering-yard-generation.js') : null;
   let seed = engineering && !supportFixture ? 27 : Number(query.get('seed') ?? 27) >>> 0;
-  if (yardScene && query.has('seed')) {
-    const value = query.get('seed');
-    if (!/^\d+$/.test(value) || Number(value) > 0xffffffff) throw new RangeError(`Неверное зерно двора: ${value}`);
-    seed = Number(value);
-  }
+  if (yardScene) seed = generation.engineeringYardSeed(query);
   let houseBounds, dome;
-  let buildings, blocksBuildings;
-  let utilityPlayerObstacles = [];
+  let yard;
   let utilityFallObstacles = [];
   const utilityHits = [];
   const obstacles = [], staticBoxes = [];
@@ -102,10 +96,13 @@ export async function startFallStand({ engineering = false, intro } = {}) {
       intro?.pictures.batch(14, 19);
       await intro?.stage(14, 'Собираем сруб');
       const [{ planHouse, buildHouse }, { makeFence, YARD }] = await Promise.all([import('./house.js'), import('./fence.js')]);
-      const plan = planHouse(1, { doorWall: 'right' });
+      const plan = yardScene ? generation.engineeringHousePlan(seed) : planHouse(1, { doorWall: 'right' });
       const house = buildHouse(plan);
-      house.position.set(yardScene ? -13 : 5, 0, yardScene ? 0 : -11);
-      house.rotation.y = yardScene ? 0 : -0.35;
+      if (yardScene) generation.placeEngineeringHouse(seed, house);
+      else {
+        house.position.set(5, 0, -11);
+        house.rotation.y = -0.35;
+      }
       await intro?.stage(21, 'Ставим забор');
       scene.add(house, yardScene ? makeFence() : makeFence({ open: () => false }));
       obstacles.push({ kind: 'house', object: house, x: house.position.x, z: house.position.z, yaw: house.rotation.y, w: plan.w, d: plan.d });
@@ -114,34 +111,24 @@ export async function startFallStand({ engineering = false, intro } = {}) {
         camera.far = 200;
         intro?.pictures.batch(25, 38);
         await intro?.stage(25, 'Рисуем облака и холмы');
-        const [{ buildMainYardBuildings, blocksYardBuildings }, { buildVillage }, { yardClouds }, { buildYardUtilities }] = await Promise.all([
-          import('./main-yard-buildings.js'), import('./village.js'), import('./yard-clouds.js'), import('./yard-utilities.js'),
+        const [{ buildVillage }, { yardClouds }] = await Promise.all([
+          import('./village.js'), import('./yard-clouds.js'),
         ]);
-        const [structures, village, clouds] = await Promise.all([buildMainYardBuildings(seed), buildVillage(seed), yardClouds()]);
+        const [site, village, clouds] = await Promise.all([
+          generation.buildEngineeringYard(seed, plan, house), buildVillage(seed), yardClouds(),
+        ]);
         intro?.pictures.batch(0, 0);
         await intro?.stage(39, 'Обустраиваем двор');
-        buildings = structures;
-        blocksBuildings = blocksYardBuildings;
-        scene.add(...buildings.objects, village, clouds);
-        staticBoxes.push(...buildings.boxes);
-        houseBounds = new THREE.Box3().setFromObject(house);
-        staticBoxes.push({ root: house, box: houseBounds.clone() });
-        const x = YARD.w / 2, z = YARD.d / 2, h = 1.9, t = .16;
-        const box = (minX, minZ, maxX, maxZ) => new THREE.Box3(new THREE.Vector3(minX, 0, minZ), new THREE.Vector3(maxX, h, maxZ));
-        staticBoxes.push(...[
-          box(-x-t,-z-t,x+t,-z+t), box(-x-t,z-t,x+t,z+t),
-          box(-x-t,-z,-x+t,z), box(x-t,-z,x+t,z),
-        ].map(box => ({ box })));
-        const utilities = buildYardUtilities({ seed, housePlan: plan, house, garage: structures.garage });
-        scene.add(...utilities.groups);
-        staticBoxes.push(...utilities.fallObstacles);
+        yard = site;
+        const { buildings, utilities } = yard;
+        scene.add(...buildings.objects, ...utilities.groups, village, clouds);
+        staticBoxes.push(...yard.staticBoxes);
         utilityFallObstacles = utilities.fallObstacles;
         obstacles.push(...utilities.previewRoutes);
-        utilityPlayerObstacles = utilities.playerObstacles;
         for (const obstacle of utilities.fallObstacles) {
           obstacle.onHit = point => utilityHits.push({ utility: obstacle.utility, point });
         }
-        obstacles.push({ kind: 'fence', points: [[-x,-z],[x,-z],[x,z],[-x,z],[-x,-z]] });
+        obstacles.push({ kind: 'fence', points: yard.fence });
       } else {
         obstacles.push({ kind: 'fence', points: [
           [-YARD.w/2, 0], [-YARD.w/2, YARD.d/2], [YARD.w/2, YARD.d/2], [YARD.w/2, 0],
@@ -247,14 +234,14 @@ export async function startFallStand({ engineering = false, intro } = {}) {
   };
   intro?.report(43, 'Готовим поленницу');
   const game = await attachGame({ scene, camera, ground: floor, groundNormal: (x, z, out) => out.set(0, 1, 0),
-    walkable: (x, z) => yardScene
-      ? Math.abs(x) < 19.49 && Math.abs(z) < 11.99 && !(x >= houseBounds.min.x - .35 && x <= houseBounds.max.x + .35 && z >= houseBounds.min.z - .35 && z <= houseBounds.max.z + .35)
-        && !blocksBuildings(buildings.boxes, x, z) && !blocksUtilityPlayer(utilityPlayerObstacles, x, z, BODY_RADIUS)
-      : Math.hypot(x, z) < 25 && !(houseBounds && x >= houseBounds.min.x && x <= houseBounds.max.x && z >= houseBounds.min.z && z <= houseBounds.max.z),
+    walkable: yardScene ? yard.walkable
+      : (x, z) => Math.hypot(x, z) < 25 && !(houseBounds && x >= houseBounds.min.x && x <= houseBounds.max.x && z >= houseBounds.min.z && z <= houseBounds.max.z),
     createWoodyard: engineering ? createWoodyard : undefined,
-    woodyardOptions: yardScene ? { origin: new THREE.Vector3(13, 0, 1), yaw: -Math.PI / 2 }
+    woodyardOptions: yardScene ? generation.engineeringWoodyard
       : engineering ? { Smoke: (await import('./smoke.js')).Smoke } : undefined,
-    treePlots: yardScene ? engineeringYardPlots : supportFixture ? [{ x: 0, z: 0, r: radius }, { x: 4.4, z: 10.7, r: 0.2 }] : [{ x: 0, z: 0, r: radius }],
+    treePlots: yardScene ? generation.engineeringMapleChoices(seed) : supportFixture ? [{ x: 0, z: 0, r: radius }, { x: 4.4, z: 10.7, r: 0.2 }] : [{ x: 0, z: 0, r: radius }],
+    placeTrees: yardScene ? (woodyard, choices, resources, crowns) =>
+      generation.placeEngineeringMaples(seed, yard, woodyard, choices, resources, crowns) : undefined,
     study, crowns: yardCrowns });
   const markDrop = yardScene && dropMarks(game.probe().woodyard);
   function resumePlayer(down, tree) {
@@ -266,9 +253,9 @@ export async function startFallStand({ engineering = false, intro } = {}) {
     study.onPlayerResume();
   }
   const bench = engineering ? (await import('./engineering-bench.js')).engineeringBench({
-    game, camera, canvas, scene, reset, obstacles, resumeAtTree: tree => resumePlayer(true, tree), spawn: yardScene ? { x: 0, z: 0 } : undefined,
+    game, camera, canvas, scene, reset, obstacles, resumeAtTree: tree => resumePlayer(true, tree), spawn: yardScene ? generation.engineeringYardSpawn : undefined,
     utilityObstacles: utilityFallObstacles,
-    buildings: yardScene ? [houseBounds, ...buildings.objects.map(root => new THREE.Box3().setFromObject(root))] : undefined,
+    buildings: yard?.buildingBounds,
   }) : null;
   function observe() {
     if (game.active) game.leave();

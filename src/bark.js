@@ -17,11 +17,11 @@ const LOOK = { contrast: 0.6, saturation: 0.8, scales: [0.4, 1.3], low: [0.78, 0
 
 // Кора нового дерева, своя у каждого: откуда начинается узор и насколько он крупный.
 // Пятна тона — ячейки около метра и трети метра.
-export function dressBark() {
+export function dressBark(rnd = Math.random) {
   const map = texture.clone();
-  const scale = 0.85 + Math.random() * 0.3;
+  const scale = 0.85 + rnd() * 0.3;
   map.repeat.set(scale * ACROSS, scale * ALONG);
-  map.offset.set(Math.random(), Math.random());
+  map.offset.set(rnd(), rnd());
   return soften(new THREE.MeshLambertMaterial({ map }), LOOK);
 }
 

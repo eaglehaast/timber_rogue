@@ -113,12 +113,12 @@ const woodShader = (shader) => {
 };
 
 // Срез нового дерева, свой у каждого: какая полоса колец, какая сердцевина и откуда начинается узор волокон.
-export function dressWood() {
-  const pick = (list) => list[Math.floor(Math.random() * list.length)];
+export function dressWood(rnd = Math.random) {
+  const pick = (list) => list[Math.floor(rnd() * list.length)];
   const uniforms = {
     pithMap: { value: pick(piths) },
     splitMap: { value: pick(splits) },
-    splitShift: { value: new THREE.Vector2(Math.random(), Math.random()) },
+    splitShift: { value: new THREE.Vector2(rnd(), rnd()) },
   };
   const material = new THREE.MeshLambertMaterial({ map: pick(rings) });
   material.onBeforeCompile = (shader) => {
