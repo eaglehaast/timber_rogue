@@ -863,8 +863,8 @@ function cutProgress(voxels, cut, step, oldDepth, event) {
     lift();
   }
   const loose = voxels.breakLoose();
-  loose.forEach((part) => dropPiece(part));
   if (loose.length) {
+    const pieces = loose.map(part => dropPiece(part));
     for (let i = 0; i < round.stems.length; i++) {
       if (standing & (1 << i)) continue;
       let highest = -1;
@@ -878,7 +878,18 @@ function cutProgress(voxels, cut, step, oldDepth, event) {
           }
         }
       }
-      round.stumps[i] = Math.min(round.stumps[i], (highest + 1) * VOXEL);
+      const height = (highest + 1) * VOXEL;
+      if (!(height < round.stumps[i])) continue;
+      // Сдвигаем только отделившуюся верхушку пня. Верх идёт чуть быстрее
+      // основания, дальше движение определяют трение, опора и тяжесть.
+      const top = pieces.find(({ voxels: part }) =>
+        (part.floor + part.ny) * VOXEL >= round.stumps[i]);
+      if (top) {
+        const forward = basis(cut).along.setY(0).normalize();
+        top.velocity.copy(forward).multiplyScalar(1.9); // м/с
+        top.spin.crossVectors(UP, forward).multiplyScalar(1.3); // рад/с
+      }
+      round.stumps[i] = height;
     }
   }
   if (!body) return null;
