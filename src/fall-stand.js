@@ -121,7 +121,7 @@ export async function startFallStand({ engineering = false, intro } = {}) {
         await intro?.stage(39, 'Обустраиваем двор');
         yard = site;
         const { buildings, utilities } = yard;
-        scene.add(...buildings.objects, ...utilities.groups, village, clouds);
+        scene.add(...buildings.objects, ...utilities.groups, yard.paths.group, village, clouds);
         staticBoxes.push(...yard.staticBoxes);
         utilityFallObstacles = utilities.fallObstacles;
         obstacles.push(...utilities.previewRoutes);
