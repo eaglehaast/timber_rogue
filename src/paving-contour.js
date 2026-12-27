@@ -121,9 +121,16 @@ export function borderPoints(segments, spacing) {
     const link = { a: ka, b: kb, used: false };
     nodes.get(ka).links.push(link); nodes.get(kb).links.push(link); links.push(link);
   }
-  const posts = [];
+  const posts = [], cells = new Map(), gap = spacing * .45;
   const add = (p) => {
-    if (!posts.some((q) => Math.hypot(p.x - q.x, p.z - q.z) < spacing * 0.45)) posts.push(p);
+    const x = Math.floor(p.x / spacing), z = Math.floor(p.z / spacing);
+    for (let i = x - 1; i <= x + 1; i++) for (let j = z - 1; j <= z + 1; j++) {
+      if (cells.get(`${i},${j}`)?.some(q => Math.hypot(p.x - q.x, p.z - q.z) < gap)) return;
+    }
+    const cell = `${x},${z}`;
+    if (!cells.has(cell)) cells.set(cell, []);
+    cells.get(cell).push(p);
+    posts.push(p);
   };
   const trace = (start) => {
     let node = nodes.get(start), remaining = 0;

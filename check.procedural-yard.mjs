@@ -81,7 +81,7 @@ async function siteFor(seed) {
   const scene = new THREE.Scene(), plan = engineeringHousePlan(seed), house = buildHouse(plan);
   placeEngineeringHouse(seed, house);
   const site = await buildEngineeringYard(seed, plan, house);
-  scene.add(house, ...site.buildings.objects, ...site.utilities.groups);
+  scene.add(house, site.paths.group, ...site.buildings.objects, ...site.utilities.groups);
   const choices = engineeringMapleChoices(seed);
   return { scene, plan, house, site, choices };
 }
@@ -131,6 +131,9 @@ for (const seed of Array.from({ length: count }, (_, i) => (start + i) >>> 0)) {
   const plots = placeEngineeringMaples(seed, site, woodyard, choices, resources, crowns);
   const trees = plots.map(({ x, z }, i) => ({ base: new THREE.Vector3(x, 0, z), resource: resources[i] }));
   const label = `Зерно ${seed}`;
+  assert.equal(site.paths.group.children.length, 3, label);
+  assert.ok(plots.every(p => !site.paths.blocks(p.x, p.z, p.r)), label + " — ствол на тропе");
+  assert.ok(site.paths.blocks(0, 12, 0) && site.paths.blocks(-4.8, 12, 0), label + " — подход к воротам и калитке");
   assert.equal(plots.length, 10, label);
   assert.equal(new Set(plots.map(({ r, seed }) => mapleKey(r, seed))).size, 10, label);
   assert.ok(site.walkable(0, 0) && woodyard.canWalk(0, 0), label);
@@ -188,7 +191,7 @@ console.log(`Процедурный двор: ${count} зёрен, ${kinds.size}
 const { attachGame } = await import('./src/main.js');
 const { pointAzimuth, trunkSurfacePoint } = await import('./src/engineering-geometry.js');
 const { blow, wind } = await import('./src/wind.js');
-const liveSeed = 27;
+const liveSeed = 0; // У тонкого клёна рядом с препятствием есть доступное направление валки.
 const { scene, site, choices } = await siteFor(liveSeed);
 const camera = new THREE.PerspectiveCamera();
 const liveResources = await Promise.all(choices.map(({ r, seed }) => loadMaple(r, seed, true, false)));

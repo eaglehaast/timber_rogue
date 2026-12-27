@@ -1,5 +1,5 @@
 import { Box3, Ray, Vector3 } from 'three';
-import { BODY_RADIUS, FIRE_SIDE } from './campfire.js';
+import { BODY_RADIUS, FIRE_SIDE, PAD_AT } from './campfire.js';
 import { blocksStandingTrunk, pointAzimuth, trunkSurfacePoint } from './engineering-geometry.js';
 import { engineeringYardPlots } from './engineering-yard.js';
 import { GATES, WICKET, YARD } from './fence.js';
@@ -10,6 +10,7 @@ import { EYE } from './player.js';
 import { generator } from './random.js';
 import { blocksUtilityPlayer } from './utility-collision.js';
 import { clearYardFall, SITE_CUT_HEIGHT, yardFellingCuts } from './yard-felling-site.js';
+import { yardPaths } from './yard-paths.js';
 import { buildYardUtilities } from './yard-utilities.js';
 
 export const engineeringYardSpawn = { x: 0, z: 0 };
@@ -58,6 +59,8 @@ export async function buildEngineeringYard(seed, housePlan, house) {
   ].map(box => ({ box }));
   const staticBoxes = [houseObstacle, ...buildings.boxes, ...fenceBoxes, ...utilities.fallObstacles];
   const door = housePlan.openings.find(opening => opening.kind === 'door');
+  const pile = V(PAD_AT.x, 0, PAD_AT.z).applyAxisAngle(V(0,1,0), engineeringWoodyard.yaw).add(engineeringWoodyard.origin);
+  const paths = yardPaths(seed, housePlan, house.position, door, toilet, buildings.path, pile);
   const approaches = [
     { x: houseBounds.max.x + .8, z: house.position.z + door.at },
     { x: GATES.at, z: 11.5 }, { x: WICKET.at, z: 11.5 },
@@ -66,7 +69,7 @@ export async function buildEngineeringYard(seed, housePlan, house) {
       : { x: utility.x, z: buildingBounds[2].max.z + .8 },
   ];
   return {
-    buildings, buildingBounds, utilities, staticBoxes, fence, approaches,
+    buildings, buildingBounds, utilities, staticBoxes, fence, approaches, paths,
     walkable: (x, z) => Math.abs(x) < halfX - .51 && Math.abs(z) < halfZ - .51
       && !blocksYardBuildings(houseBoxes, x, z)
       && !blocksYardBuildings(buildings.boxes, x, z)
@@ -212,7 +215,7 @@ export function placeEngineeringMaples(seed, site, woodyard, choices, resources,
           const x = anchor.x + (rnd() - .5) * 5, z = anchor.z + (rnd() - .5) * 4;
           if (Math.abs(x) >= 19 || Math.abs(z) >= 11.5 || Math.hypot(x, z) <= 2
             || trees.some(({ base }) => Math.hypot(x - base.x, z - base.z) < 3)
-            || !site.walkable(x, z) || !woodyard.canWalk(x, z)) continue;
+            || site.paths.blocks(x, z, choices[i].r + .15) || !site.walkable(x, z) || !woodyard.canWalk(x, z)) continue;
           const base = V(x, 0, z);
           if (obstacles.some(({ box }) => mapleIntersects(model, base, box))) continue;
           const trunk = model.trunkBounds.clone().translate(base);
