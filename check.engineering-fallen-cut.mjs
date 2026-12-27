@@ -559,3 +559,53 @@ async function testCrownBrush(z) {
 }
 await testCrownBrush(0);
 await testCrownBrush(4);
+
+// Два ствола клёна 20-2 расходятся в пределах одной сетки комля.
+{
+  await game.regrow(() => 29 / 2 ** 32);
+  bench.start();
+  const tree = game.probe().trees[0];
+  study.fell(new THREE.Vector3(1,0,0));
+  for(let i=0;i<180 && !tree.done;i++) game.tick(now+=40,.04);
+  bench.landed();
+  const log = tree.world.bodies.find(b=>b.logs?.length).logs[0];
+  const nodes = () => spatialNodes(tree,game.engineeringAccessRange()).filter(n=>n.station.log===log);
+  const row = Math.max(...nodes().map(n=>n.row));
+  const pair = nodes().filter(n=>n.row===row);
+  assert.deepEqual(pair.map(n=>n.station.stemIndex).sort(),[0,1]);
+  const { woodLengths } = await import('./src/engineering-length.js');
+  const first = pair.find(n=>n.station.stemIndex===0);
+  game.setEngineeringCut({...first.point,tilt:0});
+  const saved = game.probe().saw;
+  game.press();
+  for(let i=0;i<10;i++) game.tick(now+=20,.02);
+  game.release();
+  assert.ok(saved.depth>0 && !saved.separated);
+  game.clearEngineeringCut();
+  for (const stem of [1,0]) {
+    const node = nodes().find(n=>n.row===row && n.station.stemIndex===stem);
+    assert.ok(node);
+    const [,tip] = woodLengths(node.station,row);
+    assert.ok(tip.cm>0 && !tip.ends);
+    const before = log.data.slice();
+    game.setEngineeringCut({...node.point,tilt:0,resume:stem===0?saved:undefined});
+    const cut = game.probe().saw;
+    if (stem===0) assert.equal(cut,saved);
+    assert.ok(cut.barLength < .5);
+    game.press();
+    for(let i=0;i<400 && !cut.separated;i++) game.tick(now+=20,.02);
+    game.release();
+    assert.ok(cut.separated && cut.depth < .4);
+    const tipBody = tree.world.bodies.find(b=>b.limbs?.includes(tree.stems[stem].crown));
+    assert.ok(tipBody.logs.length && !tipBody.logs.includes(log));
+    assert.ok(tipBody.limbs.every(l=>l.stem===stem));
+    if (stem===1) {
+      for(let j=row;j<log.ny;j++) for(let k=0;k<log.m;k++) for(let i=0;i<log.n;i++) {
+        const id=(j*log.m+k)*log.n+i;
+        if(before[id] && log.shape.of(log.x(i),(log.floor+j+.5)*VOXEL,log.z(k))===0)
+          assert.ok(log.data[id], 'соседний ствол остался целым');
+      }
+    }
+    game.clearEngineeringCut();
+  }
+}

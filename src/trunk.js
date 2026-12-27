@@ -663,7 +663,7 @@ export class TrunkVoxels extends TrunkGrid {
   // Вырезает щель пилы: кубики, чьи центры лежат в плоскости полотна (толщина — один кубик без дыр
   // при любом наклоне), от from до to по ходу пилы от origin и в пределах длины шины.
   // Возвращает, сколько древесины выпилено (м³).
-  carve({ origin, along, side, normal }, from, to, barLength) {
+  carve({ origin, along, side, normal }, from, to, barLength, columns) {
     const halfT = 0.5 * VOXEL * (Math.abs(normal.x) + Math.abs(normal.y) + Math.abs(normal.z));
     // Плоскость пологая (наклон не больше 60°): в каждой колонке её пересекают единицы кубиков —
     // те, чьи центры лежат в полуинтервале [низ, верх). Нормаль смотрим вверх, чтобы низ был снизу.
@@ -679,6 +679,7 @@ export class TrunkVoxels extends TrunkGrid {
     let cut = 0;
     for (let k = k0; k <= k1; k++) {
       for (let i = i0; i <= i1; i++) {
+        if (columns && !columns.has(k * n + i)) continue;
         const dx = this.x(i) - origin.x;
         const dz = this.z(k) - origin.z;
         const t = (origin.y - (halfT + dx * nx + dz * nz) / ny) / VOXEL - 0.5;
