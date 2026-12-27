@@ -49,3 +49,41 @@ for (const aspect of [.5, 1.78]) {
   assert.ok(camera.position.equals(eye) && camera.quaternion.equals(rotation));
 }
 console.log('Верхний ракурс, препятствие, ориентация экрана и возврат к игроку проверены.');
+
+// Падение к восточному забору. Сравниваем долю рисунка в кадре с исходным видом.
+for (const aspect of [.56,1.78]) {
+  const pictures = new Group();
+  const garden = new Mesh(new BoxGeometry(.01,8,24,1,5,20));
+  garden.position.set(32,4,0);
+  pictures.add(garden);
+  function exposure(scenery) {
+    const pivot = new Group(), upper = new Group();
+    pivot.position.set(14,1,0);
+    pivot.add(upper);
+    const wood = new Mesh(new BoxGeometry(6,12,6));
+    wood.position.y = 6;
+    upper.add(wood);
+    const fall = {pivot,u:new Vector3(1,0,0),angle:0};
+    const round = {fall,upper};
+    const view = yardFallView({round,trees:[round]},eye,scenery);
+    const cam = new PerspectiveCamera(40,aspect,.07,150);
+    let seen=0;
+    for(let i=0;i<=30;i++){
+      pivot.rotation.z = -(fall.angle = Math.PI*i/60);
+      view.frame(cam,.05,aspect);
+      cam.updateMatrixWorld();
+      for(const y of [0,12]){
+        const p = pivot.localToWorld(new Vector3(0,y,0)).project(cam);
+        assert.ok(Math.max(Math.abs(p.x),Math.abs(p.y),Math.abs(p.z))<1);
+      }
+      for(let z=-12;z<=12;z++) for(let y=0;y<=8;y++){
+        const p=new Vector3(32,y,z).project(cam);
+        if(Math.max(Math.abs(p.x),Math.abs(p.y),Math.abs(p.z))<1) seen++;
+      }
+    }
+    return seen;
+  }
+  const before=exposure(), after=exposure(pictures);
+  console.log({aspect,before,after});
+  assert.ok(after<before);
+}

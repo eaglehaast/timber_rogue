@@ -985,7 +985,7 @@ export function engineeringBench({game,camera,canvas,scene,reset,obstacles,resum
     $('message').textContent=''; sector.group.visible=true;sync();read(true);
   }
   function finish(title) {
-    if(yard) fallView=yardFallView(state(),camera.position);
+    if(yard) fallView=yardFallView(state(),camera.position,scene.getObjectByName('village-pictures'));
     phase='done';stop();look=point=orbit=seatedSaw=null;sector.group.visible=second.group.visible=false;shadow.hide();arrows.hide();$('cleanup-choice').hidden=true;sync();status(title,'');
     if(yard) return;
     $('message').textContent='Сбрось стенд, чтобы повторить опыт.';if(forecast) read(true);

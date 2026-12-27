@@ -115,6 +115,9 @@ export async function buildVillage(seed) {
   const { ground, grass } = buildVillageGround(plan, radius * 2);
   const [ring, ...neighbors] = await Promise.all([horizon, ...pictures]);
   ring.rotation.y = Math.PI / 2;
-  village.add(ground, grass, ring, ...neighbors);
+  const scenery = new THREE.Group();
+  scenery.name = 'village-pictures';
+  scenery.add(...neighbors);
+  village.add(ground, grass, ring, scenery);
   return village;
 }
