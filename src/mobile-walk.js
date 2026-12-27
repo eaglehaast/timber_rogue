@@ -37,7 +37,7 @@ export function walkingPanel(stand,game,$,interact,yard) {
      hands.setAttribute('aria-pressed',free);
    }
    const zone=grasp && woodyard.dropZoneAt(grasp.worldPos);
-   const label=grasp ? zone==='paving' && grasp.body.wood.fitsPile ? 'В поленницу' : zone ? 'В костёр' : 'Отпустить'
+   const label=grasp ? zone==='paving' && (grasp.toPile ?? grasp.body.wood.fitsPile) ? 'В поленницу' : zone ? 'В костёр' : 'Отпустить'
      : !free ? 'Подойти →' : aim?.body ? woodAction(aim.body.wood) : 'Взять';
    if(act.textContent!==label)act.textContent=label;
    act.hidden=tracking && !grasp && (!aim || free!==(aim.type!=='saw'));
