@@ -551,10 +551,11 @@ export function engineeringBench({game,camera,canvas,scene,reset,obstacles,resum
   }
   function startOrbit() {
     const {player}=state(), center=point.world.clone();
+    const lift=station.body ? orbit?.lift??.6 : .6;
     const desired=station.kind!=='trunk'? Math.atan2(player.pos.z-center.z,player.pos.x-center.x) : point.azimuth;
     const angle=Math.atan2(player.pos.z-center.z,player.pos.x-center.x);
     const focus=camera.getWorldDirection(V()).multiplyScalar(Math.max(1,camera.position.distanceTo(center))).add(camera.position);
-    orbit={center,focus,eye:camera.position.y,angle,delta:Math.atan2(Math.sin(desired-angle),Math.cos(desired-angle)),
+    orbit={center,lift,focus,eye:camera.position.y,angle,delta:Math.atan2(Math.sin(desired-angle),Math.cos(desired-angle)),
       distance:Math.hypot(player.pos.x-center.x,player.pos.z-center.z), t:0};
   }
   function setCut(saved) {
@@ -699,8 +700,7 @@ export function engineeringBench({game,camera,canvas,scene,reset,obstacles,resum
     const candidates=station.body ? spatialNodes(tree,access,station.body) : spatialNodes(tree,access);
     let next=chooseSpatialNeighbor(current,candidates,direction,camera,access.reach);
     if(!next && station.body) {
-      const {pos}=state().player;
-      const other=nearbyWood(point.world).filter(n=>n.station.body!==station.body && accessibleFallen(n.station.body,n.point.world,pos));
+      const other=nearbyWood(point.world).filter(n=>n.station.body!==station.body && accessibleFallen(n.station.body,n.point.world,point.world));
       next=chooseSpatialNeighbor(current,other,direction,camera,access.reach,true);
     }
     if(next) seat(next.station,next.row,next.side);
@@ -733,7 +733,7 @@ export function engineeringBench({game,camera,canvas,scene,reset,obstacles,resum
   }
   function bindSaw(el) {
     el.addEventListener('pointerdown',e=>{
-      if(phase!=='work'||e.button!==0||owner!==null) return;
+      if(phase!=='work'||e.button!==0||owner!==null || (el===canvas && station.body)) return;
       e.preventDefault(); el.setPointerCapture(e.pointerId);begin(e.pointerId);
     });
     for(const type of ['pointerup','pointercancel','lostpointercapture']) el.addEventListener(type,e=>{
@@ -750,7 +750,7 @@ export function engineeringBench({game,camera,canvas,scene,reset,obstacles,resum
     g.setTransform(dpr,0,0,dpr,0,0);g.clearRect(0,0,w,h);
     spots=[];
     const selected=drag?.target??{station,row,side,point};
-    const current=key(), reach=game.engineeringAccessRange().reach, {pos:playerPos}=state().player;
+    const current=key(), reach=game.engineeringAccessRange().reach;
     if(owner===null)for(const node of available){
       const p=node.point, pos=p.world.clone(), body=node.station.body;
       if(body!==station.body && (!station.body || !node.station.tree.world.bodies.includes(body)))continue;
@@ -761,7 +761,7 @@ export function engineeringBench({game,camera,canvas,scene,reset,obstacles,resum
         (p.limb??p.log).group.localToWorld(pos.copy(p.contact));
         if(!body && pos.distanceTo(camera.position)>reach)continue;
       }
-      if(body!==station.body && !accessibleFallen(body,pos,playerPos))continue;
+      if(body!==station.body && !accessibleFallen(body,pos,orbit.center))continue;
       const saved=history.has(node.id)||(node.id===current&&saw.depth>0);
       if(!saved && !node.station.body && Math.abs(pos.y-selected.point.world.y)>.46)continue;
       pos.project(camera);
@@ -811,8 +811,14 @@ export function engineeringBench({game,camera,canvas,scene,reset,obstacles,resum
     }
     if(drag?.id!==e.pointerId)return;
     const dx=e.clientX-drag.x,dy=e.clientY-drag.y;
-    if(!drag.view && Math.hypot(dx,dy)<5)return;
+    if(!drag.view && !drag.moved && Math.hypot(dx,dy)<5)return;
     drag.hold=null;
+    if(drag.orbit){
+      drag.moved=true;
+      orbit.angle=drag.angle+dx*Math.PI*2/canvas.clientWidth;
+      orbit.lift=THREE.MathUtils.clamp(drag.lift+dy*2/canvas.clientHeight,.15,1.65);
+      return;
+    }
     if(station.kind!=='trunk'){
       drag.moved=true;
       if(Math.max(Math.abs(dx),Math.abs(dy))<42)return;
@@ -840,7 +846,8 @@ export function engineeringBench({game,camera,canvas,scene,reset,obstacles,resum
   function endDrag(e){
     if(drag?.id!==e.pointerId)return;
     const current=drag;
-    drag=mobile.control.preview=null;
+    drag=null;
+    if(mobile)mobile.control.preview=null;
     let hit=null;
     if(e.type==='pointerup'){
       if(current.view)hit=current.target;
@@ -849,20 +856,20 @@ export function engineeringBench({game,camera,canvas,scene,reset,obstacles,resum
     if(hit && hit.id!==key())seat(hit.station,hit.row,hit.side);
     else {if(current.view)startOrbit();sync();}
   }
-  if(mobile){
-    canvas.addEventListener('pointermove',moveDrag);
-    for(const event of ['pointerup','pointercancel','lostpointercapture'])canvas.addEventListener(event,e=>{
-      if(owner===e.pointerId){stop();sync();}
-      else endDrag(e);
-    });
-    canvas.addEventListener('pointerdown',e=>{
-      if(!cutting||owner!==null||drag||e.button!==0||orbit.t<1)return;
-      e.preventDefault();canvas.setPointerCapture(e.pointerId);
-      const onSaw=e.pointerType==='mouse' && pointUnderMouse(e);
-      drag={id:e.pointerId,x:e.clientX,y:e.clientY,hold:onSaw?0:null};
-      mobile.tilt(tilt,true);
-    });
-  }else {bindSaw(canvas);bindSaw($('saw'));}
+  canvas.addEventListener('pointermove',moveDrag);
+  for(const event of ['pointerup','pointercancel','lostpointercapture'])canvas.addEventListener(event,e=>{
+    if(owner===e.pointerId){stop();sync();}
+    else endDrag(e);
+  });
+  canvas.addEventListener('pointerdown',e=>{
+    if(phase!=='work'||(mobile?!cutting:!station.body)||owner!==null||drag||e.button!==0||orbit.t<1)return;
+    e.preventDefault();canvas.setPointerCapture(e.pointerId);
+    const onSaw=!mobile || (e.pointerType==='mouse' && pointUnderMouse(e));
+    drag={id:e.pointerId,x:e.clientX,y:e.clientY,hold:onSaw?0:null,
+      orbit:station.body && (!mobile || !spotAt(e).node),angle:orbit.angle,lift:orbit.lift};
+    mobile?.tilt(tilt,true);
+  });
+  if(!mobile){bindSaw(canvas);bindSaw($('saw'));}
   canvas.addEventListener('contextmenu',e=>{
     if(phase!=='work' || e.pointerType==='touch')return;
     e.preventDefault();
@@ -979,7 +986,6 @@ export function engineeringBench({game,camera,canvas,scene,reset,obstacles,resum
   addEventListener('keyup',e=>{if(owner===e.code){stop();sync();}});
   function cancelInput(){
     look=null;
-    if(!cutting){stop();return;}
     if(drag)endDrag({pointerId:drag.id});
     stop();sync();
   }
@@ -1124,7 +1130,7 @@ export function engineeringBench({game,camera,canvas,scene,reset,obstacles,resum
         returnToSurvey(player.pos,'Участок отделился.');
         return;
       }
-      const choices=nearbyWood(player.pos).filter(n=>accessibleFallen(n.station.body,n.point.world,player.pos));
+      const choices=nearbyWood(orbit.center).filter(n=>accessibleFallen(n.station.body,n.point.world,orbit.center));
       const next=nextFallenCut(choices,player.pos,station);
       if(!next) {leave('Доступных точек разделки больше нет.');return;}
       beginAt(next);
@@ -1153,7 +1159,7 @@ export function engineeringBench({game,camera,canvas,scene,reset,obstacles,resum
         o.center.copy((station.limb??station.log).group.localToWorld(point.contact.clone()));
       const r=THREE.MathUtils.lerp(o.distance,1.42,k);
       const pos=V(o.center.x+Math.cos(a)*r,0,o.center.z+Math.sin(a)*r);
-      const eye=game.engineeringCameraHeight(pos,THREE.MathUtils.lerp(o.eye,o.center.y+.6,k));
+      const eye=game.engineeringCameraHeight(pos,THREE.MathUtils.lerp(o.eye,o.center.y+o.lift,k));
       const focus=o.focus.clone().lerp(o.center,k), d=focus.sub(pos.clone().setY(eye));
       game.setEngineeringPose(pos,Math.atan2(-d.x,-d.z),Math.atan2(d.y,Math.hypot(d.x,d.z)),eye);
       if(old<1&&o.t===1&&owner!==null)game.press();
