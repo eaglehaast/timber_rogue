@@ -17,6 +17,7 @@ import { crownEnvelope, fallPlan, paintDrawing, drawPlan, drawSection } from './
 import { engineeringMassShadow } from './engineering-mass-shadow.js';
 import { gapSides } from './engineering-gap.js';
 import { updateCleanupVisibility } from './stand-view.js';
+import { cutMap } from './cut-map.js';
 import { woodDrawing } from './wood-drawing.js';
 import { formatWoodLength, woodLengths } from './engineering-length.js';
 
@@ -488,6 +489,10 @@ export function engineeringBench({game,camera,canvas,scene,reset,obstacles,resum
   const planObjects=yard && obstacles.concat(buildings.slice(1).map(({min,max})=>({
     kind:'house',x:(min.x+max.x)/2,z:(min.z+max.z)/2,w:max.x-min.x,d:max.z-min.z,yaw:0
   })));
+  const map=mobile && yard && cutMap(diagram,n=>{
+    if(phase==='work' && !drag && owner===null && state().saw===seatedSaw &&
+      n.station.body===station.body && available.includes(n))seat(n.station,n.row,n.side);
+  });
   const marks=yard && yardMarks(scene,stand.querySelector('.eng-view'),canvas);
   let fallView, focus, lastTool, viewWidth, viewHeight;
   const lastPosition=V(), lastView=new THREE.Matrix4();
@@ -577,6 +582,7 @@ export function engineeringBench({game,camera,canvas,scene,reset,obstacles,resum
     phase='work';
     if(mobile)available=(s.body?nearbyWood(point.world):nodes()).map(n=>({...n,id:keyOf(n.station,n.row,n.side,n.point)}));
     else grid.draw(tree,s,r,index);
+    if(map && lengths)map.show(available,{station,row,point,id:key()},lengths,history);
     $('message').textContent=''; startOrbit(); sync(); previousDrawing=''; read(true);
   }
   function clearTargets() {
@@ -1042,7 +1048,7 @@ export function engineeringBench({game,camera,canvas,scene,reset,obstacles,resum
     const hasStandingTarget=!surveying || (focus && !focus.body && !tree.done);
     const fallen=phase==='work' && Boolean(station.body);
     diagram.hidden = !fallen || !lengths;
-    if (!diagram.hidden) {
+    if (!diagram.hidden && !map) {
       const log = station.kind === 'log';
       const axis = log ? V(0,1,0) : pointAt(station.axis,row).t.clone();
       axis.transformDirection((station.log ?? station.limb).group.matrixWorld)
@@ -1133,7 +1139,12 @@ export function engineeringBench({game,camera,canvas,scene,reset,obstacles,resum
       const choices=nearbyWood(orbit.center).filter(n=>accessibleFallen(n.station.body,n.point.world,orbit.center));
       const next=nextFallenCut(choices,player.pos,station);
       if(!next) {leave('Доступных точек разделки больше нет.');return;}
+      const finished=map && map.finish();
       beginAt(next);
+      if(finished){
+        diagram.append(finished);
+        finished.onanimationend=e=>{if(e.target===finished)finished.remove();};
+      }
     }
     if(phase==='work') {
       // Движение мыши до начала реза остаётся обходом ствола. Короткий щелчок не пилит.
@@ -1166,6 +1177,7 @@ export function engineeringBench({game,camera,canvas,scene,reset,obstacles,resum
     }
     camera.updateMatrixWorld();
     const {saw}=state(), bar=game.engineeringBar(), show=showGapArrows(phase,saw);
+    if(map && cutting && station.body && saw)map.update(Math.min(99,Math.floor(saw.depthPercent??0)));
     if(cutting)paintPoints(saw);
     const samples=show&&!drag?gapSides(tree,saw,bar.length,bar.width):[];
     arrows.update(tree,saw,samples,show&&!drag,dt);

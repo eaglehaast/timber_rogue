@@ -2668,7 +2668,11 @@ function update(dt) {
   const message = hint();
   if (hintEl.textContent !== message) hintEl.textContent = message;
   depthEl.style.visibility = saw ? 'visible' : 'hidden';
-  if (saw) depthFillEl.style.width = `${(saw.depth / (saw.depth + ahead(saw))) * 100}%`;
+  if (saw) {
+    const span=saw.depth+ahead(saw);
+    saw.depthPercent=span ? 100*saw.depth/span : 0;
+    depthFillEl.style.width=`${saw.depthPercent}%`;
+  }
 
   gapEl.hidden = round.gap === null || round.top;
   if (!gapEl.hidden) {

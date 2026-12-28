@@ -162,3 +162,10 @@ body.walking-mode[data-mode=engineering] #engineering-stand #stick,.dial{color:#
 .walking-mode .eng-head:has(.ms-map[aria-expanded=true]) .yard-count ~ #eng-reset{
   display:block;position:absolute;right:10px;top:calc(8px + min(53.6cqw,232px));z-index:6;background:var(--paper)
 }
+
+.ms-lengths{position:relative;touch-action:none;cursor:pointer}
+.ms-lengths .cut-finished{position:absolute;inset:0;background:var(--paper);pointer-events:none;animation:cut-away .28s both}
+.cut-finished .cut-ruler>g{animation:cut-apart .2s ease-out both}
+@keyframes cut-away{0%,55%{opacity:1}100%{opacity:0}}
+@keyframes cut-apart{to{transform:translateX(var(--shift))}}
+@media(prefers-reduced-motion:reduce){.ms-lengths .cut-finished,.cut-finished .cut-ruler>g{animation-duration:1ms}}
