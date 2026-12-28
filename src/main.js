@@ -21,7 +21,7 @@ import { makeFallLeaves } from './fall-leaves.js';
 import { AUTO_BREAK_MIN_LENGTH, Kerf, combine, detachedAxisLength } from './limbs.js';
 import { Body, World, Grip, rayHit } from './bodies.js';
 import { eligibleFallenTrees as findEligibleFallenTrees, harvestFallenTreeBodies } from './fallen-wood-cleanup.js';
-import { autoHarvestDiscardBudget, occupiedAutoLogLayerRanges, partitionAutoHarvestWithBudget, planAutoLogLayerRanges } from './auto-harvest.js';
+import { canStock, autoHarvestDiscardBudget, occupiedAutoLogLayerRanges, partitionAutoHarvestWithBudget, planAutoLogLayerRanges } from './auto-harvest.js';
 import { enterFirstPerson } from './stand-view.js';
 import { forkWindow } from './engineering-fork.js';
 import { dressBark, dressLimbs } from './bark.js';
@@ -1289,6 +1289,7 @@ function grab(got = reachable(eyeOf(), lookOf())) {
   grasp = {
     tree,
     body,
+    toPile: canStock(body),
     yawOffset,
     rollAngle: 0,
     prevWorldPos: worldPos.clone(),
@@ -1319,10 +1320,17 @@ function letGo(why) {
   if (!grasp) return;
   const { tree, body } = grasp;
   const worldPos = body.position.clone().add(tree.root.position);
+  const { toPile } = grasp;
   grasp = null;
   if (woodyard?.pad) woodyard.pad.mat.color.setHex(0xffffff);
   const zone = !why && woodyard ? woodyard.dropZoneAt(worldPos) : null;
-  if (zone) {
+  if (zone === 'paving' && toPile && !body.wood.fitsPile) {
+    const batch = createBurnBatch();
+    removeHarvestSource(tree, body, batch, autoHarvestDiscardBudget(1/body.invMass));
+    body.object.removeFromParent();
+    body.object.traverse(child => { if (child.isMesh) disposeOwnedGeometry(child.geometry); });
+    finishBurnBatch(batch);
+  } else if (zone) {
     for (const limb of bodyLimbs(body)) captureHarvestFoliage(tree, limb);
     woodyard.acceptDroppedBody(body, zone);
   } else {
@@ -2153,7 +2161,7 @@ function sendHarvestedBody(body, batch, forceFire) {
   });
 }
 
-function harvestedLimbBody(limb, frame) {
+function harvestedLimbBody(tree, limb, frame) {
   const { mass, com } = limb.weight;
   const object = new THREE.Group();
   limb.group.position.copy(com).negate();
@@ -2161,13 +2169,13 @@ function harvestedLimbBody(limb, frame) {
   object.add(limb.group);
   object.position.copy(com).applyMatrix4(frame);
   object.quaternion.setFromRotationMatrix(frame);
-  round.root.add(object);
+  tree.root.add(object);
   const body = { object, limb, harvestMass: mass };
   classifyLimbBody(body);
   return body;
 }
 
-function harvestedVoxelBody(part, frame) {
+function harvestedVoxelBody(tree, part, frame) {
   const { volume, center } = part.measure();
   if (!(volume > 0)) throw new Error('harvestedVoxelBody: отделён пустой объём древесины');
   const mass = DENSITY * volume, object = new THREE.Group();
@@ -2175,7 +2183,7 @@ function harvestedVoxelBody(part, frame) {
   object.add(part.group);
   object.position.copy(center).applyMatrix4(frame);
   object.quaternion.setFromRotationMatrix(frame);
-  round.root.add(object);
+  tree.root.add(object);
   const body = { object, invMass: 1 / mass, harvestMass: mass };
   classifyLimbBody(body);
   return body;
@@ -2186,11 +2194,11 @@ function harvestLimb(tree, limb, frame, batch, discard) {
   const { logs, branches } = partitionAutoHarvestWithBudget(limb, discard);
   for (const branch of branches) {
     captureHarvestFoliage(tree, branch);
-    sendHarvestedBody(harvestedLimbBody(branch, frame), batch, true);
+    sendHarvestedBody(harvestedLimbBody(tree, branch, frame), batch, true);
   }
   for (const log of logs) {
     captureHarvestFoliage(tree, log);
-    sendHarvestedBody(harvestedLimbBody(log, frame), batch, false);
+    sendHarvestedBody(harvestedLimbBody(tree, log, frame), batch, false);
   }
 }
 
@@ -2204,7 +2212,7 @@ function harvestLog(tree, log, batch) {
       const ids = [];
       for (let id = start * layer; id < stop * layer; id++) if (log.data[id]) ids.push(id);
       if (!ids.length) throw new Error(`harvestLog: пустой фрагмент слоёв ${start}–${stop}`);
-      sendHarvestedBody(harvestedVoxelBody(log.detach(ids), frame), batch, false);
+      sendHarvestedBody(harvestedVoxelBody(tree, log.detach(ids), frame), batch, false);
     }
   }
   if (log.data.some(Boolean)) throw new Error('harvestLog: после разделения осталась древесина');
@@ -2218,6 +2226,19 @@ function removeHarvestSource(tree, body, batch, discard) {
   }
   const logs = new Set([...(body.logs ?? []), ...(body.voxels ? [body.voxels] : [])]);
   for (const log of logs) harvestLog(tree, log, batch);
+}
+
+function finishBurnBatch(batch) {
+  if (batch.mass) {
+    const queuedMass = batch.items.reduce((sum, item) => sum + item.wood.mass, 0);
+    if (Math.abs(queuedMass - batch.mass) > Math.max(1e-6, batch.mass * 1e-7))
+      throw new Error(`autoCleanFallenTrees: масса очереди ${queuedMass} не совпадает с массой партии ${batch.mass}`);
+    woodyard.sendToCampfire({
+      object: batch.object,
+      items: batch.items,
+      wood: { kind: 'branch', mass: batch.mass, title: 'Ветки и остатки кроны' },
+    }, 'Ветки и остатки кроны отправлены в костёр');
+  } else batch.object.removeFromParent();
 }
 
 function autoCleanFallenTrees(targets) {
@@ -2248,16 +2269,7 @@ function autoCleanFallenTrees(targets) {
   } finally {
     round = previous;
   }
-  if (batch.mass) {
-    const queuedMass = batch.items.reduce((sum, item) => sum + item.wood.mass, 0);
-    if (Math.abs(queuedMass - batch.mass) > Math.max(1e-6, batch.mass * 1e-7))
-      throw new Error(`autoCleanFallenTrees: масса очереди ${queuedMass} не совпадает с массой партии ${batch.mass}`);
-    woodyard.sendToCampfire({
-      object: batch.object,
-      items: batch.items,
-      wood: { kind: 'branch', mass: batch.mass, title: 'Ветки и остатки кроны' },
-    }, 'Ветки и остатки кроны отправлены в костёр');
-  } else batch.object.removeFromParent();
+  finishBurnBatch(batch);
   const { position, target } = woodyard.observationPoint();
   player.pos.copy(position);
   player.pos.y = ground(position.x, position.z);
@@ -2873,7 +2885,7 @@ function hint() {
     const zone = woodyard?.dropZoneAt(grasp.worldPos);
     const rolling = grasp.body.wood?.canRoll;
     if (zone === 'embers') return 'ЛКМ — бросить в угли (сгорит целиком)';
-    if (zone === 'paving') return grasp.body.wood?.fitsPile ? (rolling ? 'ЛКМ — закатить в поленницу' : 'ЛКМ — уложить в поленницу') : 'ЛКМ — отправить в костёр';
+    if (zone === 'paving') return grasp.toPile ? (rolling ? 'ЛКМ — закатить в поленницу' : 'ЛКМ — уложить в поленницу') : 'ЛКМ — отправить в костёр';
     const action = rolling ? 'Катишь' : grasp.body.wood.canDrag ? 'Тащишь по земле' : 'Несёшь';
     return `${action} · ${grasp.body.wood.title} · отпустить`;
   }

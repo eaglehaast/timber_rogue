@@ -102,7 +102,7 @@ export function dropMarks(yard) {
     const zone = yard.dropZoneAt(grasp.worldPos);
     for (const {zone:name, edge, sign} of marks) {
       const ready = zone === name;
-      const fire = name === 'embers' || !grasp.body.wood.fitsPile;
+      const fire = name === 'embers' || !(grasp.toPile ?? grasp.body.wood.fitsPile);
       sign.material.map = pins[(fire ? 2 : 0) + Number(ready)];
       sign.getWorldPosition(at);
       const size = THREE.MathUtils.clamp(camera.position.distanceTo(at)*.065,.08,1.1);
