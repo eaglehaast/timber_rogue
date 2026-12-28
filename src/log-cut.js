@@ -1,9 +1,27 @@
 import * as THREE from 'three';
 import { VOXEL } from './trunk.js';
 
+// До развилки у комля одно сечение. Выше каждый кубик принадлежит одной оси,
+// даже если у двух стволов общая сетка и одно физическое тело.
+export function logStem(log, row, i, k) {
+  const y = (log.floor + row + .5) * VOXEL;
+  if (y >= log.shape?.fork) return log.shape.of(log.x(i), y, log.z(k));
+}
+
+// Крона и закреплённые выше реза ветви уйдут вместе с выбранным верхом.
+export function logTipLimbs(log, row, stem, limbs, stems) {
+  if (stem === undefined) return limbs;
+  const y = (log.floor + row + .5) * VOXEL;
+  return limbs.filter(limb => {
+    if (limb.stem !== stem) return false;
+    const low = stems[stem].lows.find(item => item.limb === limb);
+    return !low || low.crownBranch || low.y > y;
+  });
+}
+
 // У лежащего комля сетка следует за телом. Луч проходит только те кубики, которые действительно пересёк.
 const inverse = new THREE.Matrix4(), ray = new THREE.Ray(), bounds = new THREE.Box3(), point = new THREE.Vector3();
-export function hitLog(log, eye, look, limit) {
+export function hitLog(log, eye, look, limit, stem) {
   log.group.updateWorldMatrix(true, false);
   ray.set(eye, look).applyMatrix4(inverse.copy(log.group.matrixWorld).invert());
   bounds.min.set(log.x0, 0, log.z0);
@@ -21,7 +39,10 @@ export function hitLog(log, eye, look, limit) {
   const dx = stride(x), dy = stride(y), dz = stride(z);
   let tx = next(point.x, x), ty = next(point.y, y), tz = next(point.z, z);
   while (t <= limit && i >= 0 && i < log.n && j >= 0 && j < log.ny && k >= 0 && k < log.m) {
-    if (log.at(i, j, k)) return { t, row: j };
+    if (log.at(i, j, k)) {
+      const index = logStem(log, j, i, k);
+      if (stem === undefined || index === stem) return { t, row: j, stem: index };
+    }
     t = Math.min(tx, ty, tz);
     if (tx <= t) { i += Math.sign(x); tx += dx; }
     if (ty <= t) { j += Math.sign(y); ty += dy; }
@@ -33,26 +54,33 @@ export function hitLog(log, eye, look, limit) {
 // Поперечный пропил по реальной форме комля, в том числе клина или развилки.
 // Полосы дерева в выбранном слое задают, где шина входит в древесину и выходит из неё.
 export class LogCut {
-  static at(log, row, snap) {
+  static at(log, row, snap, stem) {
     let target = row, distance = snap;
-    for (const j of log.cutRows ?? []) {
+    for (const [j, stems] of log.cutRows ?? []) {
       const d = Math.abs(j - row) * VOXEL;
-      if (d <= distance) { target = j; distance = d; }
+      if (d <= distance && stems.has(stem)) { target = j; distance = d; }
     }
-    if (log.crosscut?.row !== target) log.crosscut = new LogCut(log, target);
+    if (log.crosscut?.row !== target || log.crosscut.stem !== stem)
+      log.crosscut = new LogCut(log, target, stem);
     return log.crosscut;
   }
 
-  constructor(log, row) {
+  constructor(log, row, stem) {
+    this.stem = stem;
+    const occupied = (i, k) => log.at(i, row, k) && (stem === undefined || logStem(log, row, i, k) === stem);
+    this.columns = stem === undefined ? null : new Set();
     this.log = log;
     this.row = row;
     this.strips = [];
     let left = Infinity, right = -Infinity, front = Infinity, back = -Infinity;
     for (let k = 0; k < log.m; k++) {
       for (let i = 0; i < log.n;) {
-        if (!log.at(i, row, k)) { i++; continue; }
+        if (!occupied(i, k)) { i++; continue; }
         const first = i;
-        while (i < log.n && log.at(i, row, k)) i++;
+        while (i < log.n && occupied(i, k)) {
+          this.columns?.add(k * log.n + i);
+          i++;
+        }
         const x0 = log.x0 + first * VOXEL, x1 = log.x0 + i * VOXEL, z0 = log.z0 + k * VOXEL;
         this.strips.push({ x: (x0 + x1) / 2, z: z0 + VOXEL / 2, half: (x1 - x0) / 2 });
         left = Math.min(left, x0); right = Math.max(right, x1);
@@ -99,9 +127,11 @@ export class LogCut {
   }
 
   carve(basis, from, to, length) {
-    const volume = this.log.carve(basis, from, to, length);
+    const volume = this.log.carve(basis, from, to, length, this.columns);
     if (volume) {
-      (this.log.cutRows ??= new Set()).add(this.row);
+      const rows = this.log.cutRows ??= new Map();
+      if (!rows.has(this.row)) rows.set(this.row, new Set());
+      rows.get(this.row).add(this.stem);
       this.log.remesh();
       this.log.removed.length = 0;
     }
@@ -110,6 +140,10 @@ export class LogCut {
 
   get through() {
     const stride = this.log.n * this.log.m;
+    if (this.columns) {
+      for (const col of this.columns) if (this.log.data[this.row * stride + col]) return false;
+      return true;
+    }
     return !this.log.data.subarray(this.row * stride, (this.row + 1) * stride).some(Boolean);
   }
 }

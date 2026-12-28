@@ -5,7 +5,7 @@ import { findResumableCut } from './cut-resume.js';
 import { showAction } from './hud-layout.js';
 import * as THREE from 'three';
 import { TrunkVoxels, PlainTrunk, VOXEL, trackMeasure, dressWood } from './trunk.js';
-import { hitLog, LogCut } from './log-cut.js';
+import { hitLog, LogCut, logStem, logTipLimbs } from './log-cut.js';
 import { section, sectionSummary, leaning, fallDirection, kerfGap, torn, slope, FRICTION, SLIDING } from './physics.js';
 import { EYE, MOUSE, FOV_MIN, FOV_MAX, PITCH_LIMIT, fieldOfView, makePlayer, forwardOf, turnHead, walkInput, walkSpeed, stepEyes, eyeCamera, bindStick } from './player.js';
 import { mode as screenMode, PHONE } from './device.js';
@@ -767,7 +767,7 @@ function crosscutCandidate(eye, look, forward) {
   if (!best) return null;
   const { tree, limb, axis, s, t, log } = best;
   const at = eye.clone().addScaledVector(look, t);
-  const kerf = log ? LogCut.at(log, best.row, SNAP_DIST)
+  const kerf = log ? LogCut.at(log, best.row, SNAP_DIST, best.stem)
     : limb.kerfs.find((k) => k.axis === axis && Math.abs(k.s - s) < SNAP_DIST) ?? Kerf.preview(axis, s);
   const fresh = mount({ tree, limb, log, kerf }, eye, forward);
   const reach = at.y < player.pos.y + 0.8 ? REACH + barL(fresh) / 2 : REACH;
@@ -1748,8 +1748,13 @@ function dropPiece(part, frame = new THREE.Matrix4(), previous = null, group = n
   return body;
 }
 
+function weighLog(log) {
+  const { volume, center, inertia, balls } = log.form();
+  log.heft = { mass: DENSITY * volume, com: center, inertia: inertia.multiplyScalar(DENSITY), balls };
+}
+
 // После сквозного реза нижний кусок комля свободен, верхний по-прежнему связан с кроной, если она есть.
-function splitLog(log, row) {
+function splitLog(log, row, stem) {
   const body = round.world.bodies.find(b => b.voxels === log || b.logs?.includes(log));
   if (!body) throw new Error('splitLog: комель отсутствует в мире текущего дерева');
   releaseSaw();
@@ -1757,25 +1762,54 @@ function splitLog(log, row) {
   const group = body.fixedPose || body.fallBranch || body.lockOnSleep ? body.settlingGroup ?? new Set() : null;
   const frame = round.world.frame(log.group, new THREE.Matrix4())
     .multiply(new THREE.Matrix4().makeTranslation(0, -log.floor * VOXEL, 0));
-  const layer = log.n * log.m, below = [];
-  for (let id = 0; id < row * layer; id++) if (log.data[id]) below.push(id);
+  const layer = log.n * log.m, ids = [];
+  // На развилке основание и второй ствол остаются вместе. Переносим только
+  // продолжение выбранного ствола, сохраняя исходные координаты сетки.
+  const fork = stem !== undefined;
+  if (fork) {
+    for (let id = (row + 1) * layer; id < log.data.length; id++) {
+      if (log.data[id] && logStem(log, Math.floor(id / layer), id % log.n, Math.floor(id % layer / log.n)) === stem)
+        ids.push(id);
+    }
+  } else {
+    for (let id = 0; id < row * layer; id++) if (log.data[id]) ids.push(id);
+  }
   const above = log.data.subarray((row + 1) * layer).some(Boolean);
-  log.cutRows.delete(row);
+  const cuts = log.cutRows.get(row);
+  cuts.delete(stem);
+  if (!cuts.size) log.cutRows.delete(row);
   log.crosscut = null;
-  if (below.length && (above || body.logs)) {
-    const piece = log.detach(below);
-    for (const j of log.cutRows) {
-      if (j >= row) continue;
-      (piece.cutRows ??= new Set()).add(j + log.floor - piece.floor);
-      log.cutRows.delete(j);
+  if (ids.length && (fork || above || body.logs)) {
+    const piece = log.detach(ids);
+    for (const [j, stems] of log.cutRows) {
+      const local = j + log.floor - piece.floor;
+      if (local < 0 || local >= piece.ny || (fork && !stems.has(stem))) continue;
+      (piece.cutRows ??= new Map()).set(local, fork ? new Set([stem]) : stems);
+      if (fork) stems.delete(stem);
+      if (!fork || !stems.size) log.cutRows.delete(j);
     }
     log.removed.length = 0;
-    dropPiece(piece, frame, body, group);
+    const moved = fork ? logTipLimbs(log, row, stem, body.limbs ?? [], round.stems) : [];
+    if (moved.length) {
+      const upper = new THREE.Group();
+      frame.decompose(upper.position, upper.quaternion, upper.scale);
+      round.root.add(upper);
+      upper.add(piece.group);
+      piece.group.userData.log = piece;
+      for (const limb of moved) if (limb.group.parent === body.upper) upper.attach(limb.group);
+      const bend = round.stems[stem].bend;
+      if (bend.parent === body.upper) upper.attach(bend);
+      body.limbs = body.limbs.filter(limb => !moved.includes(limb));
+      weighLog(piece);
+      const tip = lyingBody(upper, moved, [piece], Boolean(group));
+      tip.spin.copy(body.spin);
+      tip.velocity.copy(body.velocity).add(body.spin.clone().cross(tip.position.clone().sub(body.position)));
+      if (group) startSettling(tip, group);
+    } else dropPiece(piece, frame, body, group);
   }
-  if (body.logs) {
-    if (above) {
-      const { volume, center, inertia, balls } = log.form();
-      log.heft = { mass: DENSITY * volume, com: center, inertia: inertia.multiplyScalar(DENSITY), balls };
+  if (body.logs && !(fork && !body.limbs.length && body.logs.length === 1)) {
+    if (fork || above) {
+      weighLog(log);
     } else {
       body.logs.splice(body.logs.indexOf(log), 1);
       log.group.removeFromParent();
@@ -1785,7 +1819,7 @@ function splitLog(log, row) {
   } else {
     round.world.remove(body);
     body.object.removeFromParent();
-    if (above || below.length) dropPiece(log, frame, body, group);
+    if (fork || above || ids.length) dropPiece(log, frame, body, group);
   }
 }
 
@@ -2587,7 +2621,7 @@ function update(dt) {
     else if (critical) startFall(critical.lean, critical.hinge);
     else if (cut.log) {
       if (kerf.through) {
-        splitLog(cut.log, kerf.row);
+        splitLog(cut.log, kerf.row, kerf.stem);
         if (cut.fallenWoodCut) {
           cut.separated = true;
           engineeringCutComplete = true;
@@ -3400,7 +3434,7 @@ export async function attachGame({ scene: yard, camera: eyes, ground: floor, gro
       const belongs = tree.world.bodies.some(body => body.voxels === log || body.logs?.includes(log));
       if (!belongs || !Number.isInteger(logRow) || logRow < 0 || logRow >= log.ny || !radial?.isVector3)
         throw new Error('setEngineeringCut: точка не принадлежит лежащему комлю текущего дерева');
-      const kerf = LogCut.at(log, logRow, SNAP_DIST);
+      const kerf = LogCut.at(log, logRow, SNAP_DIST, target.stemIndex);
       held = 0;
       fresh = mount({ tree, log, kerf, radial }, eyeOf(), forwardOf(player.yaw));
       fresh.fallenWoodCut = true;

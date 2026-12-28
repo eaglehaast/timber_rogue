@@ -1,5 +1,6 @@
 import { DENSITY, pointAt, segments } from './maple.js';
 import { beyond } from './limbs.js';
+import { logStem, logTipLimbs } from './log-cut.js';
 import { VOXEL } from './trunk.js';
 import { limbWoodpile, voxelWoodpile, MAX_DRAG_MASS_KG, isFallenSideBranch } from './wood-handling.js';
 
@@ -15,19 +16,20 @@ function logBounds(log) {
   return { low, high };
 }
 
-function logSize(log, first, last) {
-  let count = 0;
+function logSize(log, first, last, stem) {
+  let count = 0, top = first;
   let minX = Infinity, maxX = -Infinity, minZ = Infinity, maxZ = -Infinity;
   for (let row = first; row <= last; row++) {
     for (let k = 0; k < log.m; k++) for (let i = 0; i < log.n; i++) {
-      if (!log.at(i, row, k)) continue;
+      if (!log.at(i, row, k) || (stem !== undefined && logStem(log, row, i, k) !== stem)) continue;
       count++;
+      top = row;
       minX = Math.min(minX, i); maxX = Math.max(maxX, i);
       minZ = Math.min(minZ, k); maxZ = Math.max(maxZ, k);
     }
   }
   if (!Number.isFinite(minX)) return null;
-  return { mass: count * VOXEL ** 3 * DENSITY, x: (maxX - minX + 1) * VOXEL, y: (last - first + 1) * VOXEL, z: (maxZ - minZ + 1) * VOXEL };
+  return { mass: count * VOXEL ** 3 * DENSITY, x: (maxX - minX + 1) * VOXEL, y: (top - first + 1) * VOXEL, z: (maxZ - minZ + 1) * VOXEL };
 }
 
 function axisSAtHeight(axis, y) {
@@ -81,8 +83,9 @@ export function woodLengths(station, row) {
   if (!station.body) return null;
   if (station.kind === 'log') {
     const { log, body } = station, { low, high } = logBounds(log);
-    const below = logSize(log, low, row - 1), above = logSize(log, row + 1, high);
-    const stems = connectedStems(log, body, high);
+    const below = logSize(log, low, row - 1), above = logSize(log, row + 1, high, station.stemIndex);
+    const stems = connectedStems(log, body, high)
+      .filter(({part}) => station.stemIndex === undefined || part.axis.stem === station.stemIndex);
     const ends = stems.map(({ part, first: root }) => {
       let first = row + 1;
       if (stems.length > 1) {
@@ -97,12 +100,18 @@ export function woodLengths(station, row) {
     });
     const nearAssessment = below ? voxelWoodpile(below) : { fitsPile: false, needsCutting: false };
     const farAssessment = above ? voxelWoodpile(above) : { fitsPile: false, needsCutting: false };
-    if (body.limbs?.length) Object.assign(farAssessment, { fitsPile: false, needsCutting: true });
+    const tipLimbs = logTipLimbs(log, row, station.stemIndex, body.limbs ?? [], station.stems);
+    if (tipLimbs.length) Object.assign(farAssessment, { fitsPile: false, needsCutting: true });
+    const fork = station.stemIndex !== undefined && (body.limbs?.some(limb => limb.stem !== station.stemIndex)
+      || stemRow(log, 1 - station.stemIndex, row, high, 1) !== null);
+    if (fork) Object.assign(nearAssessment, { fitsPile: false, needsCutting: true });
     const near = result(below ? below.y : 0, nearAssessment);
     // Без осей ствола в теле выше комля есть только боковые ветви, не его продолжение.
     const far = result(stems.length ? ends[0].cm / 100 : above ? above.y : 0, farAssessment);
     if (ends.length > 1) far.ends = ends;
-    return handling(body, near, far, below?.mass ?? 0);
+    const baseMass = fork ? 1 / body.invMass - (above?.mass ?? 0)
+      - tipLimbs.reduce((mass, limb) => mass + limb.weight.mass, 0) : below?.mass ?? 0;
+    return handling(body, near, far, baseMass);
   }
   if (station.kind !== 'branch' || !station.part) return null;
   const { limb, part, axis, body } = station;

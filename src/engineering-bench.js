@@ -132,21 +132,23 @@ function spatialStations(tree, range, target) {
     }
     for(const log of body.voxels ? [body.voxels] : body.logs ?? []) {
       log.group.updateWorldMatrix(true,false);
-      const rows=[], sections=new Map();
-      for(const {row,minX,maxX,minZ,maxZ,radius} of voxelSawSections(body,log,requiresCutting)) {
+      const byStem=new Map();
+      for(const {row,stemIndex,minX,maxX,minZ,maxZ,radius} of voxelSawSections(body,log,requiresCutting)) {
         const center=V((minX+maxX)/2,log.y(row),(minZ+maxZ)/2);
         const world=log.group.localToWorld(center.clone());
         if(world.y+radius<range.min || world.y-radius>range.max) continue;
+        if(!byStem.has(stemIndex)) byStem.set(stemIndex,{kind:'log',log,body,stemIndex,stems:tree.stems,rows:[],sections:new Map(),topOnly:true});
+        const {rows,sections}=byStem.get(stemIndex);
         rows.push(row);sections.set(row,{center,radius});
       }
-      if(rows.length) stations.push({kind:'log',log,body,rows,sections,topOnly:true});
+      stations.push(...byStem.values());
     }
   }
   return stations;
 }
 
 function pointKey(station,row,side,point) {
-  if(station.kind==='log') return `log/${identity(station.log)}/${row}/${side}`;
+  if(station.kind==='log') return `log/${identity(station.log)}/${station.stemIndex ?? 'common'}/${row}/${side}`;
   if(station.body) return `limb/${identity(station.limb)}/${station.axis.id}/${Math.round(point.s*1e6)}/${side}`;
   return [station.stemIndex,station.axis?.id??'trunk',
     station.axis?Math.round(point.s*1e6):row,side].join('/');
@@ -181,7 +183,7 @@ function adjacentOnStation(from,to) {
 
 function sameStation(from,to) {
   const a=from.station,b=to.station;
-  if(a.kind==='log' || b.kind==='log') return a.kind===b.kind && a.log===b.log;
+  if(a.kind==='log' || b.kind==='log') return a.kind===b.kind && a.log===b.log && a.stemIndex===b.stemIndex;
   return a.kind===b.kind && a.stemIndex===b.stemIndex
     && (a.kind==='trunk' || a.limb===b.limb && a.axis===b.axis && a.part===b.part);
 }
@@ -197,9 +199,16 @@ export function fallenBranchCutSide(limb, axis, s) {
 function connectedFallen(from,to) {
   const a=from.station,b=to.station;
   if(!a.body || a.body!==b.body) return false;
+  if(a.kind==='log' && b.kind==='log') {
+    if(a.log!==b.log) return false;
+    if(a.stemIndex!==undefined && b.stemIndex!==undefined) return from.row===to.row;
+    const [common,arm]=a.stemIndex===undefined?[from,to]:[to,from];
+    return common.row===common.station.rows.at(-1) && arm.row===arm.station.rows[0];
+  }
   if(a.kind==='log' || b.kind==='log') {
     const log=a.kind==='log'?from:to, branch=a.kind==='log'?to:from;
     return branch.station.kind==='branch' && branch.station.axis.stem!==undefined
+      && (log.station.stemIndex===undefined || log.station.stemIndex===branch.station.axis.stem)
       && log.row===log.station.rows.at(-1)
       && branch.row===branch.station.rows[0];
   }
@@ -283,7 +292,7 @@ function contact(tree, station, row, side, offset=0) {
     const start=section.center.clone().addScaledVector(radial,section.radius*2+VOXEL);
     const worldStart=log.group.localToWorld(start.clone());
     const direction=radial.clone().negate().transformDirection(log.group.matrixWorld);
-    const hit=hitLog(log,worldStart,direction,section.radius*4+VOXEL*2);
+    const hit=hitLog(log,worldStart,direction,section.radius*4+VOXEL*2,station.stemIndex);
     if(!hit || hit.row!==row) return null;
     const local=log.group.worldToLocal(worldStart.addScaledVector(direction,hit.t));
     local.addScaledVector(radial,offset);

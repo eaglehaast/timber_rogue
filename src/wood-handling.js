@@ -1,5 +1,6 @@
 import * as THREE from 'three';
 import { pointAt } from './maple.js';
+import { logStem } from './log-cut.js';
 import { VOXEL } from './trunk.js';
 
 export const HOLD_DROP_LOW = -0.32, PICK_RANGE = 3.6;
@@ -96,7 +97,7 @@ export function voxelSawSections(body, log, requiresCutting) {
     high = row;
   }
   if (high < low) return [];
-  const candidates = new Set(log.cutRows ?? []);
+  const candidates = new Set(log.cutRows?.keys());
   const step = Math.round(FALLEN_STEM_STEP / VOXEL);
   for (let row = low + step; row <= high - step; row += step) candidates.add(row);
   if (body.voxels === log && high - low >= 2 && high - low < 2 * step && requiresCutting) {
@@ -110,18 +111,22 @@ export function voxelSawSections(body, log, requiresCutting) {
   }
   const sections = [];
   for (const row of [...candidates].sort((a, b) => a - b)) {
-    let minX = Infinity, maxX = -Infinity, minZ = Infinity, maxZ = -Infinity;
+    const bounds = new Map();
     for (let k = 0; k < log.m; k++) for (let i = 0; i < log.n; i++) {
       if (!log.at(i, row, k)) continue;
-      minX = Math.min(minX, log.x(i));
-      maxX = Math.max(maxX, log.x(i));
-      minZ = Math.min(minZ, log.z(k));
-      maxZ = Math.max(maxZ, log.z(k));
+      const stemIndex = logStem(log, row, i, k), x = log.x(i), z = log.z(k);
+      const box = bounds.get(stemIndex);
+      if (!box) bounds.set(stemIndex, { row, stemIndex, minX:x, maxX:x, minZ:z, maxZ:z });
+      else {
+        box.minX = Math.min(box.minX, x); box.maxX = Math.max(box.maxX, x);
+        box.minZ = Math.min(box.minZ, z); box.maxZ = Math.max(box.maxZ, z);
+      }
     }
-    if (!Number.isFinite(minX)) continue;
-    const width = maxX - minX + VOXEL, depth = maxZ - minZ + VOXEL;
-    if (Math.min(width, depth) < 0.1 && !log.cutRows?.has(row)) continue;
-    sections.push({ row, minX, maxX, minZ, maxZ, radius: Math.max(width, depth) / 2 });
+    for (const box of bounds.values()) {
+      const width = box.maxX - box.minX + VOXEL, depth = box.maxZ - box.minZ + VOXEL;
+      if (Math.min(width, depth) < 0.1 && !log.cutRows?.get(row)?.has(box.stemIndex)) continue;
+      sections.push({ ...box, radius: Math.max(width, depth) / 2 });
+    }
   }
   return sections;
 }
