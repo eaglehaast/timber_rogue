@@ -327,6 +327,9 @@ for(let cut=0;cut<4&&game.probe().saw;cut++) {
     assert.deepEqual(saw.q,rotation,'клавиши, кнопки и движение прицела не меняют наклон лежащей древесины');
   }
   const playerAtCut=game.probe().player.pos.clone();
+  const center=spatialNodes(tree,game.engineeringAccessRange()).find(n=>saw.log
+    ? n.station.log===saw.log && n.row===saw.kerf.row
+    : n.station.limb===saw.limb && n.station.axis===saw.kerf.axis && Math.abs(n.point.s-saw.kerf.s)<1e-6).point.world;
   key('keydown','Space');
   for(let i=0;i<250 && game.probe().saw===saw;i++) tick();
   assert.notEqual(game.probe().saw,saw,`пропил ${cut+1} завершился`);
@@ -372,11 +375,12 @@ for(let cut=0;cut<4&&game.probe().saw;cut++) {
   assert.ok(next?.fallenWoodCut,`после пропила ${cut+1} сразу выбрана точка`);
   const nearby=spatialNodes(tree,game.engineeringAccessRange())
     .filter(({station,point})=>station.body
-      && Math.hypot(point.world.x-playerAtCut.x,point.world.z-playerAtCut.z)<1.76)
+      && Math.hypot(point.world.x-center.x,point.world.z-center.z)<1.76)
     .sort((a,b)=>a.point.world.distanceToSquared(playerAtCut)-b.point.world.distanceToSquared(playerAtCut));
-  const nearest=nearby.find(n=>saw.log ? n.station.log===saw.log && n.station.stemIndex===saw.kerf.stem
-    : n.station.limb===saw.limb && n.station.axis===saw.kerf.axis)
-    ?? (saw.log && nearby.find(n=>n.station.log?.shape===saw.log.shape)) ?? nearby[0];
+  const trunks=nearby.filter(n=>n.station.log || n.station.axis.stem!==undefined);
+  const same=trunks.filter(n=>saw.log ? n.station.log?.shape===saw.log.shape && n.station.stemIndex===saw.kerf.stem
+    : n.station.axis===saw.kerf.axis);
+  const nearest=same.sort((a,b)=>b.station.length-a.station.length)[0] ?? trunks[0] ?? nearby[0];
   assert.ok(nearest,'доступна следующая точка на древесине того же дерева');
   if(nearest.point.kind==='log') {
     assert.ok(next.log===nearest.point.log);

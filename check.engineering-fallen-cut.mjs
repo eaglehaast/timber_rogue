@@ -206,8 +206,9 @@ assert.ok(piece.voxels.skin === log.skin, 'текстуры взяты из ис
 const movedRow=lowerRow+log.floor-piece.voxels.floor;
 assert.ok(piece.voxels.cutRows.has(movedRow),'незавершённый пропил перешёл на отделённый комель');
 assert.equal(countRow(piece.voxels,movedRow),lowerAfter,'повреждение сохранилось в геометрии отделённого комля');
-assert.ok(spatialNodes(tree,game.engineeringAccessRange()).some(node=>node.station.log===piece.voxels && node.row===movedRow),
-  'сохранённый пропил доступен для продолжения после разделения');
+assert.ok(piece.voxels.ny*VOXEL<=1);
+assert.ok(!spatialNodes(tree,game.engineeringAccessRange()).some(node=>node.station.log===piece.voxels),
+  'старый надпил не возвращает точки на короткий отпил');
 assert.ok(tree.world.bodies.some(item => item.limbs?.length), 'крона осталась на другом теле');
 assert.equal(falls, 1, 'разделка не запускает повторную валку');
 assertPlayerCamera();
@@ -273,12 +274,7 @@ game.clearEngineeringCut();
 const withOldCut=spatialNodes(tree,game.engineeringAccessRange());
 const baseNode=withOldCut.find(node=>node.station.part===fork.station.part && node.point.s===fork.point.s);
 const oldNode=withOldCut.find(node=>node.station.part===fork.station.part && node.point.s===oldS);
-assert.ok(baseNode && oldNode,'основание и начатый пропил остаются доступны');
-assert.ok(directions.some(d=>chooseSpatialNeighbor(baseNode,[oldNode],d,camera,1)===oldNode),
-  'к начатому пропилу можно перейти от основания');
-game.setEngineeringCut({...oldNode.point,tilt:0});
-assert.equal(game.probe().saw.kerf,oldCut.kerf,'старый пропил найден для продолжения');
-game.clearEngineeringCut();
+assert.ok(baseNode && !oldNode,'старый надпил вне основания не создаёт точку разделки');
 
 let approach;
 for (const node of branches.filter(n => n.station.axis === fork.station.axis)) {
@@ -359,9 +355,8 @@ assert.ok(pieceBranch.position.y < pieceStart.y - .1
   'отделённая ветвь упала к земле');
 assert.ok(pieceBranch.limb.kerfs.includes(oldCut.kerf) && oldCut.kerf.mark.parent === pieceBranch.limb.group,
   'незавершённый пропил следует за отделённой ветвью');
-assert.ok(spatialNodes(tree,game.engineeringAccessRange())
-  .some(node=>node.station.limb===pieceBranch.limb && node.point.s===oldS),
-  'точка незавершённого пропила следует за древесиной');
+assert.ok(!spatialNodes(tree,game.engineeringAccessRange())
+  .some(node=>node.station.body===pieceBranch),'отделённая ветка не предлагает резов');
 assertWalkThroughFragments();
 const restingPosition=remaining.position.clone(), restingRotation=remaining.quaternion.clone();
 for(let i=0;i<250;i++) game.tick(now+=40,.04);

@@ -9,8 +9,7 @@ import { utilityThreats } from './utility-collision.js';
 import { ENGINEERING_RING_STEP, ringHeights, pointAzimuth, trunkSurfacePoint } from './engineering-geometry.js';
 import { pointKeys, stepAngle } from './engineering-input.js';
 import { pointAt, girth } from './maple.js';
-import { Body } from './bodies.js';
-import { classifyLimbBody, FALLEN_STEM_STEP, isFallenSideBranch, limbSawCandidates, voxelSawSections } from './wood-handling.js';
+import { FALLEN_STEM_STEP, isFallenSideBranch, limbSawCandidates, voxelSawSections } from './wood-handling.js';
 import { VOXEL } from './trunk.js';
 import { hitLog } from './log-cut.js';
 import { crownEnvelope, fallPlan, paintDrawing, drawPlan, drawSection } from './engineering-drawing.js';
@@ -107,32 +106,27 @@ function spatialStations(tree, range, target, nearby) {
     if(target && body!==target) continue;
     if(nearby && Math.hypot(tree.base.x+body.position.x-nearby.x,tree.base.z+body.position.z-nearby.z)
         > body.reach+APPROACH_RADIUS) continue;
-    const hasWoodBody = body.limb?.parts?.length || body.limbs?.some(limb => limb.parts.length)
-      || body.voxels || body.logs?.length;
-    const requiresCutting = hasWoodBody && body instanceof Body
-      ? (body.wood ?? classifyLimbBody(body).wood).requiresCutting
-      : false;
     for(const limb of body.limbs ?? (body.limb ? [body.limb] : [])) {
       limb.group.updateWorldMatrix(true,false);
       for(const part of limb.parts) {
         const axis=part.axis, first=Math.max(limb.root(axis),part.from), rows=[];
-        for(const { s: row } of limbSawCandidates(body,limb,requiresCutting,part)) {
+        for(const { s: row } of limbSawCandidates(body,limb,part)) {
           const q=pointAt(axis,row);
           const world=limb.group.localToWorld(q.p.clone());
           if(world.y+q.r<range.min || world.y-q.r>range.max) continue;
           rows.push(row);
         }
-        if(rows.length) stations.push({kind:'branch',stemIndex:limb.stem,axis,limb,part,body,rows,first,topOnly:true});
+        if(rows.length) stations.push({kind:'branch',stemIndex:limb.stem,axis,limb,part,body,rows,first,length:part.to-first,topOnly:true});
       }
     }
     for(const log of body.voxels ? [body.voxels] : body.logs ?? []) {
       log.group.updateWorldMatrix(true,false);
       const byStem=new Map();
-      for(const {row,stemIndex,minX,maxX,minZ,maxZ,radius} of voxelSawSections(body,log,requiresCutting)) {
+      for(const {row,stemIndex,minX,maxX,minZ,maxZ,radius,length} of voxelSawSections(log)) {
         const center=V((minX+maxX)/2,log.y(row),(minZ+maxZ)/2);
         const world=log.group.localToWorld(center.clone());
         if(world.y+radius<range.min || world.y-radius>range.max) continue;
-        if(!byStem.has(stemIndex)) byStem.set(stemIndex,{kind:'log',log,body,stemIndex,stems:tree.stems,rows:[],sections:new Map(),topOnly:true});
+        if(!byStem.has(stemIndex)) byStem.set(stemIndex,{kind:'log',log,body,stemIndex,length,stems:tree.stems,rows:[],sections:new Map(),topOnly:true});
         const {rows,sections}=byStem.get(stemIndex);
         rows.push(row);sections.set(row,{center,radius});
       }
@@ -271,9 +265,17 @@ export function nextFallenCut(nodes, player, previous) {
   let best=null, priority=-1;
   for(const node of nodes) {
     const s=node.station;
-    const rank=previous && sameStation({station:previous},node) ? 2
-      : previous?.log && s.log && s.tree===previous.tree && s.log.shape===previous.log.shape ? 1 : 0;
-    if(rank<priority || rank===priority && best.point.world.distanceToSquared(player)<=node.point.world.distanceToSquared(player)) continue;
+    const trunk=s.kind==='log' || s.axis?.stem!==undefined;
+    const continuation=previous && s.tree===previous.tree && (s.log
+      ? s.log.shape===previous.log?.shape && s.stemIndex===previous.stemIndex
+      : s.axis===previous.axis);
+    const rank=trunk ? (continuation ? 2 : 1) : 0;
+    if(rank<priority) continue;
+    if(rank===priority) {
+      if(continuation && s.length!==best.station.length) {
+        if(s.length<best.station.length) continue;
+      } else if(best.point.world.distanceToSquared(player)<=node.point.world.distanceToSquared(player)) continue;
+    }
     priority=rank;
     best=node;
   }
