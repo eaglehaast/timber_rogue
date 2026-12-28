@@ -54,14 +54,6 @@ export function showGapArrows(phase, saw) {
   return phase==='work' && Boolean(saw && !saw.limb && !saw.kerf && saw.depth>0);
 }
 
-export function gapIndicator(sample, previous, dt) {
-  const change=sample?.change;
-  const state=change==null || Math.abs(change)<.001 ? 'neutral' : change>0 ? 'opening' : 'compression';
-  const pulse=state==='neutral' ? 0 : state!==previous.state ? .4 : Math.max(0,previous.pulse-dt);
-  const label=state==='neutral' ? '' : (change>0?'+':'−')+Math.round(Math.abs(change)*1000)+' мм';
-  return {state,pulse,label};
-}
-
 function hasTrunkWood(tree, stem, point, azimuth) {
   const y=point.y-tree.base.y, radius=stem.outline(azimuth,y), center=stem.center(y);
   const direction=V(Math.cos(azimuth),0,Math.sin(azimuth));
@@ -407,68 +399,68 @@ function makeSector(secondary=false) {
   }};
 }
 
-export function separateGapIndicators(points,width,height) {
-  const result=points.map(point=>point && {...point});
-  if(!result[0] || !result[1]) return result;
-  const dx=result[1].x-result[0].x, dy=result[1].y-result[0].y;
-  const overlapX=width-Math.abs(dx), overlapY=height-Math.abs(dy);
-  if(overlapX<=0 || overlapY<=0) return result;
-  const axis=overlapX<=overlapY?'x':'y', delta=axis==='x'?dx:dy;
-  const shift=(axis==='x'?overlapX:overlapY)/2 * (delta<0?-1:1);
-  result[0][axis]-=shift; result[1][axis]+=shift;
-  return result;
-}
-
 export function makeGapArrows(camera,container) {
-  const labels=[...container.querySelectorAll('.eng-gap-indicator')];
-  const lines=[...container.querySelectorAll('.eng-gap-lines line')];
-  const paths=labels.map(label=>[...label.querySelectorAll('path')]);
-  const texts=labels.map(label=>label.querySelector('text'));
+  const marks=[...container.querySelectorAll('.eng-gap-indicator')].map(label=>({
+    label, paths:label.querySelectorAll('path'), title:label.querySelector('text'),
+    value:label.querySelector('.gap-mm'), fade:0, sign:0, anchor:new THREE.Vector3(),
+  }));
   const projected=new THREE.Vector3();
-  let currentSaw=null, indicators=[{state:'neutral',pulse:0},{state:'neutral',pulse:0}];
-  const setVisible=(element,visible)=>visible?element.removeAttribute('hidden'):element.setAttribute('hidden','');
+  let currentSaw=null;
   function hide() {
-    labels.forEach(label=>setVisible(label,false));
-    lines.forEach(line=>setVisible(line,false));
+    if(!currentSaw)return;
     currentSaw=null;
-    indicators=[{state:'neutral',pulse:0},{state:'neutral',pulse:0}];
+    for(const mark of marks) {
+      mark.label.setAttribute('hidden','');
+      mark.fade=mark.sign=0;
+    }
   }
-  return {
-    update(tree,saw,samples,active,dt) {
-      if(!active) {hide();return;}
-      if(saw!==currentSaw) {hide();currentSaw=saw;}
-      tree.root.updateWorldMatrix(true,false);
-      const anchors=[null,null];
-      samples.forEach((sample,i)=>{
-        const indicator=indicators[i]=gapIndicator(sample,indicators[i],dt), label=labels[i];
-        setVisible(label,indicator.state!=='neutral');
-        setVisible(lines[i],false);
-        if(indicator.state!=='neutral') {
-          projected.copy(tree.root.localToWorld(sample.point.clone())).project(camera);
-          if(projected.z < -1 || projected.z > 1) {setVisible(label,false);return;}
-          anchors[i]={x:(projected.x+1)*container.clientWidth/2,y:(1-projected.y)*container.clientHeight/2};
-          const opening=indicator.state==='opening';
-          paths[i][0].setAttribute('transform',opening?'rotate(180 40 30)':'');
-          paths[i][1].setAttribute('transform','translate(0 152) scale(1 -1)'+(opening?' rotate(180 40 30)':''));
-          for(const path of paths[i]) path.setAttribute('fill',opening?'#58BF83':'#ED6553');
-          texts[i].setAttribute('fill',opening?'#276A46':'#AD3D30');
-          texts[i].textContent=indicator.label;
-          label.style.filter=`brightness(${1+indicator.pulse/.4*.25})`;
+  function update(tree,saw,samples,active,dt) {
+    if(!active){hide();return;}
+    if(saw!==currentSaw){hide();currentSaw=saw;}
+    tree.root.updateWorldMatrix(true,false);
+    const width=container.clientWidth, height=container.clientHeight;
+    const right=projected.set(1,0,0).applyQuaternion(saw.q).transformDirection(tree.root.matrixWorld)
+      .transformDirection(camera.matrixWorldInverse).x>=0 ? 1 : -1;
+    marks.forEach((mark,i)=>{
+      const {label,paths,title,value,anchor}=mark;
+      const sample=samples[i], change=sample?.change;
+      const sign=Math.abs(change)>=.001 ? Math.sign(change) : 0;
+      if(sign && (!mark.fade || mark.sign===sign)) {
+        // Измерение переходит между волокнами. Метка остаётся на месте начала реза.
+        if(!mark.sign)anchor.copy(sample.point);
+        mark.sign=sign;
+        mark.fade=Math.min(1,mark.fade+dt/.7);
+        const mm=Math.round(Math.abs(change)*1000);
+        if(mark.mm!==sign*mm) {
+          mark.mm=sign*mm;
+          label.style.color=sign>0?'#bee1bd':'#f1b09c';
+          title.textContent=sign>0?'Расширение':'Сжатие';
+          value.textContent=(sign>0?'+':'−')+mm+' мм';
         }
+      } else {
+        if(!mark.fade)return;
+        mark.fade=Math.max(0,mark.fade-dt/.5);
+        if(!mark.fade){label.setAttribute('hidden','');return;}
+      }
+      projected.copy(anchor).applyMatrix4(tree.root.matrixWorld).project(camera);
+      if(Math.abs(projected.z)>1){label.setAttribute('hidden','');return;}
+      const side=i?right:-right;
+      const x=THREE.MathUtils.clamp((1+projected.x)*width/2,22,width-22);
+      const y=THREE.MathUtils.clamp((1-projected.y)*height/2,46,height-32);
+      label.removeAttribute('hidden');
+      label.style.left=x+'px';label.style.top=y+'px';
+      label.style.opacity=THREE.MathUtils.smoothstep(mark.fade,0,1);
+      const h=14+THREE.MathUtils.clamp(mark.mm,-8,8);
+      paths.forEach((path,j)=>{
+        const u=j?1:-1;
+        path.setAttribute('d',`M${-13*side} ${u*h}h${19*side}v${5*u}`);
       });
-      const positions=separateGapIndicators(anchors,80,152);
-      positions.forEach((point,i)=>{
-        if(!point)return;
-        labels[i].style.left=point.x+'px';labels[i].style.top=point.y+'px';
-        const anchor=anchors[i];
-        if(anchor.x===point.x && anchor.y===point.y)return;
-        const line=lines[i];setVisible(line,true);
-        line.setAttribute('x1',anchor.x);line.setAttribute('y1',anchor.y);
-        line.setAttribute('x2',point.x);line.setAttribute('y2',point.y);
-      });
-    },
-    hide,
-  };
+      const tx=THREE.MathUtils.clamp(x+side*32,44,width-44);
+      title.setAttribute('x',tx-x);
+      value.setAttribute('x',THREE.MathUtils.clamp(x+side*34,23,width-23)-x);
+    });
+  }
+  return {update,hide};
 }
 
 export function engineeringBench({game,camera,canvas,scene,reset,obstacles,resumeAtTree,spawn,buildings,utilityObstacles=[]}) {

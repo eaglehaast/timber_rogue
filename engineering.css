@@ -63,11 +63,10 @@ body[data-mode="engineering"]:not(.touch) #stick { display: none; }
 kbd { font: 11px ui-monospace,Menlo,monospace; color: var(--muted); }
 #eng-gap-labels { position: absolute; inset: 0; pointer-events: none; }
 #eng-gap-labels [hidden] { display: none; }
-.eng-gap-lines { position: absolute; width: 100%; height: 100%; overflow: visible; }
-.eng-gap-lines line { stroke: #383B32; stroke-width: 1; }
-.eng-gap-indicator { position: absolute; width: 80px; height: 152px; transform: translate(-50%,-50%); overflow: visible; }
-.eng-gap-indicator path { stroke: #383B32; stroke-width: 1.5; }
-.eng-gap-indicator text { font: bold 18px Arial,sans-serif; }
+.eng-gap-indicator { position: absolute; width: 2px; height: 2px; transform: translate(-50%,-50%); overflow: visible; }
+.eng-gap-indicator path { fill: none; stroke: currentColor; stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; }
+.eng-gap-indicator text { text-anchor: middle; font: 12px Georgia,serif; fill: currentColor; text-shadow: 0 1px 2px #493f34; }
+.eng-gap-indicator .gap-mm { font-size: 13px; fill: #eee5ce; }
 .eng-sheet {
   position: absolute; inset: var(--head) 0 0 auto; width: var(--side); overflow: auto; overscroll-behavior: contain;
   padding: clamp(14px,2vw,28px); border-left: 1px solid var(--ink); background: var(--paper);

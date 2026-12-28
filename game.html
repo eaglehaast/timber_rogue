@@ -6,7 +6,7 @@
   <meta name="theme-color" content="#18231f">
   <title>Sviyaga Legacy: Tree Cutting Simulator</title>
   <link rel="stylesheet" href="style.css?v=sviyaga-ink-1">
-  <link rel="stylesheet" href="engineering.css?v=wood-drawing-1">
+  <link rel="stylesheet" href="engineering.css?v=gap-ticks-5">
   <link rel="stylesheet" href="mobile-saw.css?v=wood-drawing-1">
   <script type="importmap">
     { "imports": {
@@ -63,7 +63,7 @@
       "./src/engineering-fork.js": "./src/engineering-fork.js?v=saw-fork-1",
       "./src/village.js": "./src/village.js?v=fall-framing",
       "./src/yard-fall-view.js": "./src/yard-fall-view.js?v=fall-framing",
-      "./src/engineering-bench.js": "./src/engineering-bench.js?v=yard-cuts-1",
+      "./src/engineering-bench.js": "./src/engineering-bench.js?v=gap-ticks-5",
       "./src/yard-targets.js": "./src/yard-targets.js?v=close-wood",
       "./src/yard-marks.js": "./src/yard-marks.js?v=close-wood",
       "./src/mobile-walk.js": "./src/mobile-walk.js?v=firewood",
@@ -199,18 +199,15 @@
         <div class="eng-view"><div class="eng-caption"><b id="eng-status" role="status">Осмотр дерева</b><span id="eng-hint"></span></div>
           <div id="eng-utility-warning" class="eng-utility-warning" role="status" aria-live="polite" aria-atomic="true" aria-hidden="true"></div>
           <div id="eng-gap-labels">
-            <svg class="eng-gap-lines" aria-hidden="true"><line hidden></line><line hidden></line></svg>
-            <svg class="eng-gap-indicator" viewBox="0 0 80 152" hidden aria-hidden="true">
-              <path d="M36 8 H44 V32 H51 L40 52 L29 32 H36 Z"></path>
-              <path d="M36 8 H44 V32 H51 L40 52 L29 32 H36 Z"></path>
-              <rect x="4" y="62" width="72" height="28" rx="3" fill="#EEE9DC"></rect>
-              <text x="40" y="76" text-anchor="middle" dominant-baseline="central"></text>
+            <svg class="eng-gap-indicator" viewBox="-1 -1 2 2" hidden aria-hidden="true">
+              <path/><path/>
+              <text y="-32"></text>
+              <text class="gap-mm" y="-14"></text>
             </svg>
-            <svg class="eng-gap-indicator" viewBox="0 0 80 152" hidden aria-hidden="true">
-              <path d="M36 8 H44 V32 H51 L40 52 L29 32 H36 Z"></path>
-              <path d="M36 8 H44 V32 H51 L40 52 L29 32 H36 Z"></path>
-              <rect x="4" y="62" width="72" height="28" rx="3" fill="#EEE9DC"></rect>
-              <text x="40" y="76" text-anchor="middle" dominant-baseline="central"></text>
+            <svg class="eng-gap-indicator" viewBox="-1 -1 2 2" hidden aria-hidden="true">
+              <path/><path/>
+              <text y="-32"></text>
+              <text class="gap-mm" y="-14"></text>
             </svg>
           </div>
           <div class="eng-adjust" id="eng-adjust" hidden>
