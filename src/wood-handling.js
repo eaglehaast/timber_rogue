@@ -11,6 +11,7 @@ export const MAX_DRAG_MASS_KG = 1200;
 const GROUND_DISTANCE = 3.1, FORK_DRAG_MAX_CM = 300;
 const BRANCH_DRAG_LENGTH_CM = 100;
 const MIN_DETACHED_LENGTH = 0.5;
+const FINISHED_LOG = 1;
 export const FALLEN_STEM_STEP = 0.5;
 const pileLengthText = `${WOODPILE_MIN_CM}–${WOODPILE_MAX_CM} см`;
 
@@ -55,28 +56,23 @@ export function isFallenSideBranch(body, limb, axis) {
   return false;
 }
 
-export function limbSawCandidates(body, limb, requiresCutting, selectedPart) {
-  const separate = Boolean(body.limb || body.limbs && !body.logs?.length);
+export function limbSawCandidates(body, limb, selectedPart) {
   const candidates = [];
   for (const part of limb.parts) {
     if (selectedPart && selectedPart !== part) continue;
     const { axis } = part, first = Math.max(limb.root ? limb.root(axis) : part.from, part.from), points = [];
     const stem = axis.stem !== undefined;
-    const short = body.limb && body.limb.parts[0].to - body.limb.parts[0].from < MIN_DETACHED_LENGTH;
-    const sideBranch = isFallenSideBranch(body, limb, axis);
-    const main = separate && part === limb.parts[0] && !sideBranch;
-    if ((stem && !short) || main) {
-      for (let s = first + FALLEN_STEM_STEP; s <= part.to - MIN_DETACHED_LENGTH + 1e-6; s += FALLEN_STEM_STEP) {
+    if (stem) {
+      if (part.to - first <= FINISHED_LOG + 1e-6) continue;
+      for (let s = first + FALLEN_STEM_STEP; s <= part.to - MIN_DETACHED_LENGTH + 1e-6; s += FALLEN_STEM_STEP)
         points.push(s);
-      }
-      if (main && !points.length && part.to - first > 2 * VOXEL && requiresCutting) {
-        points.push((first + part.to) / 2);
-      }
-    } else if (!stem && !short && (sideBranch || !part.cutFrom) && first < part.to) {
+      for (const kerf of limb.kerfs ?? [])
+        if (kerf.axis === axis && kerf.s >= first && kerf.s < part.to) points.push(kerf.s);
+    } else {
+      // Только место крепления к стволу. У отделённой ветви остаются свои побеги.
+      if (first >= part.to || axis.parent && axis.parent.stem === undefined
+        || !isFallenSideBranch(body, limb, axis)) continue;
       points.push(first);
-    }
-    for (const kerf of limb.kerfs ?? []) {
-      if (kerf.axis === axis && kerf.s >= part.from && kerf.s < part.to) points.push(kerf.s);
     }
     for (const s of [...new Set(points)].sort((a, b) => a - b)) {
       const started = limb.kerfs?.some(kerf => kerf.axis === axis && kerf.s === s) ?? false;
@@ -89,26 +85,18 @@ export function limbSawCandidates(body, limb, requiresCutting, selectedPart) {
   return candidates;
 }
 
-export function voxelSawSections(body, log, requiresCutting) {
+export function voxelSawSections(log) {
   let low = log.ny, high = -1;
   for (let row = 0; row < log.ny; row++) {
     if (![0, 4, 8, 12].some(offset => log.sums[row * 16 + offset] > 0)) continue;
     low = Math.min(low, row);
     high = row;
   }
-  if (high < low) return [];
+  const length = (high - low + 1) * VOXEL;
+  if (length <= FINISHED_LOG) return [];
   const candidates = new Set(log.cutRows?.keys());
   const step = Math.round(FALLEN_STEM_STEP / VOXEL);
   for (let row = low + step; row <= high - step; row += step) candidates.add(row);
-  if (body.voxels === log && high - low >= 2 && high - low < 2 * step && requiresCutting) {
-    const middle = (low + high) / 2;
-    const interior = [];
-    for (let row = low + 1; row < high; row++) {
-      if ([0, 4, 8, 12].some(offset => log.sums[row * 16 + offset] > 0)) interior.push(row);
-    }
-    interior.sort((a, b) => Math.abs(a - middle) - Math.abs(b - middle));
-    if (interior.length) candidates.add(interior[0]);
-  }
   const sections = [];
   for (const row of [...candidates].sort((a, b) => a - b)) {
     const bounds = new Map();
@@ -125,17 +113,17 @@ export function voxelSawSections(body, log, requiresCutting) {
     for (const box of bounds.values()) {
       const width = box.maxX - box.minX + VOXEL, depth = box.maxZ - box.minZ + VOXEL;
       if (Math.min(width, depth) < 0.1 && !log.cutRows?.get(row)?.has(box.stemIndex)) continue;
-      sections.push({ ...box, radius: Math.max(width, depth) / 2 });
+      sections.push({ ...box, length, radius: Math.max(width, depth) / 2 });
     }
   }
   return sections;
 }
 
-function hasSawableGeometry(body, requiresCutting) {
+function hasSawableGeometry(body) {
   const limbs = body.limbs ?? (body.limb ? [body.limb] : []);
-  if (limbs.some(limb => limbSawCandidates(body, limb, requiresCutting).length > 0)) return true;
+  if (limbs.some(limb => limbSawCandidates(body, limb).length > 0)) return true;
   const logs = body.voxels ? [body.voxels] : body.logs ?? [];
-  return logs.some(log => voxelSawSections(body, log, requiresCutting).length > 0);
+  return logs.some(log => voxelSawSections(log).length > 0);
 }
 
 function assertDragWhenUncuttable(canSaw, canDrag, mass) {
@@ -177,7 +165,7 @@ export function classifyLimbBody(body) {
     l.parts.some(p => p.axis.stem !== undefined && Math.round((p.to - p.from) * 100) > FORK_DRAG_MAX_CM)))) {
     const actualMass = 1 / body.invMass;
     const mass = Math.round(actualMass * 10) / 10;
-    const canSaw = hasSawableGeometry(body, true);
+    const canSaw = hasSawableGeometry(body);
     const tooHeavy = actualMass > MAX_DRAG_MASS_KG && canSaw;
     const canDrag = !tooHeavy;
     assertDragWhenUncuttable(canSaw, canDrag, mass);
@@ -219,7 +207,7 @@ export function classifyLimbBody(body) {
     const needsBranchTrim = isThickStem && hasMajorFork;
     const fromBranch = mainPart.axis.level > 0 && mainPart.axis.stem === undefined;
     const requiresCutting = !fromBranch && isThickStem && cm > (hasMajorFork ? FORK_DRAG_MAX_CM : WOODPILE_MAX_CM);
-    const canSaw = hasSawableGeometry(body, requiresCutting);
+    const canSaw = hasSawableGeometry(body);
     const tooHeavy = actualMass > MAX_DRAG_MASS_KG && canSaw;
     const canRoll = !tooHeavy && canSaw && !requiresCutting && isLog && cm <= WOODPILE_MAX_CM && mass > 30;
     const canDrag = !tooHeavy && !canRoll &&
@@ -284,7 +272,7 @@ export function classifyLimbBody(body) {
   const actualMass = 1 / body.invMass;
   const mass = Math.round(actualMass * 10) / 10;
   const requiresCutting = isTwinBase || cm > WOODPILE_MAX_CM;
-  const canSaw = hasSawableGeometry(body, requiresCutting);
+  const canSaw = hasSawableGeometry(body);
   const tooHeavy = actualMass > MAX_DRAG_MASS_KG && canSaw;
   const canRoll = !tooHeavy && canSaw && !requiresCutting && cm <= WOODPILE_MAX_CM && mass > 30;
   const canDrag = !tooHeavy && !canRoll && (cm > WOODPILE_MAX_CM || mass > 30 || !canSaw);
