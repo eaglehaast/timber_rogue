@@ -77,9 +77,9 @@ function hasTrunkWood(tree, stem, point, azimuth) {
 
 export { isFallenSideBranch };
 
-function spatialStations(tree, range, target) {
+function spatialStations(tree, range, target, nearby) {
   const stations=[];
-  if (!target || target === tree) tree.shape.stems.forEach((stem,stemIndex) => {
+  if (!nearby && (!target || target === tree)) tree.shape.stems.forEach((stem,stemIndex) => {
     const stump=tree.stumps[stemIndex], standing=Boolean(tree.standing & (1<<stemIndex));
     if(!standing && stump===undefined) return;
     const rows=heights.flatMap((height,index)=>
@@ -87,7 +87,7 @@ function spatialStations(tree, range, target) {
         && (stump===undefined || height<stump) ? [index] : []);
     if(rows.length) stations.push({kind:'trunk',stemIndex,stump,rows});
   });
-  if (!target) tree.stems.forEach((stem,stemIndex) => {
+  if (!nearby && !target) tree.stems.forEach((stem,stemIndex) => {
     if(!(tree.standing & (1<<stemIndex)) || tree.done && (tree.body & (1<<stemIndex))) return;
     for(const limb of [stem.crown,...stem.lows.map(low=>low.limb)]) {
       limb.group.updateWorldMatrix(true,false);
@@ -112,6 +112,8 @@ function spatialStations(tree, range, target) {
   });
   for(const body of tree.world.bodies) {
     if(target && body!==target) continue;
+    if(nearby && Math.hypot(tree.base.x+body.position.x-nearby.x,tree.base.z+body.position.z-nearby.z)
+        > body.reach+APPROACH_RADIUS) continue;
     const hasWoodBody = body.limb?.parts?.length || body.limbs?.some(limb => limb.parts.length)
       || body.voxels || body.logs?.length;
     const requiresCutting = hasWoodBody && body instanceof Body
@@ -154,9 +156,10 @@ function pointKey(station,row,side,point) {
     station.axis?Math.round(point.s*1e6):row,side].join('/');
 }
 
-export function spatialNodes(tree, range, target) {
+export function spatialNodes(tree, range, target, nearby) {
   const nodes=[];
-  for(const station of spatialStations(tree,range,target)) {
+  for(const station of spatialStations(tree,range,target,nearby)) {
+    if(station.body) station.tree=tree;
     for(const row of station.rows) for(let side=0;side<(station.topOnly?1:8);side++) {
       const point=contact(tree,station,row,side);
       if(!point) continue;
@@ -271,10 +274,14 @@ export function chooseSpatialNeighbor(current,candidates,direction,camera,reach,
   return best?.node??bestBranch?.node??null;
 }
 
-export function nextFallenCut(nodes, player) {
-  let best=null;
+export function nextFallenCut(nodes, player, previous) {
+  let best=null, priority=-1;
   for(const node of nodes) {
-    if(best && best.point.world.distanceToSquared(player)<=node.point.world.distanceToSquared(player)) continue;
+    const s=node.station;
+    const rank=previous && sameStation({station:previous},node) ? 2
+      : previous?.log && s.log && s.tree===previous.tree && s.log.shape===previous.log.shape ? 1 : 0;
+    if(rank<priority || rank===priority && best.point.world.distanceToSquared(player)<=node.point.world.distanceToSquared(player)) continue;
+    priority=rank;
     best=node;
   }
   return best;
@@ -493,7 +500,7 @@ export function engineeringBench({game,camera,canvas,scene,reset,obstacles,resum
   let fallView, focus, lastTool, viewWidth, viewHeight;
   const lastPosition=V(), lastView=new THREE.Matrix4();
   const walk=mobile && walkingPanel(stand,game,$,()=>interact(focus),yard);
-  const keyOf=(s,r,i,p)=>`${tree.slot}/${pointKey(s,r,i,p)}`;
+  const keyOf=(s,r,i,p)=>`${(s.tree??tree).slot}/${pointKey(s,r,i,p)}`;
   const key=()=>keyOf(station,row,side,point);
   const nodes=()=>spatialNodes(tree,game.engineeringAccessRange());
   function status(title,hint='') {
@@ -565,6 +572,7 @@ export function engineeringBench({game,camera,canvas,scene,reset,obstacles,resum
   function seat(s, r, index, useSaved=true) {
     arrows.hide();stop(); if(phase==='work' && point) {storeCut();game.clearEngineeringCut();}
     if(s.kind==='branch') s.limb.group.updateWorldMatrix(true,false);
+    if(s.body && tree!==s.tree) {tree=s.tree;standingMask=null;}
     station=s; row=r; side=index; point=contact(tree,s,r,index);
     const saved=useSaved && history.get(key())?.at(-1);
     tilt=s.body ? 0 : saved?.saw ? saved.tilt : preferredTilt;
@@ -574,7 +582,7 @@ export function engineeringBench({game,camera,canvas,scene,reset,obstacles,resum
     if (lengths) for (const piece of lengths) piece.display = formatWoodLength(piece);
     reversed = null;
     phase='work';
-    if(mobile)available=nodes().map(n=>({...n,id:keyOf(n.station,n.row,n.side,n.point)}));
+    if(mobile)available=(s.body?nearbyWood(point.world):nodes()).map(n=>({...n,id:keyOf(n.station,n.row,n.side,n.point)}));
     else grid.draw(tree,s,r,index);
     $('message').textContent=''; startOrbit(); sync(); previousDrawing=''; read(true);
   }
@@ -626,6 +634,11 @@ export function engineeringBench({game,camera,canvas,scene,reset,obstacles,resum
   function distanceTo(pos,node) {
     const p=node.point.world;
     return Math.hypot(p.x-pos.x,p.z-pos.z);
+  }
+  function nearbyWood(center) {
+    const range=game.engineeringAccessRange();
+    return state().trees.flatMap(t=>spatialNodes(t,range,null,center))
+      .filter(n=>distanceTo(center,n)<APPROACH_RADIUS);
   }
   function accessibleFallen(body, at, pos) {
     return body && Math.hypot(at.x-pos.x,at.z-pos.z)<APPROACH_RADIUS
@@ -691,11 +704,11 @@ export function engineeringBench({game,camera,canvas,scene,reset,obstacles,resum
     const current={station,row,side,point:contact(tree,station,row,side)};
     point=current.point;
     const access=game.engineeringAccessRange();
-    const candidates=spatialNodes(tree,access);
+    const candidates=station.body ? spatialNodes(tree,access,station.body) : spatialNodes(tree,access);
     let next=chooseSpatialNeighbor(current,candidates,direction,camera,access.reach);
     if(!next && station.body) {
       const {pos}=state().player;
-      const other=candidates.filter(n=>n.station.body!==station.body && accessibleFallen(n.station.body,n.point.world,pos));
+      const other=nearbyWood(point.world).filter(n=>n.station.body!==station.body && accessibleFallen(n.station.body,n.point.world,pos));
       next=chooseSpatialNeighbor(current,other,direction,camera,access.reach,true);
     }
     if(next) seat(next.station,next.row,next.side);
@@ -748,7 +761,7 @@ export function engineeringBench({game,camera,canvas,scene,reset,obstacles,resum
     const current=key(), reach=game.engineeringAccessRange().reach, {pos:playerPos}=state().player;
     if(owner===null)for(const node of available){
       const p=node.point, pos=p.world.clone(), body=node.station.body;
-      if(body!==station.body && (!station.body || !tree.world.bodies.includes(body)))continue;
+      if(body!==station.body && (!station.body || !node.station.tree.world.bodies.includes(body)))continue;
       if(p.kind==='trunk'){
         const facing=(camera.position.x-pos.x)*Math.cos(p.azimuth)+(camera.position.z-pos.z)*Math.sin(p.azimuth);
         if(facing<=0)continue;
@@ -1119,8 +1132,8 @@ export function engineeringBench({game,camera,canvas,scene,reset,obstacles,resum
         returnToSurvey(player.pos,'Участок отделился.');
         return;
       }
-      const choices=nodes().filter(n=>accessibleFallen(n.station.body,n.point.world,player.pos));
-      const next=nextFallenCut(choices,player.pos);
+      const choices=nearbyWood(player.pos).filter(n=>accessibleFallen(n.station.body,n.point.world,player.pos));
+      const next=nextFallenCut(choices,player.pos,station);
       if(!next) {leave('Доступных точек разделки больше нет.');return;}
       beginAt(next);
     }

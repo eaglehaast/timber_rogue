@@ -125,8 +125,9 @@ const game=await attachGame({scene,camera,ground:()=>0,groundNormal:(_,__,out)=>
 await game.regrow(()=>27/2**32);
 const tree=game.probe().trees[0];
 const logPieceCount=()=>tree.world.bodies.reduce((count,body)=>count+(body.voxels?1:body.logs?.length??0),0);
-function installFivePieceLog() {
-  const testLength=5;
+const across=process.argv.includes('--across-trees');
+function installLog(owner=tree) {
+  const testLength=across?1.5:5;
   const sourceBody=tree.world.bodies.find(body=>body.logs?.length);
   const sourceLog=sourceBody?.logs[0];
   assert.ok(sourceLog,'падающее дерево содержит настоящий лог для поперечного сечения');
@@ -160,7 +161,8 @@ function installFivePieceLog() {
   const object=new THREE.Group();
   log.group.position.set(0,log.floor*VOXEL,0).sub(center);
   object.add(log.group);
-  tree.root.add(object);
+  if(owner!==tree) origin.add(tree.base).sub(owner.base).add(new THREE.Vector3(0,0,.6));
+  owner.root.add(object);
   const body=new Body(object,{
     mass:DENSITY*volume,
     inertia:inertia.multiplyScalar(DENSITY),
@@ -170,11 +172,11 @@ function installFivePieceLog() {
   });
   body.voxels=log;
   body.fallBranch=true;
-  for(const oldBody of [...tree.world.bodies]) {
+  for(const oldBody of [...owner.world.bodies]) {
     oldBody.object.removeFromParent();
-    tree.world.remove(oldBody);
+    owner.world.remove(oldBody);
   }
-  tree.world.add(body);
+  owner.world.add(body);
   body.park();
   assert.equal(logPieceCount(),1,'до испытания установлен один настоящий воксельный лог');
 }
@@ -195,15 +197,41 @@ if(process.argv.includes('--trace-log-bodies')) {
     limbs:(body.limbs??(body.limb?[body.limb]:[])).length,
   })),null,2));
 }
-if(fivePieces) installFivePieceLog();
+if(across) installLog(game.probe().trees[1]);
+if(fivePieces || across) installLog();
 bench.landed();
-if(fivePieces) {
+if(fivePieces || across) {
   const stand=get('engineering-stand');
   const speed=stand.querySelector('.ms-speed');
   if(mobile) {speed.valueAsNumber=3;speed.oninput();}
   get('eng-cleanup-manual').onclick();
   get('eng-approach').onclick();
   assert.ok(game.probe().saw?.fallenWoodCut,'контролируемый лог сразу предлагает реальную точку реза');
+  if(across) {
+    for(let i=0;i<25;i++) tick();
+    const first=game.probe().saw;
+    key('keydown','Space');
+    for(let i=0;i<40 && !first.depth;i++) tick();
+    key('keyup','Space');
+    assert.ok(first.depth>0 && !first.separated);
+    key('keydown','KeyS');
+    assert.ok(game.probe().saw?.tree!==first.tree && game.probe().saw?.fallenWoodCut,'вниз к соседнему бревну');
+    key('keydown','KeyW');
+    assert.ok(game.probe().saw===first,'возврат к недопилу на другом дереве');
+    key('keydown','Space');
+    for(let i=0;i<500&&game.probe().saw===first;i++) tick();
+    key('keyup','Space');
+    assert.ok(first.separated);
+    const other=game.probe().saw;
+    assert.ok(other?.fallenWoodCut && other.tree!==first.tree);
+    assert.equal(stand.dataset.phase,'work');
+    key('keydown','Space');
+    for(let i=0;i<500&&game.probe().saw===other;i++) tick();
+    key('keyup','Space');
+    assert.ok(other.separated);
+    assert.equal(stand.dataset.phase,'survey');
+    process.exit(0);
+  }
   for(let cut=0;cut<4;cut++) {
     const saw=game.probe().saw;
     assert.ok(saw?.fallenWoodCut,`перед пропилом ${cut+1} выбрана настоящая точка`);
@@ -327,16 +355,19 @@ for(let cut=0;cut<4&&game.probe().saw;cut++) {
   assert.equal(game.probe().round,tree,'переход остаётся на исходном дереве');
   const next=game.probe().saw;
   assert.ok(next?.fallenWoodCut,`после пропила ${cut+1} сразу выбрана точка`);
-  const nearest=spatialNodes(tree,game.engineeringAccessRange())
+  const nearby=spatialNodes(tree,game.engineeringAccessRange())
     .filter(({station,point})=>station.body
       && Math.hypot(point.world.x-playerAtCut.x,point.world.z-playerAtCut.z)<1.76)
-    .sort((a,b)=>a.point.world.distanceToSquared(playerAtCut)-b.point.world.distanceToSquared(playerAtCut))[0];
+    .sort((a,b)=>a.point.world.distanceToSquared(playerAtCut)-b.point.world.distanceToSquared(playerAtCut));
+  const nearest=nearby.find(n=>saw.log ? n.station.log===saw.log && n.station.stemIndex===saw.kerf.stem
+    : n.station.limb===saw.limb && n.station.axis===saw.kerf.axis)
+    ?? (saw.log && nearby.find(n=>n.station.log?.shape===saw.log.shape)) ?? nearby[0];
   assert.ok(nearest,'доступна следующая точка на древесине того же дерева');
   if(nearest.point.kind==='log') {
-    assert.equal(next.log,nearest.point.log);
+    assert.ok(next.log===nearest.point.log);
     assert.equal(next.kerf.row,nearest.point.logRow);
   } else {
-    assert.equal(next.limb,nearest.point.limb);
+    assert.ok(next.limb===nearest.point.limb);
     assert.equal(next.kerf.s,nearest.point.s);
   }
   if(mobile) {
@@ -443,6 +474,8 @@ assert.equal(stand.dataset.phase,'survey','оседание не возобно�
 assert.equal(game.probe().mode,'free');
 assert.equal(game.probe().saw,null);
 
+// Повторяем валку у исходного дерева независимо от того, где закончилась разделка.
+game.enter({x:startX,z:startZ},Math.PI/2,false,false);
 await game.regrow(()=>27/2**32);
 bench.start();
 const secondTree=game.probe().round;
