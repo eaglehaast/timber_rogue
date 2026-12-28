@@ -112,7 +112,7 @@ yard.tick(0.01);
 assert.equal(firstLog.body.object.parent, yard.root, 'первое бревно начинает двигаться первым');
 assert.equal(secondLog.body.object.parent, null, 'следующее бревно ждёт окончания первого');
 assert.equal(firstBranch.object.parent, yard.root, 'сжигание ветвей не ждёт укладки брёвен');
-assert.notEqual(secondBranch.object.parent, yard.root, 'следующая ветвь ждёт окончания предыдущей');
+assert.equal(secondBranch.object.parent, yard.root, 'мелкие ветви падают вместе');
 yard.tick(0.24);
 assert.equal(firstLog.body.object.parent, yard.root);
 assert.equal(secondLog.body.object.parent, null);
@@ -142,14 +142,10 @@ assert.equal(firstBranch.limb.meshes[1].material.transparent, false);
 assert.equal(deposits.length, 0, 'угли не прибавляются до полного прогорания ветви');
 
 for (let i = 0; i < 160 && deposits.length === 0; i++) yard.tick(0.1);
-assert.equal(deposits.length, 1, 'первая ветвь даёт угли после завершения сгорания');
+assert.equal(deposits.length, 2, 'обе ветки охапки дают угли одновременно');
 assert.equal(deposits[0], firstBranch.harvestMass, 'объём углей учитывает массу древесины первой ветви');
 assert.equal(firstBranch.object.parent, null, 'прогоревшая ветвь удаляется из сцены');
-assert.notEqual(secondBranch.object.parent, yard.root, 'вторая ветвь ещё не появилась в костре');
-yard.tick(0.01);
-assert.equal(secondBranch.object.parent, yard.root, 'вторая ветвь начинается после прогорания первой');
-for (let i = 0; i < 160 && deposits.length < 2; i++) yard.tick(0.1);
-assert.equal(deposits.length, 2);
+assert.equal(secondBranch.object.parent, null);
 assert.equal(deposits[1], secondBranch.harvestMass);
 assert.ok(Math.abs(deposits.reduce((sum, mass) => sum + mass, 0) - fuelMass) < 1e-8);
 

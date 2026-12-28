@@ -23,7 +23,7 @@ Object.defineProperty(globalThis, 'navigator', { value: { userAgent: 'node', max
 globalThis.fetch = async file => ({ ok: true, json: async () => JSON.parse(await readFile(file)) });
 THREE.TextureLoader.prototype.loadAsync = async () => new THREE.Texture();
 
-const [{ decodeMaple, plantLimb }, { autoHarvestDiscardBudget, partitionAutoHarvestWithBudget, planAutoLogLengths },
+const [{ decodeMaple, plantLimb }, { canStock, autoHarvestDiscardBudget, partitionAutoHarvestWithBudget, planAutoLogLengths },
   { classifyLimbBody }] = await Promise.all([
   import('./src/maple-library.js'), import('./src/auto-harvest.js'), import('./src/wood-handling.js'),
 ]);
@@ -102,13 +102,19 @@ function run(discardEnabled, data = bytes, partial = false) {
 
 const before = run(false), after = run(true);
 const pile = result => result.logs.filter(limb => classifyLimbBody({ limb }).wood.fitsPile);
-assert.deepEqual(pile(after).map(key), pile(before).map(key), 'пригодные для поленницы части ствола не меняются');
-assert.ok(after.fire.length < before.fire.length, 'ветви остаются на тонкой части ствола');
-assert.ok(Math.abs(after.fire.reduce((sum, limb) => sum + limb.weight.mass, 0) + after.budget.mass
-  - before.fire.reduce((sum, limb) => sum + limb.weight.mass, 0)) < 1e-6);
-const parts = after.fire.flatMap(branch => branch.parts);
-const retained = part => parts.some(piece => piece.axis.id === part.axis.id
-  && piece.from <= part.from + 1e-9 && piece.to >= part.to - 1e-9);
+const stems = result => pile(result).filter(l => l.parts[0].axis.stem !== undefined);
+const branchLogs = result => pile(result).filter(l => l.parts[0].axis.stem === undefined);
+const mass = pieces => pieces.reduce((sum, l) => sum + l.weight.mass, 0);
+function checkDistribution(a,b) {
+  assert.deepEqual(stems(b).map(key), stems(a).map(key), 'поленья из ствола сохранены');
+  assert.ok(Math.abs(mass(b.fire) + mass(branchLogs(b)) + b.budget.mass - mass(a.fire)) < 1e-6);
+}
+checkDistribution(before,after);
+assert.ok(branchLogs(after).length > 0 && mass(after.fire) < mass(before.fire));
+const parts = [...after.fire,...branchLogs(after)].flatMap(branch => branch.parts);
+const retained = part => Math.abs(parts.filter(p => p.axis.id === part.axis.id)
+  .reduce((sum,p) => sum + Math.max(0, Math.min(p.to,part.to)-Math.max(p.from,part.from)),0)
+  - (part.to-part.from)) < 1e-8;
 const removed = before.branches.filter(branch => branch.parts.every(part => !retained(part)));
 assert.ok(removed.length > 0, 'имеются исключаемые обрубки');
 for (const branch of before.branches) {
@@ -122,7 +128,7 @@ for (const branch of before.branches) {
   }
 }
 assert.ok(Math.abs(removed.reduce((sum, branch) => sum + branch.weight.mass, 0) - after.budget.mass) < 1e-6);
-assert.equal(after.fire.reduce((sum, branch) => sum + shoots(branch), 0),
+assert.equal([...after.fire,...branchLogs(after)].reduce((sum, branch) => sum + shoots(branch), 0),
   before.fire.reduce((sum, branch) => sum + shoots(branch), 0), 'художественная листва сохранена');
 const groups = after.fire.filter(branch => branch.parts[0].axis.stem !== undefined && branch.parts.length > 1);
 assert.ok(groups.length > 0, 'сохранены группы ветвей на тонкой оси');
@@ -143,14 +149,11 @@ assert.equal(cappedBudget.mass, 0, 'обрубок дороже оставшег
 
 for (const [data, partial] of [[multiBytes, false], [bytes, true]]) {
   const oldResult = run(false, data, partial), newResult = run(true, data, partial);
-  assert.deepEqual(pile(newResult).map(key), pile(oldResult).map(key));
-  assert.ok(Math.abs(newResult.fire.reduce((sum, limb) => sum + limb.weight.mass, 0) + newResult.budget.mass
-    - oldResult.fire.reduce((sum, limb) => sum + limb.weight.mass, 0)) < 1e-6);
-  assert.ok(newResult.fire.length <= oldResult.fire.length);
+  checkDistribution(oldResult,newResult);
   if (partial) {
     assert.ok(newResult.fire.some(branch => branch.parts[0].axis.stem !== undefined && branch.parts.length > 1),
       'после ручной разделки сохраняется связная группа на тонкой оси');
-    assert.equal(newResult.fire.reduce((sum, branch) => sum + shoots(branch), 0),
+    assert.equal([...newResult.fire,...branchLogs(newResult)].reduce((sum, branch) => sum + shoots(branch), 0),
       oldResult.fire.reduce((sum, branch) => sum + shoots(branch), 0));
     console.log(JSON.stringify({ case: '20-0 после ручного отделения крупной ветви', before: summary(oldResult), after: summary(newResult) }));
   }
@@ -175,6 +178,27 @@ yard.tick(0.48);
 yard.tick(0.01);
 assert.equal(selected.harvestFoliage.parent, selected.group);
 assert.equal(art.count, shoots(selected), 'листва связной группы сохранена при поступлении в костёр');
+yard.reset();
+
+const source = makeLimbs().find(l => l.parts.some(p => p.axis.id === branchLogs(after)[0].parts[0].axis.id));
+const part = source.parts.find(p => p.axis.id === branchLogs(after)[0].parts[0].axis.id);
+const carried = source.parts[0] === part ? source : source.split(part.axis,part.from).dress();
+assert.ok(canStock(classifyLimbBody({limb:carried})));
+assert.ok(partitionAutoHarvestWithBudget(carried,autoHarvestDiscardBudget(carried.weight.mass)).logs.length);
+
+// Девять мелких обрезков дают две охапки, крупный горит отдельно.
+const items = Array.from({length:10}, (_,i) => ({
+  object:new THREE.Group(), wood:{kind:'chunk',mass:i ? .3 : 4,length:.3,radius:.03,cutDir:new THREE.Vector3(0,1,0)}
+}));
+yard.sendToCampfire({object:new THREE.Group(),items});
+const visible = () => items.filter(b => b.object.parent === yard.root).length;
+const counts = [];
+for(let i=0;i<600;i++){
+  yard.tick(.05);
+  if(counts.at(-1)!==visible()) counts.push(visible());
+}
+assert.deepEqual(counts.filter(Boolean),[1,5,4]);
+assert.ok(items.every(b => !b.object.parent));
 yard.reset();
 
 function summary(result) {

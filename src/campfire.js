@@ -438,7 +438,7 @@ export function createWoodyard({ scene, origin = new THREE.Vector3(), yaw = 0, w
   function reset() {
     while (piles.length) removeWood(piles.pop().frame);
     while (stackedObjects.length) removeWood(stackedObjects.pop());
-    while (burningItems.length) removeFuel(burningItems.pop());
+    while (burningItems.length) burningItems.pop().forEach(removeFuel);
     for (const { points } of dustPuffs) {
       points.removeFromParent();
       points.geometry.dispose();
@@ -507,6 +507,7 @@ export function createWoodyard({ scene, origin = new THREE.Vector3(), yaw = 0, w
         throw new Error('sendToCampfire: древесина уже принята');
       objects.add(item.object);
     }
+    const small = [];
     root.updateMatrixWorld(true);
     for (const item of items) {
       acceptedWood.add(item.object);
@@ -518,15 +519,21 @@ export function createWoodyard({ scene, origin = new THREE.Vector3(), yaw = 0, w
         item.wood.cutDir, new THREE.Vector3(Math.cos(yaw), 0, Math.sin(yaw)),
       );
       fuelStaging.attach(item.object);
-      burningItems.push({
+      const fuel = {
         object: item.object, limbs: item.limbs ?? [item.limb], wood: item.wood, local, yaw,
         mass: item.wood.mass, length: item.wood.length, reach: item.reach ?? item.wood.length / 2,
         targetPos, targetQuat, baseScale: item.object.scale.clone(),
         flyT: 0, burnT: 0, flyDuration: FUEL_DROP_DURATION,
         burnDuration: item.wood.kind === 'twig' ? 4.2 : 6.8,
         coatings: null, deposited: false,
-      });
+      };
+      if (fuel.mass < 1.5 && fuel.length <= 1.5) small.push(fuel);
+      else burningItems.push([fuel]);
     }
+    // Делим поровну, чтобы в конце не горел один прутик.
+    const bundles = Array.from({length: Math.ceil(small.length / 8)}, () => []);
+    small.forEach((fuel,i) => bundles[i % bundles.length].push(fuel));
+    burningItems.push(...bundles);
     if (body.items) body.object.removeFromParent();
     onNotice(customNotice ?? (body.items ? `В костёр отправлено частей древесины: ${items.length}` : `В костёр: ${body.wood.title}`));
   }
@@ -635,14 +642,16 @@ export function createWoodyard({ scene, origin = new THREE.Vector3(), yaw = 0, w
     let lit = false;
     if (!burningFuel && burningItems.length) {
       burningFuel = burningItems[0];
-      const b = burningFuel;
-      b.targetPos.y = campfire.heightAt(b.local.x, b.local.y) + b.wood.radius;
-      root.add(b.object);
-      b.object.position.copy(b.targetPos).add(new THREE.Vector3(0, FUEL_APPEAR_HEIGHT, 0));
-      b.object.quaternion.copy(b.targetQuat);
+      const mass = burningFuel.reduce((sum,b) => sum + b.mass, 0);
+      for (const b of burningFuel) {
+        if (burningFuel.length > 1) b.burnDuration = Math.min(6.8, 4.2 + .5 * mass);
+        b.targetPos.y = campfire.heightAt(b.local.x, b.local.y) + b.wood.radius;
+        root.add(b.object);
+        b.object.position.copy(b.targetPos).add(new THREE.Vector3(0, FUEL_APPEAR_HEIGHT, 0));
+        b.object.quaternion.copy(b.targetQuat);
+      }
     }
-    if (burningFuel) {
-      const b = burningFuel;
+    if (burningFuel) for (const b of burningFuel) {
       if (b.flyT < 1) {
         b.flyT = Math.min(1, b.flyT + dt / b.flyDuration);
         const ease = THREE.MathUtils.smoothstep(b.flyT, 0, 1);
@@ -664,13 +673,12 @@ export function createWoodyard({ scene, origin = new THREE.Vector3(), yaw = 0, w
           campfire.deposit(b.local.x, b.local.y, b.mass, b.yaw, b.length);
           b.deposited = true;
         }
-        if (p >= 1) {
-          removeFuel(b);
-          onNotice('Древесина прогорела. На месте излома осели свежие угли.', 2700);
-          burningItems.shift();
-          burningFuel = null;
-        }
       }
+    }
+    if (burningFuel?.every(b => b.deposited)) {
+      burningItems.shift().forEach(removeFuel);
+      burningFuel = null;
+      onNotice('Древесина прогорела. На месте излома осели свежие угли.', 2700);
     }
 
     campfire.tick(dt, elapsed, lit);

@@ -116,17 +116,28 @@ function stemRanges(part) {
   return ranges;
 }
 
+function yieldsLogs(part) {
+  return part.to - part.from >= LOG_MIN &&
+    stemRanges(part).some(([a,b]) => stemFitsWoodpile(part.axis,a,b));
+}
+
+export function canStock(body) {
+  return body.wood.fitsPile || body.limbs?.some(limb => limb.parts.some(yieldsLogs)) ||
+    body.limb?.parts.some(yieldsLogs) || !!body.logs?.length ||
+    !!(body.voxels && body.wood.cm >= WOODPILE_MIN_CM && body.wood.radius >= .055);
+}
+
 function partitionLimb(limb, discard) {
   if (!limb.parts.length) return { logs: [], branches: [] };
   const mainAxis = limb.parts[0].axis;
-  const otherStem = limb.parts.find(part => part.axis !== mainAxis && part.axis.stem !== undefined);
-  if (otherStem) {
-    const detached = limb.split(otherStem.axis, otherStem.from);
+  const otherAxis = limb.parts.find(part => part.axis !== mainAxis && (part.axis.stem !== undefined || yieldsLogs(part)));
+  if (otherAxis) {
+    const detached = limb.split(otherAxis.axis, otherAxis.from);
     if (!detached.parts.length) throw new Error('partitionAutoHarvestLimb: не отделилась дополнительная ось ствола');
     return combinePartitions(partitionLimb(limb, discard), partitionLimb(detached, discard));
   }
 
-  if (mainAxis.stem === undefined) {
+  if (mainAxis.stem === undefined && !yieldsLogs(limb.parts[0])) {
     if (discardStub(limb, discard)) return { logs: [], branches: [] };
     limb.dress();
     return { logs: [], branches: [limb] };
@@ -144,7 +155,7 @@ function partitionLimb(limb, discard) {
         if (!branchPart) break;
         const branch = remaining.split(branchPart.axis, branchPart.from);
         if (!branch.parts.length) throw new Error('partitionAutoHarvestLimb: не отделилась боковая ось');
-        if (!discardStub(branch, discard)) branches.push(branch.dress());
+        if (mainAxis.stem === undefined || !discardStub(branch, discard)) branches.push(branch.dress());
       }
       logs.push(remaining.dress());
     } else {
