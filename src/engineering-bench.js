@@ -84,8 +84,8 @@ function spatialStations(tree, range, target) {
     if(!standing && stump===undefined) return;
     const rows=heights.flatMap((height,index)=>
       height+tree.base.y>=range.min && height+tree.base.y<=range.max
-        && (stump===undefined || height<=stump) ? [index] : []);
-    if(rows.length) stations.push({kind:'trunk',stemIndex,rows});
+        && (stump===undefined || height<stump) ? [index] : []);
+    if(rows.length) stations.push({kind:'trunk',stemIndex,stump,rows});
   });
   if (!target) tree.stems.forEach((stem,stemIndex) => {
     if(!(tree.standing & (1<<stemIndex)) || tree.done && (tree.body & (1<<stemIndex))) return;
@@ -1108,6 +1108,10 @@ export function engineeringBench({game,camera,canvas,scene,reset,obstacles,resum
     const {player}=state();
     if(resumedAtTree) {leftAt=player.pos.clone();leftKey=null;resumedAtTree=false;}
     if(phase==='survey' && $('cleanup-choice').hidden)walkUp(player.pos,dt);
+    // После отделения верхушки пня прежние точки и пропил относятся к снятому куску.
+    if(phase==='work' && station.kind==='trunk' && tree.stumps[station.stemIndex] < station.stump) {
+      game.clearEngineeringCut();
+    }
     if(phase==='work'&&!state().saw) {
       if(!seatedSaw?.separated) {
         arrows.hide();stop();
