@@ -44,8 +44,8 @@ class Element extends EventTarget {
   }
   getContext() {
     return new Proxy({
-      clearRect:()=>{this.circles=[];},
-      arc:(_,__,radius)=>{(this.circles??=[]).push(radius);},
+      clearRect:()=>{this.circles=[];this.points=[];},
+      arc:(x,y,radius)=>{if(radius===3||radius===5)this.points.push([x,y]);(this.circles??=[]).push(radius);},
       getImageData:(_,__,width,height)=>({data:new Uint8ClampedArray(width*height*4)}),
       createImageData:(width,height)=>({data:new Uint8ClampedArray(width*height*4)}),
       createRadialGradient:()=>({addColorStop(){}}),
@@ -161,7 +161,7 @@ function installLog(owner=tree) {
   const object=new THREE.Group();
   log.group.position.set(0,log.floor*VOXEL,0).sub(center);
   object.add(log.group);
-  if(owner!==tree) origin.add(tree.base).sub(owner.base).add(new THREE.Vector3(0,0,.6));
+  if(owner!==tree) origin.add(tree.base).sub(owner.base).add(new THREE.Vector3(0,0,-.8));
   owner.root.add(object);
   const body=new Body(object,{
     mass:DENSITY*volume,
@@ -214,9 +214,24 @@ if(fivePieces || across) {
     for(let i=0;i<40 && !first.depth;i++) tick();
     key('keyup','Space');
     assert.ok(first.depth>0 && !first.separated);
-    key('keydown','KeyS');
-    assert.ok(game.probe().saw?.tree!==first.tree && game.probe().saw?.fallenWoodCut,'вниз к соседнему бревну');
-    key('keydown','KeyW');
+    const input=(type,x,y)=>get('scene').dispatchEvent(Object.assign(new Event('pointer'+type),
+      {pointerType:mobile?'touch':'mouse',pointerId:1,clientX:x,clientY:y,button:0}));
+    function tapOther(){
+      const dots=created.find(el=>el.className==='ms-points');
+      assert.equal(dots.points.length,1,'соседняя точка видна за текущим бревном');
+      input('down',...dots.points[0]);input('up',...dots.points[0]);
+    }
+    {
+      const depth=first.depth, before=camera.position.clone();
+      input('down',90,80);input('move',410,165);tick();input('up',410,165);tick();
+      assert.ok(camera.position.distanceTo(before)>1 && camera.position.y>before.y);
+      assert.ok(game.probe().saw===first && first.depth===depth);
+      input('down',410,165);input('move',90,80);input('up',90,80);tick();
+    }
+    if(mobile)tapOther();else key('keydown','KeyW');
+    assert.ok(game.probe().saw?.tree!==first.tree && game.probe().saw?.fallenWoodCut,'к соседнему бревну');
+    for(let i=0;i<25;i++)tick();
+    if(mobile)tapOther();else key('keydown','KeyS');
     assert.ok(game.probe().saw===first,'возврат к недопилу на другом дереве');
     key('keydown','Space');
     for(let i=0;i<500&&game.probe().saw===first;i++) tick();
