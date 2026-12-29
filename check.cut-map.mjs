@@ -35,7 +35,7 @@ const down=(clientX,clientY)=>el.onpointerdown({button:0,pointerId:1,clientX,cli
 const up=(type='pointerup')=>el.onpointerup({pointerId:1,type});
 const wait=()=>new Promise(resolve=>setTimeout(resolve,300));
 map.update(0);
-for(const [x,y,id] of [[146,70,'1'],[211,68,'1.5'],[165,55,'b'],[155,98,'a']]){
+for(const [x,y,id] of [[146,70,'1'],[211,68,'1.5'],[183,38,'b'],[153,100,'a']]){
   hit=null;down(x,y);up();
   assert.equal(hit?.id,id);
 }
@@ -45,7 +45,7 @@ assert.equal(started,0);
 down(80,67);up('pointercancel');await wait();assert.equal(started,0);
 down(80,67);await wait();assert.equal(started,1);up();assert.equal(stopped,1);
 map.show(nodes,current,lengths,saved,[current]);
-hit=null;down(165,55);up();assert.equal(hit,null);
+hit=null;down(183,38);up();assert.equal(hit,null);
 map.show(nodes,nodes.at(-1),[{cm:0},{cm:320}],saved);
 assert.match(el.innerHTML,/Ветка/);
 assert.match(el.innerHTML,/320 см/);
@@ -56,3 +56,13 @@ map.show([current],current,[{cm:50},{cm:50}],new Map());
 assert.equal((el.innerHTML.match(/50 см<\/text>/g)??[]).length,2);
 assert.match(el.innerHTML,/100 см/);
 console.log('Размеры, выемки, выбор ствола и веток, удержание и отмена проверены.');
+
+const cluster=Array.from({length:6},(_,i)=>({
+  id:'cluster'+i,point:{s:0},row:0,station:{...station,axis:{parent:axis,attach:.2}}
+}));
+const dense=cutLayout([current,...cluster],current,lengths,saved);
+for(const side of [-1,1]){
+  const roots=dense.points.filter(p=>p.side===side);
+  assert.equal(roots.length,3);
+  assert.ok(roots.slice(1).every((p,i)=>p.u-roots[i].u>=60),'Между соседними ветками помещается шина');
+}

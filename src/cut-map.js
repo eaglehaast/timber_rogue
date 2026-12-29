@@ -30,18 +30,19 @@ export function cutLayout(nodes,current,lengths,history,available=nodes){
   }).sort((a,b)=>a.t-b.t)
   const span=Math.min(600,total)||1,L=258*total/span
   const selected=points.find(p=>p.selected)
-  const pan=Math.max(0,Math.min(L-258,selected.t*L-129))
   // Разводим совпадающие проекции, сохраняя числовые размеры реза.
   for(const group of Map.groupBy(points,p=>p.branch).values()){
-    const step=Math.min(14,(L-28)/Math.max(1,group.length-1))
-    let x=14-step
+    const margin=group[0].branch?25:14
+    const step=Math.min(group[0].branch?32:14,(L-2*margin)/Math.max(1,group.length-1))
+    let x=margin-step
     for(const [i,p] of group.entries()){
       p.u=x=Math.max(x+step,L*p.t)
       p.side=p.branch?(i%2?-1:1):0
     }
-    x=L-14+step
+    x=L-margin+step
     for(const p of group.toReversed())p.u=x=Math.min(x-step,p.u)
   }
+  const pan=Math.max(0,Math.min(L-258,selected.u-129))
   return {points,selected,L,pan,near,far,branch:sideBranch(current)?lengths[1]:null}
 }
 
@@ -67,7 +68,8 @@ function nose(y,H,f){
  let base=path('M-'+w+' -'+R+'H'+w+'V'+R+'H-'+w+'Z',ink,ink,.45)
 
  const row=teeth.sort((a,b)=>a.depth-b.depth).map(t=>t.art).join('')
- return tr(0,tip,tr(0,-R-lift,base+row))
+ const clearance='<rect x="-6" y="-17" width="12" height="32" rx="3" fill="#f6eedb"/>'
+ return tr(0,tip,tr(0,-R-lift,clearance+base+row))
 }
 function measure({near,far,branch},x,cy,left,right){
  const a=near.cm,b=far.cm,total=a+b
@@ -87,18 +89,18 @@ function measure({near,far,branch},x,cy,left,right){
  }
  const along=s=>tr(146,cy,g('rotate(-6)',tr(-146,0,s)))
  if(branch)return divide+pair(345,'Ветка',cm(branch.cm))
- const y=34
+ const y=41
  function length(l,r,n){
   const mid=(l+r)/2
   let s=span(l,r,y,l===17&&left,r===275&&right)
-  if(l===17&&!left)s+=line('M17 18V39',thin,.85)
-  if(r===275&&!right)s+=line('M275 11V39',thin,.85)
+  if(l===17&&!left)s+=line('M17 18V46',thin,.85)
+  if(r===275&&!right)s+=line('M275 11V46',thin,.85)
   if(r===275&&far.ends)return s+section(l,r,y+16,formatWoodLength(far),11)
   if(r-l>93)s+=tr(mid,y,'<rect x="-35" y="-10" width="70" height="20" fill="#f7efdc"/>'+text(0,6,cm(n),17))
   else s+=section(l,r,y+19,cm(n),17)
   return s
  }
- return along(length(17,x, a)+length(x,275,b)+line('M'+x+' 27v14','#191916',1.8))+full
+ return along(length(17,x, a)+length(x,275,b)+line('M'+x+' 34v14','#191916',1.8))+full
 }
 
 function illustration(layout,j){
@@ -110,25 +112,6 @@ function illustration(layout,j){
  const masks='<linearGradient id="fog'+j+'" x1="0" y1="0" x2="0" y2="1"><stop stop-color="black"/><stop offset=".19" stop-color="white"/><stop offset=".81" stop-color="white"/><stop offset="1" stop-color="black"/></linearGradient><linearGradient id="end'+j+'"><stop stop-color="black"/><stop offset=".085" stop-color="white"/><stop offset=".915" stop-color="white"/><stop offset="1" stop-color="black"/></linearGradient><mask maskUnits="userSpaceOnUse" x="0" y="0" width="293" height="180" id="v'+j+'"><rect y="0" width="293" height="180" fill="url(#fog'+j+')"/></mask><mask maskUnits="userSpaceOnUse" x="0" y="0" width="293" height="180" id="h'+j+'"><rect y="0" width="293" height="180" fill="url(#end'+j+')"/></mask>'
  const rot=(a,body)=>g('rotate('+a+')',body)
  const stroke=(d,w=1,c=outline)=>line(d,c,w)
- // Три сечения вдоль каждого рукава. Края и блик следуют одному изгибу.
- function arm(points){
-  const rows=points.map(([x,y,r],i)=>{
-   const a=points[Math.max(0,i-1)],b=points[Math.min(points.length-1,i+1)]
-   const angle=Math.atan2(b[1]-a[1],b[0]-a[0])
-   return q=>[x-Math.sin(angle)*q*r,y+Math.cos(angle)*q*r]
-  })
-  function edge(q,back){
-   const a=rows.map(row=>row(q))
-   if(back)a.reverse()
-   return a[0]+' C'+a.slice(1).join(' ')
-  }
-  const ribbon=(a,b,c)=>path('M'+edge(a)+' L'+edge(b,true)+'Z',c)
-  return ribbon(-1,1,outline)+ribbon(-.76,.76,wood)+ribbon(.24,.77,shade)+ribbon(-.7,-.34,pale)
- }
- function crown(t){
-  const root=36,y=t.axis(root)
-  return [{x:root,art:arm([[root,y,4.5],[root+21,y+4,4],[58,56,3],[142,76,.2]])}]
- }
  function timber(len,small){
   const axis=u=>{
    const t=u/len
@@ -176,12 +159,22 @@ function illustration(layout,j){
 
  for(const [i,p] of points.entries()){
   if(!p.branch){notch(trunk,p.u,p,i);continue}
-  const {axis,part}=p.node.station
+  const {part}=p.node.station
   const len=140*Math.pow(Math.max(.7,(part.to-p.node.row)/4),.32)
   p.arm=timber(len,true)
-  p.fork=crown(p.arm)
-  notch(p.arm,22,p,i)
-  p.angle=axis.parent?70:64
+  // Под стволом оставляем просвет до размерной линии, над ним — для шины.
+  p.angle=p.side>0?79+4*Math.sin(p.u*.045):68+10*Math.sin(p.u*.045)
+  p.cut=p.side>0?26:34
+  if(!branch && p.side<0 && p.u>C-31 && p.u<C+12){
+    if(p.u<C && C>=36){
+      p.u=Math.min(p.u,C-16)
+      p.angle=90
+    }else{
+      p.u=Math.max(p.u,C+12)
+      p.angle=78
+    }
+  }
+  notch(p.arm,p.cut,p,i)
  }
  const labels=measure(layout,17+C-pan,cy,pan>0,pan+258<L)
  return function render(F){
@@ -228,9 +221,12 @@ function illustration(layout,j){
   for(const p of points){
    const u=p.u,v=trunk.axis(u)
    if(!p.branch){pin(p,...position(u,v));continue}
-   const t=p.arm,q=22,A=p.angle
+   const t=p.arm,q=p.cut,A=p.angle
    const wrap=s=>tr(u,v,g('scale(1 '+(-p.side)+') rotate(-'+A+')',s))
-   attachments.push({x:u,art:wrap(section(t,q,true,p.selected,p.fork))})
+   const arm=wrap(section(t,q,true,p.selected,[]))
+   const opacity=p.enabled?(branch ? .37 : .62):.18
+   if(p.selected)attachments.push({x:u,art:arm})
+   else attachments.unshift({x:u,art:'<g opacity="'+opacity+'">'+arm+'</g>'})
    if(p.selected)marker=wrap(marker)
    const a=A*deg,d=t.axis(q)-(p.selected?1.6*bend:0)
    const [bx,by]=position(u,v),b=a+p.side*(branch?0:Math.sign(u-C)*1.18*bend*deg)
@@ -239,7 +235,7 @@ function illustration(layout,j){
   const stem=section(trunk,C,false,!branch,attachments)
   let drawing=world(stem)
   if(!branch){
-   const top=-92,bottom=28
+   const top=-92,bottom=34
    defs+='<mask id="axis'+j+'" maskUnits="userSpaceOnUse" x="0" y="0" width="293" height="180">'+tr(146,cy,rot(slope,'<rect x="-170" y="'+top+'" width="340" height="'+(bottom-top)+'" fill="url(#fog'+j+')"/>'))+'</mask>'
    drawing='<g mask="url(#axis'+j+')">'+drawing+'</g>'
   }
