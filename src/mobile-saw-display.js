@@ -25,7 +25,7 @@ function instrument(level,active){
  const gauge=dial(level);
  const rim=rotor(x,y,50,20,'#d7bd85');
  const cap=dot(0,0,r,'url(#glaze)','#743519')+dot(0,0,r-3,'none','#df9363');
- return '<defs><linearGradient id="glaze" x2="0" y2="1"><stop stop-color="#ce6c43"/><stop offset="1" stop-color="#91391f"/></linearGradient></defs>'+gauge+rim+at(x,y+(active?2:0),0,cap+txt(0,6,label,17,paper))
+ return '<defs><linearGradient id="glaze" x2="0" y2="1"><stop stop-color="#ce6c43"/><stop offset="1" stop-color="#91391f"/></linearGradient></defs><g class="ms-dial">'+gauge+'</g>'+rim+at(x,y+(active?2:0),0,cap+txt(0,6,label,17,paper))
 }
 export const brassExit = box(2,3,106,42,7,'#dbbd85')+box(5,6,100,36,5,'none','#fff1cf')+arrow(20,24,ink)+txt(68,30,'Отойти',16,ink,'Arial');
 

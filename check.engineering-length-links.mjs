@@ -30,6 +30,10 @@ assert.equal(formatWoodLength(lengths[1]),
 assert.deepEqual(woodLengths({ ...station, body: { ...station.body, limbs: [...limbs].reverse() } }, 50), lengths);
 const firstStem = limbs[0].parts.find(part => part.axis.stem === 0);
 const cutAt = limbs[0].root(firstStem.axis) + 1;
+const diagram = woodLengths(station, 50, true);
+const atCrown = woodLengths({ kind: 'branch', axis: firstStem.axis, part: firstStem,
+  limb: limbs[0], body: station.body }, cutAt, true);
+assert.equal(diagram[0].cm + diagram[1].ends[0].cm, atCrown[0].cm + atCrown[1].cm);
 const piece = limbs[0].split(firstStem.axis, cutAt);
 const afterSplit = woodLengths(station, 50);
 assert.ok(afterSplit[1].ends[0].cm < lengths[1].ends[0].cm);

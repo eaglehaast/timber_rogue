@@ -206,7 +206,7 @@ export function mobileSaw(stand, {begin, release, withdraw, changeTilt}) {
     fallenWoodCut,
     read(strength,angle,warning,fallen,tree){
       el('strength').hidden=fallen;
-      el('map').hidden=fallen;
+      map.hidden=fallen && !stand.classList.contains('bucking');
       el('angle').hidden=fallen;
       if(fallen) ruler.reset();
       else ruler.update(tree,strength);

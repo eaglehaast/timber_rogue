@@ -24,7 +24,7 @@ export function walkingPanel(stand,game,$,interact,yard) {
  if(!yard)header.prepend(mass);
  stand.append($('cleanup-choice'));
  const [saw,hands]=find('tools').children, act=find('act'), msg=deck.querySelector('output');
- let timeout,active=false,aim,tracking=false;
+ let timeout,inHeader=false,active=false,aim,tracking=false;
  function notify(text){
    clearTimeout(timeout);
    msg.textContent=text;
@@ -57,14 +57,17 @@ export function walkingPanel(stand,game,$,interact,yard) {
  // Малые отклонения нужны для точного наведения, полный ход — для разворота.
  const curve=v=>v*Math.abs(v);
  return {
-   show(on){
+   show(on,bucking=false){
+     if(inHeader!==(on||bucking)){
+       inHeader=on||bucking;
+       (inHeader?header:home).append(map);
+       map.setAttribute('aria-expanded','false');
+     }
      if(active!==on){
        active=on;
        tilt.reset();
        game.engineeringStick.reset();
        msg.textContent='';
-       (on?header:home).append(map);
-       map.setAttribute('aria-expanded','false');
        document.body.classList.toggle('walking-mode',on);
      }
      if(on)refresh();
