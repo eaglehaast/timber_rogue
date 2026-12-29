@@ -405,9 +405,9 @@ function makeSector(secondary=false) {
 export function makeGapArrows(camera,container) {
   const marks=[...container.querySelectorAll('.eng-gap-indicator')].map(label=>({
     label, paths:label.querySelectorAll('path'), title:label.querySelector('text'),
-    value:label.querySelector('.gap-mm'), fade:0, sign:0, anchor:new THREE.Vector3(),
+    value:label.querySelector('.gap-mm'), fade:0, sign:0,
   }));
-  const projected=new THREE.Vector3();
+  const center=new THREE.Vector3(), axis=new THREE.Vector3(), projected=new THREE.Vector3();
   let currentSaw=null;
   function hide() {
     if(!currentSaw)return;
@@ -417,20 +417,27 @@ export function makeGapArrows(camera,container) {
       mark.fade=mark.sign=0;
     }
   }
-  function update(tree,saw,samples,active,dt) {
+  function update(tree,saw,samples,active,dt,barLength) {
     if(!active){hide();return;}
     if(saw!==currentSaw){hide();currentSaw=saw;}
+    if(!marks.some(m=>m.fade)) {
+      if(!samples.some(s=>Math.abs(s?.change)>=.001))return;
+      // Общая привязка к шине в начале реза. Волокна нужны только для измерений.
+      center.copy(saw.edge);
+      axis.set(barLength/4,0,0).applyQuaternion(saw.q);
+    }
     tree.root.updateWorldMatrix(true,false);
     const width=container.clientWidth, height=container.clientHeight;
-    const right=projected.set(1,0,0).applyQuaternion(saw.q).transformDirection(tree.root.matrixWorld)
+    projected.copy(center).applyMatrix4(tree.root.matrixWorld).project(camera);
+    const margin=Math.min(124,width/2); // 48 до скобки, 32 до подписи, 44 на половину текста
+    const mid=THREE.MathUtils.clamp((1+projected.x)*width/2,margin,width-margin);
+    const right=projected.copy(axis).transformDirection(tree.root.matrixWorld)
       .transformDirection(camera.matrixWorldInverse).x>=0 ? 1 : -1;
     marks.forEach((mark,i)=>{
-      const {label,paths,title,value,anchor}=mark;
+      const {label,paths,title,value}=mark;
       const sample=samples[i], change=sample?.change;
       const sign=Math.abs(change)>=.001 ? Math.sign(change) : 0;
       if(sign && (!mark.fade || mark.sign===sign)) {
-        // Измерение переходит между волокнами. Метка остаётся на месте начала реза.
-        if(!mark.sign)anchor.copy(sample.point);
         mark.sign=sign;
         mark.fade=Math.min(1,mark.fade+dt/.7);
         const mm=Math.round(Math.abs(change)*1000);
@@ -445,10 +452,12 @@ export function makeGapArrows(camera,container) {
         mark.fade=Math.max(0,mark.fade-dt/.5);
         if(!mark.fade){label.setAttribute('hidden','');return;}
       }
-      projected.copy(anchor).applyMatrix4(tree.root.matrixWorld).project(camera);
+      projected.copy(center).addScaledVector(axis,i?1:-1).applyMatrix4(tree.root.matrixWorld).project(camera);
       if(Math.abs(projected.z)>1){label.setAttribute('hidden','');return;}
       const side=i?right:-right;
-      const x=THREE.MathUtils.clamp((1+projected.x)*width/2,22,width-22);
+      const extent=side*((1+projected.x)*width/2-mid);
+      const room=(side>0?width-mid:mid)-76;
+      const x=mid+side*Math.min(room,Math.max(48,extent));
       const y=THREE.MathUtils.clamp((1-projected.y)*height/2,46,height-32);
       label.removeAttribute('hidden');
       label.style.left=x+'px';label.style.top=y+'px';
@@ -1182,7 +1191,7 @@ export function engineeringBench({game,camera,canvas,scene,reset,obstacles,resum
     if(map && cutting && station.body && saw)map.update(Math.min(99,Math.floor(saw.depthPercent??0)));
     if(cutting)paintPoints(saw);
     const samples=show&&!drag?gapSides(tree,saw,bar.length,bar.width):[];
-    arrows.update(tree,saw,samples,show&&!drag,dt);
+    arrows.update(tree,saw,samples,show&&!drag,dt,bar.length);
     clock+=dt;if(clock>=.1) {clock=0;read();syncCleanup();}
   }
   return {start,finish,landed,tick};
