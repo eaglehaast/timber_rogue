@@ -21,9 +21,9 @@ const container={clientWidth:800,clientHeight:460,querySelectorAll:selector=>
   selector==='.eng-gap-indicator'?labels:[]};
 const camera=new THREE.PerspectiveCamera(), root=new THREE.Group();
 camera.position.z=2; camera.updateMatrixWorld();
-const arrows=makeGapArrows(camera,container), saw={q:new THREE.Quaternion()};
+const arrows=makeGapArrows(camera,container), saw={edge:new THREE.Vector3(),q:new THREE.Quaternion()};
 const samples=[{point:new THREE.Vector3(-.2,0,0),change:.004},{point:new THREE.Vector3(.2,0,0),change:-.002}];
-const tick=dt=>arrows.update({root},saw,samples,true,dt);
+const tick=dt=>arrows.update({root},saw,samples,true,dt,.8);
 tick(.35);
 assert.deepEqual(titles.map(t=>t.textContent),['Расширение','Сжатие']);
 assert.deepEqual(texts.map(t=>t.textContent),['+4 мм','−2 мм']);
@@ -58,3 +58,20 @@ tick(.7);
 assert.equal(labels[1].style.opacity,1);
 arrows.update({root},saw,samples,false,.1);
 assert.ok(labels.every(l=>l.attributes.has('hidden')));
+
+// Даже при соседних волокнах обе скобки и подписи остаются по разные стороны.
+for(const width of [280,320,390,800]) for(const turn of [0,Math.PI]) {
+  container.clientWidth=width;
+  saw.q.setFromAxisAngle(new THREE.Vector3(0,1,0),turn);
+  saw.edge.x=.1;
+  const pair=[.002,.003].map(change=>({change,point:new THREE.Vector3()}));
+  arrows.update({root},saw,pair,true,.7,.12);
+  const x=labels.map(l=>parseFloat(l.style.left));
+  assert.ok((x[1]-x[0])*(turn ? -1 : 1)>=95.99);
+  for(const [i,title] of titles.entries()) {
+    const tx=x[i]+Number(title.attributes.get('x'));
+    assert.ok(tx>=44 && tx<=width-44);
+    assert.equal(title.textContent,'Расширение');
+  }
+  arrows.hide();
+}
