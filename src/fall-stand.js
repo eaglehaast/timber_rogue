@@ -387,6 +387,7 @@ export async function startFallStand({ engineering = false, intro } = {}) {
   }
   await renderer.compileAsync(scene, camera);
   stand.hidden = false;
+  const inspect = engineering ? (await import('./cut-inspection.js')).cutInspection(renderer, camera, canvas) : null;
   window.stand = { renderer, scene, camera, game, study, frame };
   function render(now) {
     const elapsed = last ? now - last : 16.67;
@@ -419,6 +420,7 @@ export async function startFallStand({ engineering = false, intro } = {}) {
       }
     }
     if (dome) dome.position.copy(camera.position);
+    inspect?.(game.probe().saw, dt);
     renderer.render(scene, camera);
   }
 

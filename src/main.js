@@ -399,7 +399,7 @@ function newRound(slot, treeSeed, resource, legacyLeaves) {
   world.fix(root, {
     solids: [{ box: plain.box, get version() { return tree0.voxels.version; }, press: (p, r, reach) => tree0.voxels.press(p, r, reach) }],
   });
-  if (engineeringEnabled && shape.stems.length === 2) round.forkWindow = forkWindow(bark, shape.stems, root.position);
+  if (engineeringEnabled && shape.stems.length === 2) round.forkWindow = forkWindow([bark[0]], shape.stems, root.position);
   standUp((1 << tree.stems.length) - 1);
   root.traverse((o) => { if (o.isMesh) o.castShadow = o.receiveShadow = true; });
   // Склейка нетронутого клёна (still-maple.js): кора остаётся на дереве, дальняя листва входит в общую сетку.
@@ -929,7 +929,12 @@ function bite(from, step, oldDepth, chipTime = 0) {
   const voxels = cut.kerf ? null : carveable(round);
   let critical = null, volume;
   if (voxels) {
-    volume = voxels.carveSweep(basis(cut), from, 0, barL(cut), (event) => {
+    const plane = basis(cut);
+    volume = voxels.carveSweep(plane, from, 0, barL(cut), (event) => {
+      if (engineeringEnabled) {
+        voxels.cutPlanes ??= new Map();
+        for (const id of event.ids) voxels.cutPlanes.set(id, plane.normal);
+      }
       critical = cutProgress(voxels, cut, step, oldDepth, event);
       return critical ? false : true;
     }).volume;

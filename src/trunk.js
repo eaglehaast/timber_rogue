@@ -1185,6 +1185,7 @@ export class TrunkVoxels extends TrunkGrid {
     const out = scratch;
     const tear = this.middle;
     out.faces = 0;
+    const upperFaces = this.cutPlanes ? [] : null;
     const rim = new Set(); // углы граней коры, по номеру угла на сетке
     const key = (I, J, K) => (J * (m + 1) + K) * (n + 1) + I;
     const { stems } = this.shape;
@@ -1252,11 +1253,18 @@ export class TrunkVoxels extends TrunkGrid {
                 out.grain[t + 1] = ((this.floor + j + corner[1]) * VOXEL) / SPLIT_H;
               }
             }
+            // У запила две поверхности. Для просвета отмечаем верхнюю по направлению прохода.
+            if (upperFaces && !bark && !outside) {
+              const axis = this.cutPlanes.get((jj*m+kk)*n+ii);
+              if (axis && axis.x*dir[0]+axis.y*dir[1]+axis.z*dir[2] <= 1e-5) upperFaces.push(out.faces);
+            }
             out.faces++;
           }
         }
       }
     }
+    const upper = upperFaces?.length ? new THREE.Uint8BufferAttribute(out.faces * 4, 1) : null;
+    if (upper) for (const face of upperFaces) upper.array.fill(1, face*4, face*4+4);
     const verts = out.faces * 12;
     // Углы коры ставим на сам контур по лучу от оси, иначе по краю ствола шла бы лесенка кубиков.
     // Угол сдвигается во всех гранях, где он есть, и в коре и в срезе, поэтому они сходятся без щели.
@@ -1304,6 +1312,7 @@ export class TrunkVoxels extends TrunkGrid {
       geometry.setAttribute('normal', normal);
       geometry.setAttribute('uv', uv);
       geometry.setAttribute('pith', pith);
+      if (upper) geometry.setAttribute('upperFace', upper);
       geometry.setAttribute('grain', grain);
       geometry.setIndex(new THREE.BufferAttribute(index, 1));
       geometry.addGroup(0, barkFaces * 6, 0);
