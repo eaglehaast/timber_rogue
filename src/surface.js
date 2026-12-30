@@ -63,6 +63,9 @@ export function soften(material, { contrast, saturation, scales: [a, b], low, hi
         .replace('#include <common>', '#include <common>\nattribute float blend;\nvarying float vBlend;')
         .replace('#include <begin_vertex>', '#include <begin_vertex>\nvBlend = blend;');
     }
+    // Обработка двора заменяет приглушение. Дорожные колеи используют исходные координаты.
+    const { wash, tileScale } = shader;
+    const layer = tileScale ? sample.replace('softTile(map, vMapUv,', `softTile(map, vMapUv / ${tileScale},`) : sample;
     shader.fragmentShader = shader.fragmentShader
       .replace('#include <common>', `#include <common>
         float softHash(vec2 p) { return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453); }
@@ -73,14 +76,14 @@ export function soften(material, { contrast, saturation, scales: [a, b], low, hi
                      mix(softHash(i + vec2(0, 1)), softHash(i + vec2(1, 1)), f.x), f.y);
         }`)
       .replace('#include <map_pars_fragment>', `#include <map_pars_fragment>${blend ? '\nuniform sampler2D blendMap;\nvarying float vBlend;' : ''}${tile}${pick}`)
-      .replace('#include <map_fragment>', `${sample}
+      .replace('#include <map_fragment>', `${layer}
         #ifdef USE_MAP
-          vec3 softMean = ${mean}.rgb * diffuse;
+          ${wash ?? `vec3 softMean = ${mean}.rgb * diffuse;
           diffuseColor.rgb = mix(softMean, diffuseColor.rgb, ${contrast.toFixed(2)});
           float softLuma = dot(diffuseColor.rgb, vec3(0.299, 0.587, 0.114));
           diffuseColor.rgb = mix(vec3(softLuma), diffuseColor.rgb, ${saturation.toFixed(2)});
           float tone = 0.6 * softNoise(vMapUv * ${a.toFixed(2)}) + 0.4 * softNoise(vMapUv * ${b.toFixed(2)} + 7.0);
-          diffuseColor.rgb *= mix(${vec3(low)}, ${vec3(high)}, tone);
+          diffuseColor.rgb *= mix(${vec3(low)}, ${vec3(high)}, tone);`}
         #endif`);
   };
   // Three.js узнаёт готовую программу по тексту onBeforeCompile, а он у всех вызовов soften один:
