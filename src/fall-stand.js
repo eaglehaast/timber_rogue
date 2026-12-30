@@ -36,7 +36,7 @@ function clearingSky(scene, yardScene) {
   return dome;
 }
 
-function clearingLight(scene) {
+function clearingLight(scene, yard) {
   const sun = new THREE.DirectionalLight(0xffedcc, 1.7);
   sun.position.set(-8, 15, 7);
   sun.castShadow = true;
@@ -45,7 +45,12 @@ function clearingLight(scene) {
   sun.shadow.camera.updateProjectionMatrix();
   sun.shadow.normalBias = 0.03;
   sun.shadow.bias = -0.00025;
-  scene.add(sun, new THREE.HemisphereLight(0xfff5dd, 0x858e78, 1.23));
+  if (yard) {
+    sun.position.set(12, 19, -8);
+    sun.color.setHex(0xfff3d9);
+    sun.intensity = 2.8;
+    scene.add(sun, new THREE.HemisphereLight(0xd4ecff, 0xc8b898, 1.82));
+  } else scene.add(sun, new THREE.HemisphereLight(0xfff5dd, 0x858e78, 1.23));
 }
 
 export async function startFallStand({ engineering = false, intro } = {}) {
@@ -63,7 +68,7 @@ export async function startFallStand({ engineering = false, intro } = {}) {
   const generation = yardScene ? await import('./engineering-yard-generation.js') : null;
   let seed = engineering && !supportFixture ? 27 : Number(query.get('seed') ?? 27) >>> 0;
   if (yardScene) seed = generation.engineeringYardSeed(query);
-  let houseBounds, dome;
+  let houseBounds, dome, noon;
   let yard;
   let utilityFallObstacles = [];
   const utilityHits = [];
@@ -87,7 +92,7 @@ export async function startFallStand({ engineering = false, intro } = {}) {
     houseBounds = new THREE.Box3().setFromObject(house).expandByScalar(.3);
   } else {
     dome = clearingSky(scene, yardScene);
-    clearingLight(scene);
+    clearingLight(scene, yardScene);
     if (!yardScene) {
       scene.fog = new THREE.Fog(0xe0e4d4, 24, 69);
       scene.add(makeLawn(200));
@@ -111,8 +116,8 @@ export async function startFallStand({ engineering = false, intro } = {}) {
         camera.far = 200;
         intro?.pictures.batch(25, 38);
         await intro?.stage(25, 'Рисуем облака и холмы');
-        const [{ buildVillage }, { yardClouds }] = await Promise.all([
-          import('./village.js'), import('./yard-clouds.js'),
+        const [{ buildVillage }, { yardClouds }, { yardNoon }] = await Promise.all([
+          import('./village.js'), import('./yard-clouds.js'), import('./yard-noon.js'),
         ]);
         const [site, village, clouds] = await Promise.all([
           generation.buildEngineeringYard(seed, plan, house), buildVillage(seed), yardClouds(),
@@ -122,6 +127,7 @@ export async function startFallStand({ engineering = false, intro } = {}) {
         yard = site;
         const { buildings, utilities } = yard;
         scene.add(...buildings.objects, ...utilities.groups, yard.paths.group, village, clouds);
+        noon = yardNoon(scene, house, village.children[0].material);
         staticBoxes.push(...yard.staticBoxes);
         utilityFallObstacles = utilities.fallObstacles;
         obstacles.push(...utilities.previewRoutes);
@@ -270,6 +276,7 @@ export async function startFallStand({ engineering = false, intro } = {}) {
     blow(0.3, compareCrowns ? 0.1 : 0, 0.8);
     wind.time = 0;
     await game.regrow(() => (supportFixture ? 0 : seed / 2 ** 32), firstLoad?.planted, firstLoad);
+    noon?.trees(game.probe().trees);
     if (drawCrowns) drawCrowns(study.limbs(), wind.time, compareCrowns ? study.trunkBark() : undefined);
 
     if (supportFixture) {
@@ -387,6 +394,7 @@ export async function startFallStand({ engineering = false, intro } = {}) {
     const dt = Math.min(0.05, elapsed / 1000);
     const begin = performance.now();
     stepWind(dt);
+    noon?.move(wind.time);
     game.tick(now, dt);
     if (yardScene) markDrop(game.probe().grasp, camera);
     if (drawCrowns) drawCrowns(study.limbs(),stage === 'down' ? wind.time*.14 : wind.time,
