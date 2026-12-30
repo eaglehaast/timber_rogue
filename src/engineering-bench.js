@@ -503,7 +503,8 @@ export function engineeringBench({game,camera,canvas,scene,reset,obstacles,resum
   const map=mobile && yard && cutMap(diagram,n=>{
     if(phase==='work' && !drag && owner===null && state().saw===seatedSaw &&
       n.station.body===station.body && available.includes(n))seat(n.station,n.row,n.side);
-  });
+  },begin,id=>{if(owner===id){stop();sync();}});
+  if(map)stand.querySelector(".ms-adjust").append(diagram);
   const marks=yard && yardMarks(scene,stand.querySelector('.eng-view'),canvas);
   let fallView, focus, lastTool, viewWidth, viewHeight;
   const lastPosition=V(), lastView=new THREE.Matrix4();
@@ -516,6 +517,7 @@ export function engineeringBench({game,camera,canvas,scene,reset,obstacles,resum
     $('hint').textContent=hint;
   }
   function stop() {
+    if(map)map.cancel(false);
     if(cutting)mobile.stop();
     if(owner!==null)game.release();
     owner=null;
@@ -537,7 +539,9 @@ export function engineeringBench({game,camera,canvas,scene,reset,obstacles,resum
       stand.hidden=Boolean(fallView);
       document.body.classList.toggle('eng-falling',stand.hidden);
     }
-    walk?.show(phase==='survey');
+    const bucking=Boolean(map && fallenWoodCut);
+    stand.classList.toggle('bucking',bucking);
+    walk?.show(phase==='survey',bucking);
     if(mobile && cutting!==working){
       cutting=working;
       mobile.show(working);
@@ -587,13 +591,18 @@ export function engineeringBench({game,camera,canvas,scene,reset,obstacles,resum
     tilt=s.body ? 0 : saved?.saw ? saved.tilt : preferredTilt;
     setCut(saved);
     // Размеры фиксируем до подачи, пока сам пропил ещё не удалил слой древесины.
-    lengths = station.body ? woodLengths(station,row) : null;
+    lengths = station.body ? woodLengths(station,row,Boolean(map)) : null;
     if (lengths) for (const piece of lengths) piece.display = formatWoodLength(piece);
     reversed = null;
     phase='work';
-    if(mobile)available=(s.body?nearbyWood(point.world):nodes()).map(n=>({...n,id:keyOf(n.station,n.row,n.side,n.point)}));
+    let diagramNodes;
+    if(mobile){
+      const all=(s.body?woodAround(point.world):nodes()).map(n=>({...n,id:keyOf(n.station,n.row,n.side,n.point)}));
+      available=s.body?all.filter(n=>distanceTo(point.world,n)<APPROACH_RADIUS):all;
+      if(map&&s.body)diagramNodes=all.filter(n=>n.station.body===s.body);
+    }
     else grid.draw(tree,s,r,index);
-    if(map && lengths)map.show(available,{station,row,point,id:key()},lengths,history);
+    if(map && lengths)map.show(diagramNodes,{station,row,point,id:key()},lengths,history,available);
     $('message').textContent=''; startOrbit(); sync(); previousDrawing=''; read(true);
   }
   function clearTargets() {
@@ -645,10 +654,12 @@ export function engineeringBench({game,camera,canvas,scene,reset,obstacles,resum
     const p=node.point.world;
     return Math.hypot(p.x-pos.x,p.z-pos.z);
   }
-  function nearbyWood(center) {
+  function woodAround(center) {
     const range=game.engineeringAccessRange();
-    return state().trees.flatMap(t=>spatialNodes(t,range,null,center))
-      .filter(n=>distanceTo(center,n)<APPROACH_RADIUS);
+    return state().trees.flatMap(t=>spatialNodes(t,range,null,center));
+  }
+  function nearbyWood(center) {
+    return woodAround(center).filter(n=>distanceTo(center,n)<APPROACH_RADIUS);
   }
   function accessibleFallen(body, at, pos) {
     return body && Math.hypot(at.x-pos.x,at.z-pos.z)<APPROACH_RADIUS
@@ -955,6 +966,7 @@ export function engineeringBench({game,camera,canvas,scene,reset,obstacles,resum
     sync();
   }
   function cleanFallen() {
+    if(phase==='work')leave();
     resumedAtTree=false;
     clearTargets();
     game.cleanFallenWood();
@@ -1099,7 +1111,7 @@ export function engineeringBench({game,camera,canvas,scene,reset,obstacles,resum
     const section=phase==='work'&&saw;
     const mass=surveying ? grasp?.mass ?? focus?.mass : tree.mass;
     $('value-a').textContent=mass==null?'—':Math.round(mass)+' кг';
-    if(phase==='survey')walk?.refresh();
+    if(phase==='survey'||(map&&fallen))walk?.refresh();
     const strength=fallen || !hasStandingTarget ? null : remainingStrength(tree), strengthValue=$('strength');
     strengthValue.hidden=strength===null || phase==='done';
     if(!strengthValue.hidden) {

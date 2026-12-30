@@ -8,7 +8,7 @@
 body.portrait-stand .eng-head h1 {font-size:18px}
 .ms-out,.ms-top,.ms-controls {display:none}
 body[data-mode="engineering"].mobile-cut {--head:80px;--bottom:calc(min(38.97436cqw,187.08px) + env(safe-area-inset-bottom));--side:0px}
-.mobile-cut #stick,.ms-open :is(.eng-head,.eng-caption,.eng-sheet,#eng-adjust,#eng-back) {display:none!important}
+.mobile-cut #stick,.ms-open:not(.bucking) .eng-head,.ms-open :is(.eng-caption,.eng-sheet,#eng-adjust,#eng-back) {display:none!important}
 .ms-open .ms-top,.ms-open .ms-controls {
   position:absolute;left:0;right:0;display:grid;align-items:center;gap:12px;
   pointer-events:auto;background:var(--paper);color:#294340;user-select:none;-webkit-user-select:none;
@@ -134,7 +134,7 @@ body.walking-mode[data-mode=engineering] #engineering-stand #stick,.dial{color:#
 #engineering-stand .deck .act[data-tone=hand] {background:linear-gradient(#c0e2cc,#88b7ac);box-shadow:inset 0 0 0 2px #e5f2d9,0 1px 2px #233a3355}
 #engineering-stand .deck .act[data-tone=heavy] {background:linear-gradient(#b55138,#863924);color:#fff4d9;box-shadow:inset 0 0 0 2px #e99e74,0 1px 2px #51301f55}
 
-.ms-open .ms-top,.walking-mode .eng-head:has(.yard-count) {
+.ms-open .ms-top,:is(.walking-mode,.bucking) .eng-head:has(.yard-count) {
   display:grid;grid-template-columns:34% 36% 30%;padding:0;gap:0;
   border-bottom:1px solid #706c53;background:var(--paper);font:3cqw Arial;
 }
@@ -148,7 +148,7 @@ body.walking-mode[data-mode=engineering] #engineering-stand #stick,.dial{color:#
 .walking-mode .eng-head:not(:has(.yard-count)) .ms-map[aria-expanded=false]{max-width:23cqw}
 .ms-pitch b{left:1%;font-size:2.34cqw;letter-spacing:.05em}
 .yard-count{width:90%;max-height:68px;justify-self:center;color:#316448}
-.walking-mode #engineering-stand .eng-head:has(.yard-count) #eng-cleanup-all{
+#engineering-stand .eng-head:has(.yard-count) #eng-cleanup-all{
   margin:auto;width:86%;padding:0;min-height:0;position:relative;display:flex;align-items:center;
   border:1px solid #30483b;border-radius:4px;background:#f1d298;color:#30483b;
   font:bold 3.25cqw Georgia;aspect-ratio:121/42;
@@ -158,14 +158,19 @@ body.walking-mode[data-mode=engineering] #engineering-stand #stick,.dial{color:#
 .yard-count ~ #eng-cleanup-all div{margin-left:26%;width:72%}
 .yard-count ~ #eng-cleanup-all small{display:block;font:2.85cqw Arial}
 .yard-count ~ #eng-cleanup-all:after{content:"";position:absolute;inset:-8px -4px}
-.walking-mode .yard-count ~ #eng-reset{display:none}
-.walking-mode .eng-head:has(.ms-map[aria-expanded=true]) .yard-count ~ #eng-reset{
+:is(.walking-mode,.bucking) .yard-count ~ #eng-reset{display:none}
+:is(.walking-mode,.bucking) .eng-head:has(.ms-map[aria-expanded=true]) .yard-count ~ #eng-reset{
   display:block;position:absolute;right:10px;top:calc(8px + min(53.6cqw,232px));z-index:6;background:var(--paper)
 }
 
-.ms-lengths{position:relative;touch-action:none;cursor:pointer}
-.ms-lengths .cut-finished{position:absolute;inset:0;background:var(--paper);pointer-events:none;animation:cut-away .28s both}
-.cut-finished .cut-ruler>g{animation:cut-apart .2s ease-out both}
-@keyframes cut-away{0%,55%{opacity:1}100%{opacity:0}}
-@keyframes cut-apart{to{transform:translateX(var(--shift))}}
-@media(prefers-reduced-motion:reduce){.ms-lengths .cut-finished,.cut-finished .cut-ruler>g{animation-duration:1ms}}
+
+body.mobile-cut[data-mode=engineering]:has(.bucking) #stage{--bottom:calc(min(45cqw,216px) + env(safe-area-inset-bottom))}
+.bucking .eng-head :is(h1,a,span),.bucking :is(.ms-top,.ms-track,.ms-pitch,.ms-wood,.ms-speed,.ms-dial){display:none!important}
+.bucking .ms-lengths{position:absolute;inset:0;height:100%;touch-action:none;cursor:pointer}
+.bucking .ms-lengths svg{display:block;width:100%;height:100%}
+.bucking .ms-right{width:34.314%;height:82.79%;align-self:end;bottom:1%}
+.bucking .ms-lengths .cut-finished{position:absolute;inset:0;background:var(--paper);pointer-events:none;animation:cut-away .36s both}
+.cut-finished .snap{transform-origin:var(--hinge);animation:cut-snap .36s ease-in both}
+@keyframes cut-away{0%,50%{opacity:1}100%{opacity:0}}
+@keyframes cut-snap{to{transform:translate(var(--slide),10px) rotate(var(--spin));opacity:0}}
+@media(prefers-reduced-motion:reduce){.cut-finished,.cut-finished .snap{animation-duration:1ms!important}}

@@ -79,7 +79,7 @@ export function formatWoodLength(fragment) {
   return fragment.ends.map(end => `${end.stem + 1}: ${end.cm}`).join(' · ') + ' см';
 }
 
-export function woodLengths(station, row) {
+export function woodLengths(station, row, dimension = false) {
   if (!station.body) return null;
   if (station.kind === 'log') {
     const { log, body } = station, { low, high } = logBounds(log);
@@ -96,7 +96,9 @@ export function woodLengths(station, row) {
           throw new Error(`engineering-length: нет древесины у основания оси ствола ${part.axis.stem}`);
       }
       const start = (log.floor + first) * VOXEL;
-      return { stem: part.axis.stem, cm: Math.round((part.to - axisSAtHeight(part.axis, start)) * 100) };
+      // Схема измеряет целую деталь, оценка поленьев исключает слой, который снимет цепь.
+      const origin = dimension ? (log.floor + low) * VOXEL : start;
+      return { stem: part.axis.stem, cm: Math.round((part.to - axisSAtHeight(part.axis, origin)) * 100) };
     });
     const nearAssessment = below ? voxelWoodpile(below) : { fitsPile: false, needsCutting: false };
     const farAssessment = above ? voxelWoodpile(above) : { fitsPile: false, needsCutting: false };
@@ -108,6 +110,11 @@ export function woodLengths(station, row) {
     const near = result(below ? below.y : 0, nearAssessment);
     // Без осей ствола в теле выше комля есть только боковые ветви, не его продолжение.
     const far = result(stems.length ? ends[0].cm / 100 : above ? above.y : 0, farAssessment);
+    if (dimension) {
+      near.cm = Math.round((row - low) * VOXEL * 100);
+      for (const end of ends) end.cm -= near.cm;
+      far.cm = (ends[0]?.cm ?? Math.round((high - low + 1) * VOXEL * 100) - near.cm);
+    }
     if (ends.length > 1) far.ends = ends;
     const baseMass = fork ? 1 / body.invMass - (above?.mass ?? 0)
       - tipLimbs.reduce((mass, limb) => mass + limb.weight.mass, 0) : below?.mass ?? 0;
@@ -140,6 +147,7 @@ export function woodLengths(station, row) {
   const base = result(row - start, nearAssessment);
   if (side) Object.assign(base, { attached: true, fitsPile: false, needsCutting: true });
   const tip = result(part.to - row, farAssessment);
+  if (dimension) tip.cm = Math.round((part.to - start) * 100) - base.cm;
   const total = 1 / body.invMass;
   let tipMass = 0;
   // Если всё дерево легче предела, взвешивать будущие части по отдельности незачем.
