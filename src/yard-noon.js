@@ -1,3 +1,4 @@
+import { mapleForm, terrain, rimPoint } from './maple-form.js';
 import * as THREE from 'three';
 import {generator} from './random.js';
 
@@ -30,42 +31,112 @@ function canopy(){
   return map;
 }
 
-// «Перо и кисть». Цвет берём до приглушения материала, сохраняя рисунок коры и травы.
-function watercolor(grass) {
-  return `
-    vec3 pigment = diffuseColor.rgb / diffuse;
-    vec2 p = vMapUv * ${grass ? 'vec2(.54, .85)' : 'vec2(1.3, .67)'};
-    float broad = softNoise(p + .26*softNoise(p*3.3));
-    float stain = .62*broad + .26*softNoise(p*3.8) + .12*softNoise(p*12.0);
-    float value = dot(pigment, vec3(.28,.61,.11));
-    float lightWash = smoothstep(.26,.73,stain);
-    ${grass ? `
-      vec3 wash = mix(vec3(.056,.119,.059),vec3(.56,.51,.124),lightWash);
-      float grassInk = smoothstep(.13,.58,value);
-      vec3 dry = mix(vec3(.57,.61,.51),vec3(1.52,1.42,1.38),grassInk);
-      vec3 field = mix(wash,pigment*.87,.29)*dry;
-      float pool = smoothstep(.47,.69,.52*stain+.32*softNoise(p*7.+stain)+.16*grassInk);
-      field *= mix(vec3(.52,.66,.69),vec3(1.42,1.24,1.1),pool);
-      diffuseColor.rgb = field + vec3(.39,.29,.12)*smoothstep(.52,.78,value)*lightWash;
-    ` : `
-      vec3 wash = mix(vec3(.088,.092,.106),vec3(.42,.258,.115),lightWash);
-      float ink = smoothstep(.032,.18,value);
-      vec3 wood = mix(wash,pigment,.43)*mix(.16,1.17,ink);
-      wood += vec3(.31,.23,.13)*smoothstep(.21,.44,value)*(.33+.67*lightWash);
-      float spot = softNoise(p*vec2(2.7,4.4) + .27*softNoise(p*15.));
-      float sun = smoothstep(.48,.65,.46*stain+.36*spot+.18*ink);
-      wood *= mix(vec3(.66,.77,.89),vec3(2.65,2.12,1.36),sun);
-      diffuseColor.rgb = wood + vec3(.22,.14,.055)*sun*smoothstep(.16,.29,value);
-    `}`;
+// По парам краёв каждого участка мощения восстанавливаем ось тропы один раз.
+function tracks(geometry){
+  const c=document.createElement('canvas');
+  c.width=1024; c.height=640;
+  const ctx=c.getContext('2d'), p=geometry.attributes.position;
+  ctx.translate(512,320);
+  ctx.scale(24,24);
+  ctx.lineWidth=.85;
+  ctx.lineCap=ctx.lineJoin='round';
+  ctx.strokeStyle='white';
+  ctx.filter='blur(4px)';
+  for(let i=0;i<p.count;i+=6){
+    for(const j of [i,i+4]){
+      const x=(p.getX(j)+p.getX(j+1))*.5, z=(p.getZ(j)+p.getZ(j+1))*.5;
+      if(j===i)ctx.moveTo(x,z);else ctx.lineTo(x,z);
+    }
+  }
+  ctx.stroke();
+  const map=new THREE.CanvasTexture(c);
+  map.flipY=false;
+  return map;
 }
 
-export function yardNoon(scene, house, lawn) {
+function turf(shader,atlas,route){
+  Object.assign(shader.uniforms,{meadowMap:atlas,pathMask:route});
+  shader.fragmentShader=`
+      uniform sampler2D meadowMap,pathMask;
+
+      vec3 sampleAt(vec2 tile,vec2 cell,vec2 dx,vec2 dy){
+        vec2 st=(cell+.014+.972*tile)/vec2(3.,2.);
+        return textureGrad(meadowMap,st,dx,dy).rgb;
+      }
+      // Перекрываем соседние полосы только на стыках. Направление штрихов сохраняется.
+      vec3 patchColor(vec2 uv,vec2 cell){
+        vec2 p=fract(uv)*.84, k=smoothstep(vec2(0.),vec2(.16),p);
+        vec2 dx=dFdx(uv)*vec2(.28,.42), dy=dFdy(uv)*vec2(.28,.42);
+        vec3 c=sampleAt(p,cell,dx,dy);
+        if(p.x<.16)c=mix(sampleAt(p+vec2(.84,0.),cell,dx,dy),c,k.x);
+        if(p.y<.16){
+          vec3 b=sampleAt(p+vec2(0.,.84),cell,dx,dy);
+          if(p.x<.16)b=mix(sampleAt(p+.84,cell,dx,dy),b,k.x);
+          c=mix(b,c,k.y);
+        }
+        return c;
+      }
+    `+shader.fragmentShader
+      .replace('vec2 road = yard',`
+      vec2 uvField=mat2(.93,.37,-.37,.93)*yard;
+      float stain=softNoise(yard*.72);
+      vec2 patchUV=uvField*.47+vec2(stain,softNoise(uvField*1.1))*.12;
+      vec3 dry=patchColor(patchUV,vec2(0.,0.));
+      vec3 grass=patchColor(patchUV*.67+.38,vec2(0.,1.));
+      vec3 field=mix(grass,dry,smoothstep(.22,.74,stain));
+      diffuseColor.rgb=mix(vec3(.225,.265,.085),field,.84)*mix(.83,1.15,stain);
+      vec3 pathSoil=patchColor(uvField*.57,vec2(2.,0.));
+      float w=texture2D(pathMask,.5+yard*vec2(24./1024.,24./640.)).a;
+      float wear=w+(stain-.5)*.37+(softNoise(yard*6.)-.5)*.26+(pathSoil.g-.4)*.68;
+      float bare=smoothstep(.24,.89,wear)*smoothstep(.0,.24,w);
+      diffuseColor.rgb=mix(diffuseColor.rgb,pathSoil*vec3(.92,.9,.8)*mix(.76,1.08,stain),bare);
+      vec2 road = yard`);
+}
+
+function bark(shader,atlas){
+  shader.uniforms.barkMap=atlas;
+  shader.vertexShader='attribute vec3 parentBark; varying vec3 vParent;\n'+shader.vertexShader
+    .replace('#include <uv_vertex>',`#include <uv_vertex>
+      vParent=vec3((mapTransform*vec3(parentBark.xy,1.)).xy*parentBark.z,parentBark.z);`);
+  shader.fragmentShader='varying vec3 vParent; uniform sampler2D barkMap;\n'+shader.fragmentShader
+    .replace('#include <map_pars_fragment>',`#include <map_pars_fragment>
+      vec3 julyBark(vec2 uv,vec3 source,float age){
+        vec2 f=uv*vec2(.55,.53);
+        f.x+=.035*softNoise(f*2.);
+        vec3 pigment=textureGrad(barkMap,.015+.97*abs(mod(f,2.)-1.),dFdx(f),dFdy(f)).rgb*vec3(.82,.84,.9);
+        pigment=mix(vec3(.29,.215,.14),pigment,.35+.65*smoothstep(0.,1.8,age));
+        float grain=dot(source,vec3(.3,.6,.1));
+        float shade=smoothstep(.24,.74,softNoise(f*vec2(4.,1.4)));
+        return mix(pigment,source,.18)*mix(vec3(.48,.54,.58),vec3(1.37,1.12,.84),shade)
+          *(.73+.42*smoothstep(.03,.24,grain));
+      }`);
+}
+const woodWash=`
+  vec3 toneB=julyBark(vMapUv,diffuseColor.rgb/diffuse,AGE);
+  if(vParent.z>.001){
+    vec2 puv=vParent.xy/vParent.z;
+    vec3 src=softTile(map,puv,0.,20.,vec2(5.,4.)).rgb;
+    toneB=mix(toneB,julyBark(puv,src,2.),smoothstep(.08,.94,vParent.z));
+  }
+  diffuseColor.rgb=toneB;`;
+
+export async function yardNoon(scene, house, ground) {
+  const loader=new THREE.TextureLoader();
+  const [field,wood]=await Promise.all(['turf','maple-july'].map(async name=>{
+    const value=await loader.loadAsync('assets/'+name+'.jpg');
+    value.colorSpace=THREE.SRGBColorSpace;
+    return {value};
+  }));
+  const paths=scene.getObjectByName('yard-paths');
+  const route={value:tracks(paths.children[0].geometry)};
+  paths.visible=false;
+  let planted=false;
   const [logs, seams] = house.children;
-  const warm = new THREE.Color(1.92, 1.67, 1.41);
+  const warm = new THREE.Color(1.92, 1.67, 1.41).multiplyScalar(1.22);
   for (const material of [...logs.material, seams.material]) material.color.multiply(warm);
   const canopyMap = {value: canopy()}, breeze = {value: new THREE.Vector4()};
   const coated = new WeakSet();
-  const washes = {grass: watercolor(true), bark: watercolor(false)};
+
 
   function coat(material, kind = 'plain') {
     if (!material?.isMeshLambertMaterial || material.transparent || material.alphaTest || coated.has(material)) return;
@@ -73,9 +144,11 @@ export function yardNoon(scene, house, lawn) {
     const compile = material.onBeforeCompile, key = material.customProgramCacheKey();
     material.customProgramCacheKey = () => key + '/noon/' + kind;
     material.onBeforeCompile = function(shader, renderer) {
-      shader.wash = washes[kind];
-      if (kind === 'grass') shader.tileScale = .72;
+      if(kind==='bark'||kind==='limb') shader.wash=woodWash.replace('AGE',kind==='limb'?'vBlend':'2.');
+      if(kind==='grass') shader.turf=true;
       compile.call(this, shader, renderer);
+      if(kind==='grass')turf(shader,field,route);
+      if(kind==='bark'||kind==='limb')bark(shader,wood);
       Object.assign(shader.uniforms, {canopyMap, breeze});
       shader.vertexShader = 'varying vec2 leafUV;\n' + shader.vertexShader.replace('#include <project_vertex>', `
         #include <project_vertex>
@@ -96,7 +169,7 @@ export function yardNoon(scene, house, lawn) {
       `);
     };
   }
-  coat(lawn, 'grass');
+  coat(ground.material, 'grass');
   scene.traverseVisible(o => {
     if (Array.isArray(o.material)) for (const m of o.material) coat(m);
     else coat(o.material);
@@ -104,10 +177,20 @@ export function yardNoon(scene, house, lawn) {
 
   return {
     trees(trees) {
+      if(!planted)terrain(ground.geometry,trees);
+      planted=true;
       for (const tree of trees) {
+        const dress=mapleForm(tree);
+        tree.bark.rimPoint=rimPoint;
+        tree.bark[0].defaultAttributeValues={parentBark:[0,0,0]};
+        tree.skin.dressGeometry=dress;
+        dress(tree.plain.group.geometry);
+        for(const stem of tree.stems){
+          for(const limb of [stem.crown,...stem.lows.map(low=>low.limb)])
+            dress(limb.meshes[0].geometry,limb.parts);
+        }
         coat(tree.bark[0], 'bark');
-        coat(tree.skin[0], 'bark');
-        coat(tree.still?.material, 'bark');
+        coat(tree.skin[0], 'limb');
       }
     },
     move(t) {

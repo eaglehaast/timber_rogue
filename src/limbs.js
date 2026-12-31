@@ -45,6 +45,7 @@ export class Limb {
       mesh.removeFromParent();
     }
     this.meshes = [new THREE.Mesh(barkGeometry(this.parts), this.skin)];
+    this.skin?.dressGeometry?.(this.meshes[0].geometry, this.parts);
     if (this.legacyLeaves) this.meshes.push(leafMesh(this.cards, this.cloud));
     for (const mesh of this.meshes) mesh.castShadow = mesh.receiveShadow = true;
     this.group.add(...this.meshes);

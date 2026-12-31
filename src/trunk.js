@@ -1234,7 +1234,7 @@ export class TrunkVoxels extends TrunkGrid {
               out.pos[v + 2] = pz;
               out.nor[v] = nx; out.nor[v + 1] = nyy; out.nor[v + 2] = nz;
               const around = Math.atan2(pz - axis.z, px - axis.x);
-              const turn = a + Math.atan2(Math.sin(around - a), Math.cos(around - a));
+              const turn = (this.skin?.rimPoint && a > 0 ? a - 2 * Math.PI : a) + Math.atan2(Math.sin(around - a), Math.cos(around - a));
               if (bark) {
                 out.uv[t] = (turn * stem.radius) / BARK_TILE;
                 // По лапе кора идёт вниз и наружу: v — путь вдоль склона, а не одна высота.
@@ -1280,8 +1280,11 @@ export class TrunkVoxels extends TrunkGrid {
         const stem = this.shape.stems[this.shape.of(out.pos[v], y, out.pos[v + 2])];
         const c = stem.center(y);
         const dx = out.pos[v] - c.x, dz = out.pos[v + 2] - c.z;
-        const k = stem.outline(Math.atan2(dz, dx), y) / Math.hypot(dx, dz);
-        p = [c.x + dx * k, c.z + dz * k];
+        if (this.skin?.rimPoint) p = this.skin.rimPoint(stem, c, dx, dz, y);
+        else {
+          const k = stem.outline(Math.atan2(dz, dx), y) / Math.hypot(dx, dz);
+          p = [c.x + dx * k, c.z + dz * k];
+        }
         snapped.set(id, p);
       }
       out.pos[v] = p[0];

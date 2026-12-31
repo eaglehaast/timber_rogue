@@ -20,9 +20,9 @@ export function crownSiteBounds({ fragments }) {
 }
 
 // Оси принадлежат общему ресурсу формы. Два дерева одного образца читают одну расстановку.
-export async function mixedYardCrowns(choice = 'grouped', { lightweight = false } = {}) {
+export async function mixedYardCrowns(choice = 'grouped', { lightweight = false, july = false } = {}) {
   const axisPlacements = new WeakMap(), samples = new Map();
-  const update = await crownStudy(choice,{fragments:{},placements:[]},axisPlacements,{groupedTree:lightweight});
+  const update = await crownStudy(choice,{fragments:{},placements:[]},axisPlacements,{groupedTree:lightweight,july});
   return {
     grouped: choice === 'grouped' && !lightweight,
     update,
@@ -168,7 +168,7 @@ export function makeGroupedBatch(sources, geometry, material, depthMaterial) {
   return batch;
 }
 
-export async function crownStudy(fixedMode,sample,axisPlacements,{groupedTree = false} = {}) {
+export async function crownStudy(fixedMode,sample,axisPlacements,{groupedTree = false, july = false} = {}) {
   const yard = Boolean(axisPlacements);
   if (groupedTree && fixedMode !== 'grouped') {
     throw new Error('crownStudy: художественная крона дерева требует grouped');
@@ -210,7 +210,7 @@ export async function crownStudy(fixedMode,sample,axisPlacements,{groupedTree = 
   if (!groupedTree && !fixedMode) styles.push('wash-green','wash-dry','wash-green-dry');
   for (const style of styles) {
     const file = groupedTree && style === 'folded' ? 'folded-dust' : style;
-    const texture = await new THREE.TextureLoader().loadAsync(new URL(file+'.webp',base).href);
+    const texture = await new THREE.TextureLoader().loadAsync(new URL(july?'../maple-sprays.png':file+'.webp',base).href);
     texture.colorSpace = THREE.SRGBColorSpace;
     texture.anisotropy = 8;
     const material = new THREE.MeshLambertMaterial({map:texture, side:THREE.DoubleSide, alphaTest:.36,
@@ -241,6 +241,31 @@ export async function crownStudy(fixedMode,sample,axisPlacements,{groupedTree = 
         `void main() {\nint corner = int(shootModel)*${corners} + gl_VertexID;\n${lookup}`);
     }
     const grouped = makeGroupedMaterials(materials.folded, selectModel);
+    if(july){
+      // Тот же размах побега в освещении и в тени, без дополнительных листьев.
+      for(const m of [grouped.near.material,grouped.near.depth]){
+        const before=m.onBeforeCompile,key=m.customProgramCacheKey();
+        m.customProgramCacheKey=()=>key+'/july';
+        m.onBeforeCompile=shader=>{
+          before(shader);
+          shader.vertexShader='varying float patchLight;\n'+shader.vertexShader
+            .replace('#include <begin_vertex>',`#include <begin_vertex>
+              vec3 center=(modelMatrix*instanceMatrix[3]).xyz;
+              float cloud=sin(dot(center,vec3(2.4,1.3,-1.7))) + .6*sin(dot(center,vec3(-1.3,3.8,.9)));
+              patchLight=smoothstep(-1.2,1.3,cloud + .055*(center.y-5.));
+              transformed.x *= 1.65 + .22*cloud;
+              transformed.z *= 1.18;`);
+          if(m.isMeshDepthMaterial)return;
+          shader.fragmentShader='varying float patchLight;\n'+shader.fragmentShader
+            .replace('#include <opaque_fragment>',`
+              float v=dot(diffuseColor.rgb,vec3(.27,.63,.1));
+              float light=smoothstep(.0,.91,.72*v+.38*patchLight+.025);
+              vec3 foliage=mix(vec3(.034,.079,.043),vec3(.52,.59,.14),light*light);
+              outgoingLight=mix(outgoingLight*vec3(.70,.89,.76),foliage,.85);
+              #include <opaque_fragment>`);
+        };
+      }
+    }
     materials.grouped = grouped.near.material;
     groupedDepth = grouped.near.depth;
     farGrouped = grouped.far;
@@ -355,7 +380,7 @@ export async function crownStudy(fixedMode,sample,axisPlacements,{groupedTree = 
       const source = mode === 'trial' ? 'deep-fold' : 'folded';
       const file = palette === 'deep-fold' ? source : source+'-'+palette;
       if (!yard) status.textContent = 'Загрузка цвета…';
-      const texture = await leafTexture(file);
+      const texture = july ? materials.folded.map : await leafTexture(file);
       if (current !== request) return;
       if (materials[mode].map.channel !== texture.channel) materials[mode].needsUpdate = true;
       if (mode === 'grouped' && farGrouped.material.map.channel !== texture.channel) farGrouped.material.needsUpdate = true;

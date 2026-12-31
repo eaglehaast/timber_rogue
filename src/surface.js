@@ -64,8 +64,8 @@ export function soften(material, { contrast, saturation, scales: [a, b], low, hi
         .replace('#include <begin_vertex>', '#include <begin_vertex>\nvBlend = blend;');
     }
     // Обработка двора заменяет приглушение. Дорожные колеи используют исходные координаты.
-    const { wash, tileScale } = shader;
-    const layer = tileScale ? sample.replace('softTile(map, vMapUv,', `softTile(map, vMapUv / ${tileScale},`) : sample;
+    const { wash, turf } = shader;
+
     shader.fragmentShader = shader.fragmentShader
       .replace('#include <common>', `#include <common>
         float softHash(vec2 p) { return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453); }
@@ -76,7 +76,7 @@ export function soften(material, { contrast, saturation, scales: [a, b], low, hi
                      mix(softHash(i + vec2(0, 1)), softHash(i + vec2(1, 1)), f.x), f.y);
         }`)
       .replace('#include <map_pars_fragment>', `#include <map_pars_fragment>${blend ? '\nuniform sampler2D blendMap;\nvarying float vBlend;' : ''}${tile}${pick}`)
-      .replace('#include <map_fragment>', `${layer}
+      .replace('#include <map_fragment>', turf ? '' : `${sample}
         #ifdef USE_MAP
           ${wash ?? `vec3 softMean = ${mean}.rgb * diffuse;
           diffuseColor.rgb = mix(softMean, diffuseColor.rgb, ${contrast.toFixed(2)});

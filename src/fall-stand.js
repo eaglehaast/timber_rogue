@@ -127,7 +127,7 @@ export async function startFallStand({ engineering = false, intro } = {}) {
         yard = site;
         const { buildings, utilities } = yard;
         scene.add(...buildings.objects, ...utilities.groups, yard.paths.group, village, clouds);
-        noon = yardNoon(scene, house, village.children[0].material);
+        noon = await yardNoon(scene, house, village.children[0]);
         staticBoxes.push(...yard.staticBoxes);
         utilityFallObstacles = utilities.fallObstacles;
         obstacles.push(...utilities.previewRoutes);
@@ -182,7 +182,7 @@ export async function startFallStand({ engineering = false, intro } = {}) {
   if (yardScene) {
     intro?.report(41, 'Готовим кроны');
     const { mixedYardCrowns } = await import('./crown-study.js');
-    yardCrowns = await mixedYardCrowns('grouped', { lightweight: true });
+    yardCrowns = await mixedYardCrowns('grouped', { lightweight: true, july: true });
   } else if (engineering) {
     const { loadCrownSample, groupedTreeCrown } = await import('./crown-study.js');
     drawCrowns = await groupedTreeCrown(await loadCrownSample(mapleKey(radius, supportFixture ? 0 : seed)));
