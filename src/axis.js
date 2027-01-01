@@ -7,10 +7,10 @@ export const STEP = 0.05;
 // Ось по опорным точкам: сглаженная кривая, разложенная с шагом STEP. radius(s, len) — радиус по длине дуги.
 // joint — как ось сидит на родителе: twig (тонкая на толстом), collar (с воротником), codominant (равная,
 // included — доля вросшей коры в развилке, по длине includedTo), trunk — сам ствол.
-export function makeAxis(ctrl, radius, { parent = null, attach = 0, joint = 'trunk', level = 0, dead = false, included = 0, includedTo = 0, profile = null }) {
+export function makeAxis(ctrl, radius, { parent = null, attach = 0, joint = 'trunk', level = 0, dead = false, included = 0, includedTo = 0, profile = null, samples }) {
   const curve = new THREE.CatmullRomCurve3(ctrl, false, 'centripetal');
   const len = curve.getLength();
-  const count = Math.max(2, Math.ceil(len / STEP)) + 1;
+  const count = samples ?? Math.max(2, Math.ceil(len / STEP)) + 1;
   const points = [];
   let n = new THREE.Vector3(1, 0, 0);
   for (let i = 0; i < count; i++) {

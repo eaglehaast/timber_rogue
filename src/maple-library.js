@@ -50,6 +50,7 @@ export function decodeMaple(buffer, legacyLeaves) {
       result.setAttribute(name, new THREE.BufferAttribute(array, itemSize));
     result.setIndex(new THREE.BufferAttribute(source.index, 1));
     result.groups = source.groups;
+    result.userData.forks = source.forks;
     result.boundingSphere = new THREE.Sphere(source.center, source.radius);
     return shareGeometry(result);
   };

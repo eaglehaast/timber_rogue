@@ -169,6 +169,41 @@ export function growSkeleton(shape, zone, height) {
 const LEAF_FRAME = [0.15, 0.26, 0.33];
 const NODE = [0.035, 0.06]; // м между парами листьев вдоль веточки
 
+// «Разлёт». Ветвь приподнимается и уходит вбок, сохраняя конец в кроне.
+// Перестраиваем до расчёта массы и резов, с прежним числом колец.
+function spread(a, main) {
+  const { points, parent, len } = a;
+  const { tangent: up, r } = section(parent, a.attach);
+  const span = Math.min(len * .87, 1.16 + r);
+  const strength = Math.min(1, span / .72) * (1 - THREE.MathUtils.smoothstep(points[0].t.dot(up), .49, .98));
+  const lateral = up.clone().cross(section(a, r + .21).center.sub(points[0].p)).normalize();
+  if (main) a.attach -= Math.min(r + .48 * points[0].r, .34 * span) * .82 * strength;
+  const shift = section(parent, a.attach).center.sub(points[0].p);
+  const ctrl = points.map(({ p, s }) => {
+    const u = Math.min(1, s / span);
+    if (!main) return p.clone().addScaledVector(shift, 1 - THREE.MathUtils.smoothstep(u, 0, 1));
+    const bow = 16 * u * u * (1 - u) ** 2 * strength * span;
+    return p.clone().addScaledVector(shift, (1 - u) ** 2 * (1 + .8 * u))
+      .addScaledVector(up, .08 * bow).addScaledVector(lateral, (a.id % 2 ? .16 : -.16) * bow);
+  });
+  const next = makeAxis(ctrl, (s, length) => section(a, s * len / length).r, { samples: points.length });
+  a.points = next.points;
+  a.len = next.len;
+  if (main) {
+    const { n, b } = a.points[0];
+    a.spread = { span, angle: Math.atan2(up.dot(b), up.dot(n)) };
+  }
+  // Расстояние до почки меняется вместе с длиной дуги до неё.
+  const distances = [0];
+  for (let i = 1; i < ctrl.length; i++) distances.push(distances[i-1] + ctrl[i].distanceTo(ctrl[i-1]));
+  for (const child of a.children) {
+    const x = child.attach / len * (ctrl.length - 1);
+    const i = Math.min(Math.floor(x), ctrl.length - 2);
+    child.attach = THREE.MathUtils.lerp(distances[i], distances[i+1], x-i) * a.len / distances.at(-1);
+    spread(child, false);
+  }
+}
+
 // Листья на концевых веточках осей axes: где сидит (ось и длина дуги s, точка at), куда идёт черешок (up),
 // куда смотрит лицо (face), какая клетка атласа и длина кадра h. Центр листа — center.
 function placeCards(axes, trunk) {
@@ -203,6 +238,9 @@ function placeCards(axes, trunk) {
 export function growMaple(shape, zone, height, from) {
   const skeleton = growSkeleton(shape, zone, height);
   const { axes, trunk } = skeleton;
+  for (const axis of axes) {
+    if (axis.parent?.bark && axis.level === 1 && !axis.dead && !axis.low && axis.points[0].r > .024) spread(axis, true);
+  }
   const stemOf = (a) => (a.stem !== undefined ? a.stem : stemOf(a.parent));
   const lowOf = (a) => (a.low ? a : a.parent && lowOf(a.parent));
   const part = (a) => ({ axis: a, from: a.stem !== undefined ? a.points[a.points.findIndex((q) => q.p.y >= from) - 1].s : 0, to: a.len });

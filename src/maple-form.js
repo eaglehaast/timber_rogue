@@ -7,53 +7,6 @@ import { YARD } from './fence.js';
 const smooth=THREE.MathUtils.smoothstep;
 const vec=()=>new THREE.Vector3();
 
-// Маленькие побеги пропускаем. Утолщаем только зону выхода ветви из коры.
-function joints(skeleton){
-  return skeleton.axes.filter(a=>a.parent?.bark && a.stem===undefined && (!a.low || a.points[0].p.y>=1.65) && a.points[0].r>.024).map(a=>{
-    const {center,tangent,r}=section(a.parent,a.attach);
-    const radius=a.points[0].r;
-    const axis=section(a,Math.min(a.len,r+radius)).center.sub(center).normalize();
-    const out=axis.clone().addScaledVector(tangent,-axis.dot(tangent)).normalize();
-    const foot=center.clone().addScaledVector(axis,r/Math.max(.4,out.dot(axis)));
-    const base=center.clone().addScaledVector(axis,r/Math.max(.35,out.dot(axis)));
-    const az=Math.atan2(out.z,out.x);
-    return {center,tangent,r,radius,axis,out,foot,base,angle:az>0?az-tau:az,source:a};
-  });
-}
-
-function collar(p,n,j,blend,tex){
-  const {center,tangent,r,radius,axis,out}=j;
-  const delta=p.clone().sub(center);
-  const height=delta.dot(tangent);
-  const radial=delta.clone().addScaledVector(tangent,-height);
-  const gap=radial.length()-r;
-  const along=delta.dot(axis);
-  if(along<=0 || radial.dot(out)<.28*r)return blend;
-  const offset=delta.addScaledVector(axis,-along);
-  const side=offset.length();
-  const onBranch=Math.abs(n.dot(axis))<Math.abs(n.dot(tangent));
-  if(onBranch && side<1.6*radius && blend!==undefined){
-    const t=1-smooth(gap,-.65*radius,2.6*radius);
-    const below=Math.max(0,-n.dot(tangent));
-    // У основания волокна заворачивают вдоль ствола.
-    const across=axis.clone().cross(n).dot(tangent);
-    tex.x+=across*radius*1.52*t/BARK_TILE;
-    // Нижняя кромка уходит внутрь ствола, верхняя образует пазуху.
-    p.addScaledVector(n,t*radius*.24);
-    p.addScaledVector(out,-t*radius*(.14+.62*below));
-    p.addScaledVector(tangent,-t*radius*(.25+.78*below));
-    n.lerp(radial.normalize(),1-smooth(gap,.35*radius,2.4*radius)).normalize();
-    return Math.max(blend,2*(1-smooth(gap,.48*radius,3*radius)));
-  }
-  if(!onBranch && Math.abs(gap)<r*.38){
-    const k=1-smooth(side,radius*.6,radius*2.35);
-    p.addScaledVector(out,radius*.38*k);
-    n.lerp(offset.normalize(),.32*k).normalize();
-  }
-  return blend;
-}
-
-
 // На обшивке и после первого пропила используем одинаковый рельеф. Ось и расчёт прочности не меняются.
 function relief(p,n,stem,a,y){
   const dx=Math.cos(a),dz=Math.sin(a);
@@ -116,47 +69,29 @@ function joinStem(tree,g,plain){
   }
 }
 
-// Один и тот же рисунок в осях родителя на обеих сторонах развилки.
-// Ширину наплыва считаем в радиусах ветви. Дальше по ветке остаётся её собственная кора.
-function forks(g,plain,levels){
+// Переносим рисунок со ствола только на боковую поверхность ветви.
+// Соседние ветви, торцы и стенки пропила в эти диапазоны не входят.
+function forks(g,parts){
   const {position,normal,uv,parentBark}=g.attributes;
-  const p=vec(),n=vec(),d=vec(),radial=vec(),off=vec();
-
-  for(let i=0;i<position.count;i++){
-    const nearby=levels.get(Math.floor(position.getY(i)));
-    if(!nearby)continue;
-    for(const j of nearby){
-      const {source:a,radius:R,center,tangent,r,axis:dir,out,base:foot,angle}=j;
-      const ref=a.parent.bark,range=R*6;
-      if(Math.abs(position.getY(i)-foot.y)>range)continue;
-      p.fromBufferAttribute(position,i);
-      if(p.distanceToSquared(foot)>range*range)continue;
-      d.subVectors(p,center);
-      const h=d.dot(tangent);
-      radial.copy(d).addScaledVector(tangent,-h);
-      const gap=(radial.length()-r)/R;
-      if(radial.dot(out)<.2*r || gap>4.5)continue;
-      off.copy(d).addScaledVector(dir,-d.dot(dir));
-      const side=off.length()/R;
-      if(side>3.9)continue;
-      n.fromBufferAttribute(normal,i);
-      const branch=!plain && Math.abs(uv.getY(i)*BARK_TILE-(a.attach+h-ref.s+ref.y))>.42;
-      const under=1-smooth(h-foot.y+center.y,-R,R);
-      const width=3.9;
-      const strength=branch?1-smooth(gap,.55,width):1-smooth(side,1.05,width);
-      if(strength<=0)continue;
-      const flare=branch ? .18 : .37;
-      p.addScaledVector(out,R*strength*flare*(.52+under));
-      if(branch)p.addScaledVector(tangent,-R*strength*.95*under);
-      position.setXYZ(i,p.x,p.y,p.z);
-      const axisNormal=radial.normalize();
-      n.lerp(axisNormal,strength*(branch ? .9 : .53));
-      n.normalize();
+  const n=vec(),radial=vec();
+  for(const {part,start,end} of g.userData.forks){
+    const a=parts[part].axis, ref=a.parent.bark, R=a.points[0].r;
+    const {center,tangent,r}=section(a.parent,a.attach);
+    const out=section(a,r+.21).center.sub(center);
+    out.addScaledVector(tangent,-out.dot(tangent));
+    const az=Math.atan2(out.z,out.x), angle=az>0?az-tau:az;
+    for(let i=start;i<end;i++){
+      if(uv.getY(i)*BARK_TILE>r*3+R*3)break;
+      radial.fromBufferAttribute(position,i).sub(center);
+      const h=radial.dot(tangent);
+      radial.addScaledVector(tangent,-h);
+      const strength=1-smooth(radial.length()-r,.03*R,2.1*R);
+      if(!strength)continue;
+      n.fromBufferAttribute(normal,i).lerp(radial.normalize(),strength*.63).normalize();
       normal.setXYZ(i,n.x,n.y,n.z);
-      const phi=Math.atan2(axisNormal.z,axisNormal.x);
+      const phi=Math.atan2(radial.z,radial.x);
       const u=(phi+tau*Math.round((angle-phi)/tau))*ref.radius;
-      const v=a.attach-ref.s+ref.y+h;
-      parentBark.setXYZ(i,u/BARK_TILE,v/BARK_TILE,strength);
+      parentBark.setXYZ(i,u/BARK_TILE,(a.attach-ref.s+ref.y+h)/BARK_TILE,strength);
     }
   }
 }
@@ -184,46 +119,22 @@ export function terrain(geo,trees){
 // Библиотечная сетка общая для всех экземпляров и повторных посадок.
 // После отделения ветви новую сетку оформляем только по оставшимся осям.
 export function mapleForm({shape,skeleton}){
-  const junctions=joints(skeleton);
   function dress(g,parts){
     if(g.hasAttribute('parentBark'))return;
-    const plain=!parts, {position,normal,blend,uv}=g.attributes;
-    const p=vec(),n=vec(),tex=new THREE.Vector2();
-    const present=parts && new Set(parts.filter(part=>!part.cutFrom).map(part=>part.axis));
-    const selected=plain?junctions:junctions.filter(j=>present.has(j.source));
-    const levels=new Map();
-    for(const j of selected){
-      const low=Math.min(j.foot.y-4*j.radius,j.base.y-6*j.radius);
-      const high=Math.max(j.foot.y+4*j.radius,j.base.y+6*j.radius);
-      for(let k=Math.floor(low);k<=high;k++){
-        if(!levels.has(k))levels.set(k,[]);
-        levels.get(k).push(j);
-      }
-    }
-    for(let i=0;i<position.count;i++){
-      const nearby=levels.get(Math.floor(position.getY(i)));
-      if(!plain&&!nearby)continue;
+    const plain=!parts, {position,normal}=g.attributes;
+    const p=vec(),n=vec();
+    if(plain)for(let i=0;i<position.count;i++){
       p.fromBufferAttribute(position,i);
       n.fromBufferAttribute(normal,i);
-      tex.fromBufferAttribute(uv,i);
-      let age=blend?.getX(i);
-      if(nearby)for(const j of nearby){
-        if(p.distanceToSquared(j.foot)<16*j.radius*j.radius)age=collar(p,n,j,age,tex);
-      }
-      if(plain){
-        const stem=shape.stems[Math.floor(i*shape.stems.length/position.count)], c=stem.center(p.y);
-        relief(p,n,stem,Math.atan2(p.z-c.z,p.x-c.x),p.y);
-        p.y-=.036*(1-smooth(p.y,0,.12));
-      }else{
-        blend.setX(i,age);
-        uv.setX(i,tex.x);
-      }
+      const stem=shape.stems[Math.floor(i*shape.stems.length/position.count)], c=stem.center(p.y);
+      relief(p,n,stem,Math.atan2(p.z-c.z,p.x-c.x),p.y);
+      p.y-=.036*(1-smooth(p.y,0,.12));
       position.setXYZ(i,p.x,p.y,p.z);
       normal.setXYZ(i,n.x,n.y,n.z);
     }
     g.setAttribute('parentBark',new THREE.BufferAttribute(new Float32Array(position.count*3),3));
     joinStem({shape,skeleton},g,plain);
-    forks(g,plain,levels);
+    if(parts)forks(g,parts);
     g.computeBoundingSphere();
   }
   return dress;
