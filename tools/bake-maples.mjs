@@ -17,7 +17,7 @@ const { mapleRadii, variantsPerRadius, mapleZone: zone } = await import('../src/
 
 function geometry(mesh) {
   mesh.computeBoundingSphere();
-  return { attributes: Object.fromEntries(Object.entries(mesh.attributes).map(([name, { array, itemSize }]) =>
+  return { forks: mesh.userData.forks, attributes: Object.fromEntries(Object.entries(mesh.attributes).map(([name, { array, itemSize }]) =>
     [name, { array, itemSize }])), groups: mesh.groups, index: mesh.index.array,
     center: mesh.boundingSphere.center, radius: mesh.boundingSphere.radius };
 }

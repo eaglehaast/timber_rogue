@@ -41,6 +41,10 @@ export function pointAt(axis, s) {
 // Радиус коры оси a в точке q (её s и r) по азимуту az в рамке оси: у оси с воротником основание раздуто,
 // у ствола сечение — по профилю.
 export function girth(a, q, az) {
+  if (a.spread) {
+    const oval = .13 * (1 - THREE.MathUtils.smoothstep(q.s, 0, .78 * a.spread.span));
+    return q.r * (1 + oval * Math.cos(az - a.spread.angle) ** 2);
+  }
   const collar = a.joint === 'collar' ? 1 + 0.35 * Math.exp(-q.s / (2 * a.points[0].r)) : 1;
   return q.r * collar * (a.profile ? a.profile(az, q.s) : 1);
 }
@@ -77,7 +81,10 @@ export function barkGeometry(parts) {
   const blend = new Float32Array(size('blend'));
   const bark = size('index'), ends = bark + size('grain'), index = new Uint32Array(ends + size('split'));
   let v = 0, i = 0, g = bark, w = ends;
-  for (const t of list) {
+  const forks = [];
+  for (const [part, t] of list.entries()) {
+    const { axis } = parts[part];
+    if (axis.parent?.bark && axis.stem === undefined && axis.points[0].r >= .02) forks.push({ part, start: v, end: v + t.skinCount });
     pos.set(t.pos, v * 3);
     normal.set(t.normal, v * 3);
     uv.set(t.uv, v * 2);
@@ -88,6 +95,7 @@ export function barkGeometry(parts) {
     v += t.pos.length / 3;
   }
   const geometry = new THREE.BufferGeometry();
+  geometry.userData.forks = forks;
   geometry.setAttribute('position', new THREE.BufferAttribute(pos, 3));
   geometry.setAttribute('normal', new THREE.BufferAttribute(normal, 3));
   geometry.setAttribute('uv', new THREE.BufferAttribute(uv, 2));
@@ -223,6 +231,7 @@ function tube({ axis: a, from = 0, to = a.len, cutFrom, cutTo, tongue, groove })
   if (cutFrom) ends(rings[0], -1);
   if (groove && groove.to < to - 1e-6) cap(pointAt(a, groove.to), -1, strip);
   return {
+    skinCount: rings.length * spots.length,
     pos: Float32Array.from(pos), normal: Float32Array.from(normal), uv: Float32Array.from(uv),
     blend: Float32Array.from(blend),
     index: Uint32Array.from(index), grain: Uint32Array.from(grain), split: Uint32Array.from(split),
