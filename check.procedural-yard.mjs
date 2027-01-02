@@ -149,6 +149,7 @@ for (const seed of Array.from({ length: count }, (_, i) => (start + i) >>> 0)) {
   assert.ok(plots.every(p => !site.paths.blocks(p.x, p.z, p.r)), label + " — ствол на тропе");
   assert.ok(site.paths.blocks(0, 12, 0) && site.paths.blocks(-4.8, 12, 0), label + " — подход к воротам и калитке");
   for (const route of site.paths.routes) {
+    if (route.destination === 'gate' || route.destination === 'entry') continue;
     assert.ok(site.paths.coverage(route.entry.x, route.entry.z) > 0.5, `${label}: тропа ${route.destination} достигает входа`);
     for (let i = 1; i < route.points.length; i++) {
       const a = route.points[i - 1], b = route.points[i];
@@ -163,6 +164,10 @@ for (const seed of Array.from({ length: count }, (_, i) => (start + i) >>> 0)) {
   for (const [i, { x, z }] of site.approaches.slice(0, 4).entries()) {
     assert.ok(site.paths.blocks(x, z, 0.35), `${label}: нет тропы к реальному входу ${i} (${x}, ${z})`);
   }
+  for (let z = 5; z <= 12; z += .25) {
+    assert.equal(site.paths.coverage(GATES.at, z), 0, label + ' — въезд под травой');
+  }
+  assert.ok(site.paths.coverage(WICKET.at, 12) > .5, label + ' — тропа у калитки');
   const gateRoute = site.paths.routes.find(({ destination }) => destination === 'gate');
   if (site.buildings.kind !== 'garage') {
     const length = gateRoute.points.slice(1).reduce((sum, point, i) =>
@@ -224,7 +229,14 @@ for (const seed of Array.from({ length: count }, (_, i) => (start + i) >>> 0)) {
     assert.ok(!noonShader.fragmentShader.includes('texture2D(yardWear,'), 'нет второго слоя поверх полуденной тропы');
     assert.ok(noonShader.uniforms.wallDepth.value.isCanvasTexture, 'контуры разметки падения сохранены');
     assert.ok(noonShader.fragmentShader.includes('uniform sampler2D wallDepth;'));
-    assert.ok(noon.ink, 'разметка падения доступна после построения сцены');
+    const fan = { dir: new THREE.Vector3(1, 0, 0), reach: 10, half: .25 };
+    noon.ink.update({ base: new THREE.Vector3() }, { ...fan, other: fan });
+    assert.equal(noonShader.uniforms.inkCount.value, 2);
+    noon.ink.update();
+    assert.equal(noonShader.uniforms.inkCount.value, 0, 'оба сектора убраны после выхода');
+    const beat = noonShader.uniforms.beat.value;
+    noon.ink.pulse(500);
+    assert.equal(noonShader.uniforms.beat.value, beat, 'нет мерцания при ходьбе');
     ground.ground.geometry.dispose();
     ground.grass.geometry.dispose();
     assert.deepEqual(placeEngineeringMaples(seed, repeat.site, repeatedWoodyard, repeat.choices, resources, crowns), plots,

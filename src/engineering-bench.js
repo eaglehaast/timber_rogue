@@ -1035,7 +1035,7 @@ export function engineeringBench({game,camera,canvas,scene,reset,obstacles,resum
     $('message').textContent=''; sync();read(true);
   }
   function hideForecast(){
-    if(ink) ink.update(false);
+    if(ink) ink.update();
     else sector.group.visible=second.group.visible=false;
     if(forecast) hazard?.(false,tree,forecast);
   }
@@ -1095,14 +1095,15 @@ export function engineeringBench({game,camera,canvas,scene,reset,obstacles,resum
     const show=hasStandingTarget && !fallen && (phase!=='work' || standingCut);
     forecast=show ? fallPlan(tree,envelope,standingCut?saw:null,standingCut?point.y:0)
       : {dir:V(),reach:envelope.height,half:0};
-    if(phase==='done') hideForecast();
-    else if(ink) ink.update(cutting && standingCut,tree,forecast);
+    // На земле сектор нужен только у пилы. Миникарта ниже использует весь прогноз.
+    if(!standingCut) hideForecast();
+    else if(ink) ink.update(tree,forecast);
     else {
       second.group.visible=false;
       sector.update(tree,forecast,forecast.tips?.[0]);
       if(forecast.other || forecast.tips)second.update(tree,forecast.other??forecast,forecast.tips?.[1]);
+      hazard?.(cutting,tree,forecast);
     }
-    if(phase!=='done') hazard?.(cutting && standingCut,tree,forecast);
     const compact=cutting || (mobile && phase==='survey');
     if(compact)mobile.forkLegend(forecast);
     const threats=utilityThreats(forecast,tree.base,envelope.height,utilityObstacles);
