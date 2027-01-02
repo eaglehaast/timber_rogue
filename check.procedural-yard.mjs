@@ -216,10 +216,12 @@ for (const seed of Array.from({ length: count }, (_, i) => (start + i) >>> 0)) {
     house.add(logs, seams);
     scene.add(ground.ground, ground.grass);
     const noon = await yardNoon(scene, house, ground.ground, site);
-    const noonShader = { uniforms: {}, vertexShader: '', fragmentShader: shader.fragmentShader };
+    const noonShader = { uniforms: {}, vertexShader: '', fragmentShader: THREE.ShaderLib.lambert.fragmentShader };
     ground.ground.material.onBeforeCompile(noonShader);
     assert.equal(noonShader.uniforms.pathMask.value, site.paths.wear, 'полуденная фактура использует ту же карту');
-    assert.ok(noonShader.fragmentShader.includes('texture2D(pathMask,.5+yard*vec2(1.,-1.)/vec2(40.,25.)).r'));
+    assert.ok(noonShader.fragmentShader.includes("trailUV=.5+yard/vec2(40.,25.)"), "карта совпадает с направлением осей двора");
+    assert.ok(noonShader.fragmentShader.includes('texture2D(pathMask,trailUV).r'));
+    assert.ok(!noonShader.fragmentShader.includes('texture2D(yardWear,'), 'нет второго слоя поверх полуденной тропы');
     assert.ok(noonShader.uniforms.wallDepth.value.isCanvasTexture, 'контуры разметки падения сохранены');
     assert.ok(noonShader.fragmentShader.includes('uniform sampler2D wallDepth;'));
     assert.ok(noon.ink, 'разметка падения доступна после построения сцены');

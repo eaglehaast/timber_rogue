@@ -38,12 +38,12 @@ function addTracks(material, size, wear) {
           diffuseColor.rgb *= mix(vec3(1.), vec3(1.32, 1.06, .87), smoothstep(.0, .54, tracks));
           diffuseColor.rgb = mix(diffuseColor.rgb, earth * vec3(1.75, 1.39, 1.), tracks);
         }
-        vec2 wearUv = yard * vec2(1., -1.) / vec2(40., 25.) + .5;
+        ${shader.turf ? '' : `vec2 wearUv = yard / vec2(40., 25.) + .5;
         float inYard = step(abs(yard.x), 20.) * step(abs(yard.y), 12.5);
         float wearAmount = texture2D(yardWear, wearUv).r * inYard;
         vec3 yardSoil = softTile(soil, yard * .25, 0., 8., vec2(4., 2.)).rgb;
         diffuseColor.rgb = mix(diffuseColor.rgb, yardSoil * vec3(1.35, 1.18, .95),
-          smoothstep(.03, .92, wearAmount));
+          smoothstep(.03, .92, wearAmount));`}
         #include <color_fragment>`);
   };
 }
