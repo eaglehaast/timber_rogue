@@ -63,11 +63,19 @@ function turf(shader,atlas,route){
       vec3 grass=patchColor(patchUV*.67+.38,vec2(0.,1.));
       vec3 field=mix(grass,dry,smoothstep(.22,.74,stain));
       diffuseColor.rgb=mix(vec3(.225,.265,.085),field,.84)*mix(.83,1.15,stain);
-      vec3 pathSoil=patchColor(uvField*.57,vec2(2.,0.));
-      float w=texture2D(pathMask,.5+yard*vec2(1.,-1.)/vec2(40.,25.)).r;
-      float wear=w+(stain-.5)*.37+(softNoise(yard*6.)-.5)*.26+(pathSoil.g-.4)*.68;
-      float bare=smoothstep(.24,.89,wear)*smoothstep(.0,.24,w);
-      diffuseColor.rgb=mix(diffuseColor.rgb,pathSoil*vec3(.92,.9,.8)*mix(.76,1.08,stain),bare);
+      vec2 trailUV=.5+yard/vec2(40.,25.);
+      float w=texture2D(pathMask,trailUV).r;
+      vec3 pathSoil=patchColor(uvField*.49+stain*.13,vec2(2.,0.));
+      if(w>.01 && all(lessThanEqual(abs(trailUV-.5),vec2(.5)))){
+        float tuft=softNoise(yard*8.)-.5;
+        float grain=softNoise(yard*27.)-.5;
+        float wear=w+.65*(stain-.5)+.64*tuft+.36*grain+.66*(pathSoil.g-.36);
+        float edge=smoothstep(.02,.38,w);
+        vec3 straw=mix(dry,pathSoil,.18)*vec3(1.05,1.,.84);
+        vec3 earth=pathSoil*vec3(.84,.76,.65)*mix(.85,1.1,stain);
+        vec3 trail=mix(straw,earth,smoothstep(.5,1.04,wear));
+        diffuseColor.rgb=mix(diffuseColor.rgb,trail,edge*smoothstep(.11,.68,wear));
+      }
       vec2 road = yard`);
 }
 

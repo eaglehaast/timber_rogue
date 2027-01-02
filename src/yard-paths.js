@@ -1,5 +1,5 @@
 import * as THREE from 'three';
-import { Group } from 'three';
+import { generator, smoothNoise } from './random.js';
 import { GATES, WICKET, YARD } from './fence.js';
 import { PLINTH, R } from './house.js';
 import { porchReach, porchStairWidth } from './porch.js';
@@ -12,34 +12,41 @@ const WEAR = { width: 512, height: 320 };
 const CLEARANCE = 0.08;
 const surface = () => PATH.lift;
 
-function contains(polygon, x, z) {
-  let inside = false;
-  for (let i = 0, j = polygon.length - 1; i < polygon.length; j = i++) {
-    const a = polygon[i], b = polygon[j];
-    if ((a.z > z) !== (b.z > z) && x < (b.x - a.x) * (z - a.z) / (b.z - a.z) + a.x) inside = !inside;
-  }
-  return inside;
-}
-
-function makeWearMap(shapes) {
-  const data = new Uint8Array(WEAR.width * WEAR.height);
-  const samples = 2;
-  for (const { polygon } of shapes) {
-    const x0 = Math.min(...polygon.map(({ x }) => x)), x1 = Math.max(...polygon.map(({ x }) => x));
-    const z0 = Math.min(...polygon.map(({ z }) => z)), z1 = Math.max(...polygon.map(({ z }) => z));
-    const i0 = Math.max(0, Math.floor((x0 + YARD.w / 2) / YARD.w * WEAR.width));
-    const i1 = Math.min(WEAR.width - 1, Math.ceil((x1 + YARD.w / 2) / YARD.w * WEAR.width));
-    const j0 = Math.max(0, Math.floor((z0 + YARD.d / 2) / YARD.d * WEAR.height));
-    const j1 = Math.min(WEAR.height - 1, Math.ceil((z1 + YARD.d / 2) / YARD.d * WEAR.height));
-    for (let j = j0; j <= j1; j++) for (let i = i0; i <= i1; i++) {
-      let covered = 0;
-      for (let sy = 0; sy < samples; sy++) for (let sx = 0; sx < samples; sx++) {
-        const x = -YARD.w / 2 + (i + (sx + 0.5) / samples) * YARD.w / WEAR.width;
-        const z = -YARD.d / 2 + (j + (sy + 0.5) / samples) * YARD.d / WEAR.height;
-        if (contains(polygon, x, z)) covered++;
+// Рисуем степень вытаптывания вдоль оси пути. На развилках берём максимум.
+// Контуры для расстановки деревьев остаются независимыми.
+function makeWearMap(routes, seed) {
+  const { width, height } = WEAR;
+  const data = new Uint8Array(width * height);
+  const scale = width / YARD.w;
+  const noise = smoothNoise(generator(seed + 731));
+  const smooth = THREE.MathUtils.smoothstep;
+  for (const { points, destination } of routes) {
+    const gate = destination === 'gate';
+    const quiet = destination === 'outhouse' || destination === 'entry';
+    const end = points.at(-1);
+    const radius = gate ? 1.05 : quiet ? .41 : .56;
+    for (let k = 1; k < points.length; k++) {
+      const a = points[k-1], b = points[k];
+      const dx = b.x - a.x, dz = b.z - a.z;
+      const length = Math.hypot(dx, dz);
+      const steps = Math.max(1, Math.ceil(length * scale));
+      for (let q = 0; q <= steps; q++) {
+        const x = a.x + dx*q/steps, z = a.z + dz*q/steps;
+        const approach = 1 - smooth(Math.hypot(x-end.x, z-end.z), .15, 1.35);
+        const r = scale * (radius * (.72 + .51*noise(x*.74,z*.74)) + .18*approach);
+        const drift = (1 - approach) * .26;
+        const u = width/2 + scale*(x + drift*(noise(x*.52,z*.52)-.5)) - .5;
+        const v = height/2 + scale*(z + drift*(noise(z*.52,x*.52+17)-.5)) - .5;
+        const peak = (quiet ? .73 : .85) + .14*noise(x*1.6,z*1.6);
+        for (let j = Math.max(0, Math.ceil(v-r)); j <= Math.min(height-1, v+r); j++) {
+          for (let i = Math.max(0, Math.ceil(u-r)); i <= Math.min(width-1, u+r); i++) {
+            const d = ((i-u)**2 + (j-v)**2)/(r*r);
+            const wear = peak * (1 - smooth(d, 0, 1));
+            const index = j*width+i;
+            data[index] = Math.max(data[index], Math.round(255*wear));
+          }
+        }
       }
-      const k = j * WEAR.width + i;
-      data[k] = Math.max(data[k], Math.round(255 * covered / (samples * samples)));
     }
   }
   const texture = new THREE.DataTexture(data, WEAR.width, WEAR.height, THREE.RedFormat, THREE.UnsignedByteType);
@@ -90,9 +97,9 @@ export function yardPaths(seed, plan, house, door, toilet, outbuilding, pile) {
   add('outhouse', .43, fork, at(-4.5,-4), at(-8,-8), at(toilet.x+4,toilet.z), at(toilet.x+.7,toilet.z));
   add('pile', .8, at(-.55, 1.92), at(5,1), far, pile);
   add(outbuilding.kind, outbuilding.width / 2, far, ...outbuilding.points);
-  const group = new Group();
+  const group = new THREE.Group();
   group.name = 'yard-paths';
-  const wear = makeWearMap(shapes);
+  const wear = makeWearMap(routes, seed);
   const intersects = pavingIntersects(shapes);
   const coverage = (x, z) => {
     if (Math.abs(x) > YARD.w / 2 || Math.abs(z) > YARD.d / 2) return 0;
