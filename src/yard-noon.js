@@ -1,3 +1,4 @@
+import { yardInk } from './yard-ink.js';
 import { mapleForm, terrain, rimPoint } from './maple-form.js';
 import * as THREE from 'three';
 import {generator} from './random.js';
@@ -120,7 +121,7 @@ const woodWash=`
   }
   diffuseColor.rgb=toneB;`;
 
-export async function yardNoon(scene, house, ground) {
+export async function yardNoon(scene, house, ground, yard) {
   const loader=new THREE.TextureLoader();
   const [field,wood]=await Promise.all(['turf','maple-july'].map(async name=>{
     const value=await loader.loadAsync('assets/'+name+'.jpg');
@@ -130,6 +131,7 @@ export async function yardNoon(scene, house, ground) {
   const paths=scene.getObjectByName('yard-paths');
   const route={value:tracks(paths.children[0].geometry)};
   paths.visible=false;
+  const ink=yardInk(yard,house);
   let planted=false;
   const [logs, seams] = house.children;
   const warm = new THREE.Color(1.92, 1.67, 1.41).multiplyScalar(1.22);
@@ -147,7 +149,7 @@ export async function yardNoon(scene, house, ground) {
       if(kind==='bark'||kind==='limb') shader.wash=woodWash.replace('AGE',kind==='limb'?'vBlend':'2.');
       if(kind==='grass') shader.turf=true;
       compile.call(this, shader, renderer);
-      if(kind==='grass')turf(shader,field,route);
+      if(kind==='grass'){turf(shader,field,route);ink.compile(shader);}
       if(kind==='bark'||kind==='limb')bark(shader,wood);
       Object.assign(shader.uniforms, {canopyMap, breeze});
       shader.vertexShader = 'varying vec2 leafUV;\n' + shader.vertexShader.replace('#include <project_vertex>', `
@@ -176,6 +178,7 @@ export async function yardNoon(scene, house, ground) {
   });
 
   return {
+    ink,
     trees(trees) {
       if(!planted)terrain(ground.geometry,trees);
       planted=true;

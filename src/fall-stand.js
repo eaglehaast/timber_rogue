@@ -127,7 +127,7 @@ export async function startFallStand({ engineering = false, intro } = {}) {
         yard = site;
         const { buildings, utilities } = yard;
         scene.add(...buildings.objects, ...utilities.groups, yard.paths.group, village, clouds);
-        noon = await yardNoon(scene, house, village.children[0]);
+        noon = await yardNoon(scene, house, village.children[0], yard);
         staticBoxes.push(...yard.staticBoxes);
         utilityFallObstacles = utilities.fallObstacles;
         obstacles.push(...utilities.previewRoutes);
@@ -260,7 +260,7 @@ export async function startFallStand({ engineering = false, intro } = {}) {
   }
   const bench = engineering ? (await import('./engineering-bench.js')).engineeringBench({
     game, camera, canvas, scene, reset, obstacles, resumeAtTree: tree => resumePlayer(true, tree), spawn: yardScene ? generation.engineeringYardSpawn : undefined,
-    utilityObstacles: utilityFallObstacles,
+    ink: noon?.ink, utilityObstacles: utilityFallObstacles,
     buildings: yard?.buildingBounds,
   }) : null;
   function observe() {
@@ -396,6 +396,7 @@ export async function startFallStand({ engineering = false, intro } = {}) {
     const begin = performance.now();
     stepWind(dt);
     noon?.move(wind.time);
+    noon?.ink.pulse(now);
     game.tick(now, dt);
     if (yardScene) markDrop(game.probe().grasp, camera);
     if (drawCrowns) drawCrowns(study.limbs(),stage === 'down' ? wind.time*.14 : wind.time,
