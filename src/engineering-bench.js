@@ -475,14 +475,15 @@ export function makeGapArrows(camera,container) {
   return {update,hide};
 }
 
-export function engineeringBench({game,camera,canvas,scene,reset,obstacles,resumeAtTree,spawn,buildings,utilityObstacles=[]}) {
-  const grid=makeGrid(), sector=makeSector(), second=makeSector(true), shadow=engineeringMassShadow(scene), arrows=makeGapArrows(camera,$('gap-labels')), history=new Map(), drawing=$('drawing'), plan=$('plan');
-  scene.add(grid.group,sector.group,second.group);
+export function engineeringBench({game,camera,canvas,scene,reset,obstacles,resumeAtTree,spawn,buildings,ink,utilityObstacles=[]}) {
+  const grid=makeGrid(), sector=!ink && makeSector(), second=!ink && makeSector(true), shadow=engineeringMassShadow(scene), arrows=makeGapArrows(camera,$('gap-labels')), history=new Map(), drawing=$('drawing'), plan=$('plan');
+  scene.add(grid.group);
+  if(!ink) scene.add(sector.group,second.group);
   const stand=document.getElementById('engineering-stand');
   const mobile = new URLSearchParams(location.search).get('ui')==='mobile'
     ? mobileSaw(stand,{begin,release:()=>{stop();sync();},withdraw:()=>leave(),changeTilt}) : null;
   let cutting=false;
-  const hazard = mobile && markFallArea(sector.group,obstacles);
+  const hazard = !ink && mobile ? markFallArea(sector.group,obstacles) : null;
   let preferredTilt=0, drag=null, available=[], spots=[];
   const dots=mobile && document.createElement('canvas');
   if(mobile){
@@ -1031,11 +1032,16 @@ export function engineeringBench({game,camera,canvas,scene,reset,obstacles,resum
     game.setEngineeringPose(state().player.pos,0,.12);
     lastPosition.copy(state().player.pos);
     status('Осмотр дерева','Коснись ствола или подойди к нему');
-    $('message').textContent=''; sector.group.visible=true;sync();read(true);
+    $('message').textContent=''; sync();read(true);
+  }
+  function hideForecast(){
+    if(ink) ink.update(false);
+    else sector.group.visible=second.group.visible=false;
+    if(forecast) hazard?.(false,tree,forecast);
   }
   function finish(title) {
     if(yard) fallView=yardFallView(state(),camera.position,scene.getObjectByName('village-pictures'));
-    phase='done';stop();look=point=orbit=seatedSaw=null;sector.group.visible=second.group.visible=false;shadow.hide();arrows.hide();$('cleanup-choice').hidden=true;sync();status(title,'');
+    phase='done';stop();look=point=orbit=seatedSaw=null;hideForecast();shadow.hide();arrows.hide();$('cleanup-choice').hidden=true;sync();status(title,'');
     if(yard) return;
     $('message').textContent='Сбрось стенд, чтобы повторить опыт.';if(forecast) read(true);
   }
@@ -1053,7 +1059,7 @@ export function engineeringBench({game,camera,canvas,scene,reset,obstacles,resum
   function resumeSurvey() {
     fallView=null;
     tree=state().round; phase='survey'; point=orbit=seatedSaw=null; standingMask=null;leftAt=null;resumedAtTree=false;
-    sector.group.visible=true; shadow.update(tree); arrows.hide();
+    shadow.update(tree); arrows.hide();
     $('cleanup-choice').hidden=Boolean(yard)||!game.hasFallenWood();
     if(yard) status('Осмотр двора');
     else status('Дерево на земле','Выбери уборку или продолжай самостоятельную разделку.');
@@ -1089,23 +1095,17 @@ export function engineeringBench({game,camera,canvas,scene,reset,obstacles,resum
     const show=hasStandingTarget && !fallen && (phase!=='work' || standingCut);
     forecast=show ? fallPlan(tree,envelope,standingCut?saw:null,standingCut?point.y:0)
       : {dir:V(),reach:envelope.height,half:0};
-    second.group.visible=false;
-    if(phase!=='done'){
+    if(phase==='done') hideForecast();
+    else if(ink) ink.update(cutting && standingCut,tree,forecast);
+    else {
+      second.group.visible=false;
       sector.update(tree,forecast,forecast.tips?.[0]);
       if(forecast.other || forecast.tips)second.update(tree,forecast.other??forecast,forecast.tips?.[1]);
     }
-    hazard?.(cutting && standingCut,tree,forecast);
+    if(phase!=='done') hazard?.(cutting && standingCut,tree,forecast);
     const compact=cutting || (mobile && phase==='survey');
     if(compact)mobile.forkLegend(forecast);
     const threats=utilityThreats(forecast,tree.base,envelope.height,utilityObstacles);
-    const warning=$('utility-warning');
-    const threatenedUtilities=new Set([...threats].map(({utility})=>utility));
-    const warningText=['gas','power'].filter(name=>threatenedUtilities.has(name))
-      .map(name=>name==='gas'?'Угроза газопроводу':'Угроза проводам').join(' · ');
-    const warningVisible=Boolean(warningText);
-    if(warning.textContent!==warningText)warning.textContent=warningText;
-    warning.classList.toggle('is-visible',warningVisible);
-    warning.setAttribute('aria-hidden',String(!warningVisible));
     const fire=compact && yard && state().woodyard.campfire.group.getWorldPosition(V());
     paintDrawing(compact?mobile.plan:plan,g=>drawPlan(g,tree,envelope,forecast,player,fire?planObjects:obstacles,trees,compact,threats,fire),compact);
     const section=phase==='work'&&saw;

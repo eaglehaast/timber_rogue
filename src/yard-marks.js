@@ -5,7 +5,7 @@ const ink = '#243e39', paper = '#fff3d5';
 function wash(tone, strong) {
   return new THREE.ShaderMaterial({
     transparent:true, depthWrite:false, polygonOffset:true, polygonOffsetFactor:-1, polygonOffsetUnits:-1,
-    uniforms:{ tint:{value:new THREE.Color(tone)}, strength:{value:strong ? 1 : .6} },
+    uniforms:{ sawMark:{value:tone===tones.saw}, tint:{value:new THREE.Color(tone)}, strength:{value:strong ? 1 : .6} },
     vertexShader:`
       varying float edge, height;
       void main() {
@@ -17,11 +17,20 @@ function wash(tone, strong) {
     fragmentShader:`
       varying float edge, height;
       uniform vec3 tint;
+      uniform bool sawMark;
       uniform float strength;
       void main() {
         float rim = smoothstep(.27, .86, edge);
         float fade = 1. - smoothstep(1.8, 3., height);
-        gl_FragColor = vec4(tint, strength * fade * (.18 + .62 * rim));
+        vec3 hue=tint;
+        float alpha=.18+.62*rim;
+        if(sawMark){
+          hue=vec3(1.,.42,.13);
+          float border=smoothstep(.55,.9,edge);
+          alpha=.26+.56*rim;
+          hue=mix(hue,vec3(1.,.95,.78),.68*border);
+        }
+        gl_FragColor = vec4(hue, strength * fade * alpha);
         #include <colorspace_fragment>
       }`,
   });
