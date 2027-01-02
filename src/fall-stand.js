@@ -119,8 +119,9 @@ export async function startFallStand({ engineering = false, intro } = {}) {
         const [{ buildVillage }, { yardClouds }, { yardNoon }] = await Promise.all([
           import('./village.js'), import('./yard-clouds.js'), import('./yard-noon.js'),
         ]);
+        const sitePromise = generation.buildEngineeringYard(seed, plan, house);
         const [site, village, clouds] = await Promise.all([
-          generation.buildEngineeringYard(seed, plan, house), buildVillage(seed), yardClouds(),
+          sitePromise, buildVillage(seed, sitePromise.then(site => site.paths.wear)), yardClouds(),
         ]);
         intro?.pictures.batch(0, 0);
         await intro?.stage(39, 'Обустраиваем двор');

@@ -45,6 +45,7 @@ globalThis.document = Object.assign(new EventTarget(), {
   querySelector: () => new Element(), createElement: () => new Element(), createElementNS: () => new Element(),
 });
 globalThis.location = { search: '?stand=engineering' };
+const { GATES, WICKET, YARD } = await import('./src/fence.js');
 globalThis.matchMedia = () => ({ matches: true });
 globalThis.addEventListener = events.addEventListener.bind(events);
 globalThis.localStorage = { getItem: () => null };
@@ -59,12 +60,19 @@ globalThis.AudioContext = class {
   createGain() { return { gain: {} }; }
 };
 globalThis.fetch = async path => new Response(await readFile(new URL(path, import.meta.url)));
+globalThis.Path2D = class {
+  moveTo() {}
+  lineTo() {}
+};
 
-const { buildHouse } = await import('./src/house.js');
+const { buildHouse, R, PLINTH } = await import('./src/house.js');
+const { porchReach } = await import('./src/porch.js');
 const { createWoodyard } = await import('./src/campfire.js');
 const { loadMaple, mapleKey } = await import('./src/maple-library.js');
 const { crownSiteBounds, loadCrownSample } = await import('./src/crown-study.js');
 const { SITE_CUT_HEIGHT } = await import('./src/yard-felling-site.js');
+const { buildVillageGround } = await import('./src/village-ground.js');
+const { yardNoon } = await import('./src/yard-noon.js');
 const {
   buildEngineeringYard, engineeringHousePlan, engineeringYardSeed, engineeringWoodyard,
   engineeringMapleChoices, placeEngineeringHouse, placeEngineeringMaples, engineeringYardAccess, engineeringFellingOptions,
@@ -122,7 +130,7 @@ assert.equal(engineeringYardSeed(new URLSearchParams(), () => .5), 2 ** 31);
 
 const kinds = new Set(), houses = new Set(), layouts = new Set(), utilityRoutes = new Set(), sizeMixes = new Set();
 const [start = 0, count = 128] = process.argv.slice(2).map(Number);
-let hardTrees = 0;
+let hardTrees = 0, previousWear;
 for (const seed of Array.from({ length: count }, (_, i) => (start + i) >>> 0)) {
   const { scene, plan, house, site, choices } = await siteFor(seed);
   const woodyard = createWoodyard({ scene, ...engineeringWoodyard, withFence: false, withPaving: false });
@@ -131,9 +139,54 @@ for (const seed of Array.from({ length: count }, (_, i) => (start + i) >>> 0)) {
   const plots = placeEngineeringMaples(seed, site, woodyard, choices, resources, crowns);
   const trees = plots.map(({ x, z }, i) => ({ base: new THREE.Vector3(x, 0, z), resource: resources[i] }));
   const label = `Зерно ${seed}`;
-  assert.equal(site.paths.group.children.length, 3, label);
+  assert.equal(site.paths.group.children.length, 0, `${label}: дорожки не создают отдельную геометрию`);
+  assert.ok(site.paths.wear.isDataTexture, `${label}: единая карта вытаптывания`);
+  assert.equal(site.paths.wear.image.width, 512, label);
+  assert.equal(site.paths.wear.image.height, 320, label);
+  assert.ok(site.paths.wear.image.data.some(value => value > 0), `${label}: карта покрывает тропы`);
+  if (previousWear) assert.notDeepEqual(site.paths.wear.image.data, previousWear, `${label}: другое зерно меняет карту`);
+  previousWear = site.paths.wear.image.data.slice();
   assert.ok(plots.every(p => !site.paths.blocks(p.x, p.z, p.r)), label + " — ствол на тропе");
   assert.ok(site.paths.blocks(0, 12, 0) && site.paths.blocks(-4.8, 12, 0), label + " — подход к воротам и калитке");
+  for (const route of site.paths.routes) {
+    assert.ok(site.paths.coverage(route.entry.x, route.entry.z) > 0.5, `${label}: тропа ${route.destination} достигает входа`);
+    for (let i = 1; i < route.points.length; i++) {
+      const a = route.points[i - 1], b = route.points[i];
+      const steps = Math.ceil(Math.hypot(b.x - a.x, b.z - a.z) / 0.2);
+      for (let n = 1; n < steps; n++) {
+        const t = n / steps;
+        assert.ok(site.paths.coverage(a.x + (b.x - a.x) * t, a.z + (b.z - a.z) * t) > 0.5,
+          `${label}: на тропе ${route.destination} нет швов`);
+      }
+    }
+  }
+  for (const [i, { x, z }] of site.approaches.slice(0, 4).entries()) {
+    assert.ok(site.paths.blocks(x, z, 0.35), `${label}: нет тропы к реальному входу ${i} (${x}, ${z})`);
+  }
+  const gateRoute = site.paths.routes.find(({ destination }) => destination === 'gate');
+  if (site.buildings.kind !== 'garage') {
+    const length = gateRoute.points.slice(1).reduce((sum, point, i) =>
+      sum + Math.hypot(point.x - gateRoute.points[i].x, point.z - gateRoute.points[i].z), 0);
+    assert.ok(length <= 2.7, `${label}: без гаража въезд заканчивается сразу за воротами`);
+    const entryRoute = site.paths.routes.find(({ destination }) => destination === 'entry');
+    assert.deepEqual(entryRoute.entry, gateRoute.points[0], `${label}: въезд непрерывно соединён с тропой двора`);
+  }
+  const door = plan.openings.find(opening => opening.kind === 'door');
+  const porch = {
+    x: house.position.x + plan.w / 2 + R + porchReach(plan.tambour, PLINTH + door.bottom),
+    z: house.position.z + door.at,
+  };
+  const houseRoute = site.paths.routes.find(({ destination }) => destination === 'house');
+  assert.deepEqual(houseRoute.entry, porch, `${label}: подход заканчивается у двери дома`);
+  const outbuildingRoute = site.paths.routes.find(({ destination }) => destination === site.buildings.kind);
+  assert.deepEqual(outbuildingRoute.entry, site.buildings.path.points.at(-1),
+    `${label}: подход заканчивается у входа хозяйственной постройки`);
+  for (const box of site.buildingBounds) {
+    if (box.max.y <= 0 || box.min.y >= 1.8) continue;
+    for (let z = box.min.z; z <= box.max.z; z += 0.2) for (let x = box.min.x; x <= box.max.x; x += 0.2) {
+      assert.ok(!site.paths.blocks(x, z), `${label}: тропа не пересекает здание`);
+    }
+  }
   assert.equal(plots.length, 10, label);
   assert.equal(new Set(plots.map(({ r, seed }) => mapleKey(r, seed))).size, 10, label);
   assert.ok(site.walkable(0, 0) && woodyard.canWalk(0, 0), label);
@@ -145,6 +198,33 @@ for (const seed of Array.from({ length: count }, (_, i) => (start + i) >>> 0)) {
     assert.deepEqual(repeat.plan, plan, 'зерно повторяет архитектуру и отделку');
     assert.deepEqual(repeat.site.buildingBounds, site.buildingBounds, 'зерно повторяет геометрию построек');
     assert.deepEqual(repeat.site.utilities.previewRoutes, site.utilities.previewRoutes, 'зерно повторяет коммуникации');
+    assert.deepEqual(repeat.site.paths.wear.image.data, site.paths.wear.image.data, 'зерно повторяет карту вытаптывания');
+    const ground = buildVillageGround({ plots: [], vehicle: { x: 1000, z: 1000, length: 0 } }, 200, site.paths.wear);
+    const shader = {
+      uniforms: {},
+      vertexShader: '',
+      fragmentShader: '#include <common>\n#include <map_pars_fragment>\n#include <map_fragment>\n#include <color_fragment>\n#include <opaque_fragment>',
+    };
+    ground.ground.material.onBeforeCompile(shader);
+    assert.equal(shader.uniforms.yardWear.value, site.paths.wear, 'карта подключена к существующему материалу земли');
+    assert.ok(shader.fragmentShader.includes('uniform sampler2D soil, marks, yardWear;'));
+    assert.ok(shader.fragmentShader.includes('texture2D(yardWear, wearUv)'));
+    const scene = new THREE.Scene(), house = new THREE.Group();
+    const logs = new THREE.Group(), seams = new THREE.Group();
+    logs.material = [new THREE.MeshLambertMaterial()];
+    seams.material = new THREE.MeshLambertMaterial();
+    house.add(logs, seams);
+    scene.add(ground.ground, ground.grass);
+    const noon = await yardNoon(scene, house, ground.ground, site);
+    const noonShader = { uniforms: {}, vertexShader: '', fragmentShader: shader.fragmentShader };
+    ground.ground.material.onBeforeCompile(noonShader);
+    assert.equal(noonShader.uniforms.pathMask.value, site.paths.wear, 'полуденная фактура использует ту же карту');
+    assert.ok(noonShader.fragmentShader.includes('texture2D(pathMask,.5+yard*vec2(1.,-1.)/vec2(40.,25.)).r'));
+    assert.ok(noonShader.uniforms.wallDepth.value.isCanvasTexture, 'контуры разметки падения сохранены');
+    assert.ok(noonShader.fragmentShader.includes('uniform sampler2D wallDepth;'));
+    assert.ok(noon.ink, 'разметка падения доступна после построения сцены');
+    ground.ground.geometry.dispose();
+    ground.grass.geometry.dispose();
     assert.deepEqual(placeEngineeringMaples(seed, repeat.site, repeatedWoodyard, repeat.choices, resources, crowns), plots,
       'новая сборка участка повторяет делянки и формы деревьев');
     dispose(repeat.scene);

@@ -32,29 +32,6 @@ function canopy(){
   return map;
 }
 
-// По парам краёв каждого участка мощения восстанавливаем ось тропы один раз.
-function tracks(geometry){
-  const c=document.createElement('canvas');
-  c.width=1024; c.height=640;
-  const ctx=c.getContext('2d'), p=geometry.attributes.position;
-  ctx.translate(512,320);
-  ctx.scale(24,24);
-  ctx.lineWidth=.85;
-  ctx.lineCap=ctx.lineJoin='round';
-  ctx.strokeStyle='white';
-  ctx.filter='blur(4px)';
-  for(let i=0;i<p.count;i+=6){
-    for(const j of [i,i+4]){
-      const x=(p.getX(j)+p.getX(j+1))*.5, z=(p.getZ(j)+p.getZ(j+1))*.5;
-      if(j===i)ctx.moveTo(x,z);else ctx.lineTo(x,z);
-    }
-  }
-  ctx.stroke();
-  const map=new THREE.CanvasTexture(c);
-  map.flipY=false;
-  return map;
-}
-
 function turf(shader,atlas,route){
   Object.assign(shader.uniforms,{meadowMap:atlas,pathMask:route});
   shader.fragmentShader=`
@@ -87,7 +64,7 @@ function turf(shader,atlas,route){
       vec3 field=mix(grass,dry,smoothstep(.22,.74,stain));
       diffuseColor.rgb=mix(vec3(.225,.265,.085),field,.84)*mix(.83,1.15,stain);
       vec3 pathSoil=patchColor(uvField*.57,vec2(2.,0.));
-      float w=texture2D(pathMask,.5+yard*vec2(24./1024.,24./640.)).a;
+      float w=texture2D(pathMask,.5+yard*vec2(1.,-1.)/vec2(40.,25.)).r;
       float wear=w+(stain-.5)*.37+(softNoise(yard*6.)-.5)*.26+(pathSoil.g-.4)*.68;
       float bare=smoothstep(.24,.89,wear)*smoothstep(.0,.24,w);
       diffuseColor.rgb=mix(diffuseColor.rgb,pathSoil*vec3(.92,.9,.8)*mix(.76,1.08,stain),bare);
@@ -128,9 +105,7 @@ export async function yardNoon(scene, house, ground, yard) {
     value.colorSpace=THREE.SRGBColorSpace;
     return {value};
   }));
-  const paths=scene.getObjectByName('yard-paths');
-  const route={value:tracks(paths.children[0].geometry)};
-  paths.visible=false;
+  const route={value:yard.paths.wear};
   const ink=yardInk(yard,house);
   let planted=false;
   const [logs, seams] = house.children;

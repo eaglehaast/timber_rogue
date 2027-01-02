@@ -15,17 +15,20 @@ export function villageHeight(x, z) {
 
 // Обе колеи и заезды к воротам сведены в одну маску по плану из road.js.
 // Подмешиваем чернозём прямо в материал луга, без второго полотна и геометрии луж.
-function addTracks(material, size) {
+function addTracks(material, size, wear) {
   const [soil, marks] = tiles(['assets/textures/road-base.jpg', 'assets/village/street.png']);
   marks.colorSpace = THREE.NoColorSpace;
   marks.wrapS = marks.wrapT = THREE.ClampToEdgeWrapping;
   const soften = material.onBeforeCompile, key = material.customProgramCacheKey();
   material.customProgramCacheKey = () => `${key}/village/${size}`;
   material.onBeforeCompile = shader => {
+    shader.fragmentShader = shader.fragmentShader.replace('#include <common>',
+      '#include <common>\nuniform sampler2D soil, marks, yardWear;');
     soften(shader);
-    Object.assign(shader.uniforms, { soil: { value: soil }, marks: { value: marks } });
+    Object.assign(shader.uniforms, {
+      soil: { value: soil }, marks: { value: marks }, yardWear: { value: wear },
+    });
     shader.fragmentShader = shader.fragmentShader
-      .replace('#include <common>', '#include <common>\nuniform sampler2D soil, marks;')
       .replace('#include <color_fragment>', `
         vec2 yard = (vMapUv * 2.0 - ${(size / 2).toFixed(1)}) * vec2(1., -1.);
         vec2 road = yard - vec2(0., ${street.toFixed(1)});
@@ -35,6 +38,12 @@ function addTracks(material, size) {
           diffuseColor.rgb *= mix(vec3(1.), vec3(1.32, 1.06, .87), smoothstep(.0, .54, tracks));
           diffuseColor.rgb = mix(diffuseColor.rgb, earth * vec3(1.75, 1.39, 1.), tracks);
         }
+        vec2 wearUv = yard * vec2(1., -1.) / vec2(40., 25.) + .5;
+        float inYard = step(abs(yard.x), 20.) * step(abs(yard.y), 12.5);
+        float wearAmount = texture2D(yardWear, wearUv).r * inYard;
+        vec3 yardSoil = softTile(soil, yard * .25, 0., 8., vec2(4., 2.)).rgb;
+        diffuseColor.rgb = mix(diffuseColor.rgb, yardSoil * vec3(1.35, 1.18, .95),
+          smoothstep(.03, .92, wearAmount));
         #include <color_fragment>`);
   };
 }
@@ -105,7 +114,7 @@ function shade(x, z, r, { plots, vehicle }) {
   return 1 - darkness * .43;
 }
 
-export function buildVillageGround(plan, size) {
+export function buildVillageGround(plan, size, wear) {
   // У обочин шаг 40 см, за ними сетка разрежается. Тени и пятна цвета считаются один раз.
   const steps = 200, mid = steps / 2, cell = .4;
   const geo = new THREE.PlaneGeometry(size, size, steps, steps);
@@ -133,6 +142,6 @@ export function buildVillageGround(plan, size) {
   geo.setAttribute('color', color);
   geo.computeVertexNormals();
   const ground = makeLawn(size, geo);
-  addTracks(ground.material, size);
+  addTracks(ground.material, size, wear);
   return { ground, grass };
 }

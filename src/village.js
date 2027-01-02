@@ -105,15 +105,17 @@ async function illustration(loader, item) {
   return mesh;
 }
 
-export async function buildVillage(seed) {
+export async function buildVillage(seed, wear) {
   const plan = planVillage(seed), loader = new THREE.TextureLoader();
   const [name, radius, far] = RINGS.far;
   const village = new THREE.Group();
   village.name = 'village';
   const pictures = [...plan.plots, plan.vehicle].map(item => illustration(loader, item));
   const horizon = makePanorama(name, { radius, far, eye: EYE });
-  const { ground, grass } = buildVillageGround(plan, radius * 2);
-  const [ring, ...neighbors] = await Promise.all([horizon, ...pictures]);
+  const [[ring, ...neighbors], { ground, grass }] = await Promise.all([
+    Promise.all([horizon, ...pictures]),
+    Promise.resolve(wear).then(map => buildVillageGround(plan, radius * 2, map)),
+  ]);
   ring.rotation.y = Math.PI / 2;
   const scenery = new THREE.Group();
   scenery.name = 'village-pictures';
