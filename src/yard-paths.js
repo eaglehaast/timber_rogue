@@ -21,10 +21,11 @@ function makeWearMap(routes, seed) {
   const noise = smoothNoise(generator(seed + 731));
   const smooth = THREE.MathUtils.smoothstep;
   for (const { points, destination } of routes) {
-    const gate = destination === 'gate';
-    const quiet = destination === 'outhouse' || destination === 'entry';
+    // Проезд резервируем для расстановки деревьев, но оставляем под травой.
+    if (destination === 'gate' || destination === 'entry') continue;
     const end = points.at(-1);
-    const radius = gate ? 1.05 : quiet ? .41 : .56;
+    const quiet = destination === 'outhouse';
+    const radius = quiet ? .41 : .56;
     for (let k = 1; k < points.length; k++) {
       const a = points[k-1], b = points[k];
       const dx = b.x - a.x, dz = b.z - a.z;

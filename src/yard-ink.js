@@ -48,16 +48,15 @@ export function yardInk(yard,house){
   const origin=new THREE.Vector2();
   const fans=[new THREE.Vector4(),new THREE.Vector4()];
   const uniforms={wallDepth:{value:yardContours(yard,house)},beat:{value:0},
-    inkBase:{value:origin},inkFans:{value:fans},inkCount:{value:0},inkCut:{value:false}};
+    inkBase:{value:origin},inkFans:{value:fans},inkCount:{value:0}};
   function set(i,{dir,reach,half}){
     fans[i].set(dir.x,dir.z,reach,half);
   }
   return {
-    update(active,tree,plan){
+    update(tree,plan){
       uniforms.inkCount.value=0;
       if(!plan?.dir.lengthSq())return;
       origin.set(tree.base.x,tree.base.z);
-      uniforms.inkCut.value=active;
       set(0,plan);
       if(plan.other)set(1,plan.other);
       uniforms.inkCount.value=plan.other ? 2 : 1;
@@ -80,7 +79,6 @@ export function yardInk(yard,house){
 }
 const code=`
 uniform int inkCount;
-uniform bool inkCut;
 uniform float beat;
 uniform sampler2D wallDepth;
 uniform vec2 inkBase;
@@ -93,7 +91,7 @@ void drawInk(inout vec3 color,vec2 p,float px,vec4 fan,bool second){
   float d=max(r-fan.z,lateral*cos(fan.w)-dot(p,fan.xy)*sin(fan.w));
   if(d>4.*px+.12)return;
   vec3 light=color*vec3(1.74,1.09,.69)+vec3(.052,.021,.004);
-  float amount=.61*.9*(inkCut ? 1. : .5);
+  float amount=.61*.9;
   color=mix(color,light,(second ? .65 : 1.)*amount*(1.-smoothstep(-px,px,d)));
   if(d<=0.){
     float trace=textureLod(wallDepth,(p+inkBase)/vec2(48.,32.)+.5,0.).r;
